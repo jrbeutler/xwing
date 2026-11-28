@@ -19,8 +19,11 @@ export function loadProgress(): Progress {
   try {
     const p = JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? '{}') as Partial<Progress>;
     const c = p.campaign;
+    const done = Array.isArray(p.done) ? p.done : [];
+    // Lock used to be taught in Wingmen: a cadet who passed it doesn't need the Lock-on lesson.
+    if (done.includes('training-4') && !done.includes('training-lock')) done.push('training-lock');
     return {
-      done: Array.isArray(p.done) ? p.done : [], skipped: !!p.skipped, officer: typeof p.officer === 'string' ? p.officer : '',
+      done, skipped: !!p.skipped, officer: typeof p.officer === 'string' ? p.officer : '',
       campaign: c && Array.isArray(c.flags) && Array.isArray(c.history) ? c : null,
     };
   } catch { return { done: [], skipped: false, officer: '', campaign: null }; }
@@ -70,7 +73,7 @@ function campaignStatus(p: Progress) {
     const op = currentOperation(p.campaign);
     return op ? `Lieutenant ${esc(p.officer)} · Operation ${op.number} of ${OPERATIONS.length}: ${esc(op.title)}` : 'Campaign complete. See how it ended, or start again.';
   }
-  if (p.officer) return trainingDone(p) ? `Cadet ${esc(p.officer)} · training complete: take command` : `Cadet ${esc(p.officer)} · training: ${p.done.length} of ${TRAINING.length} missions done`;
+  if (p.officer) return trainingDone(p) ? `Cadet ${esc(p.officer)} · training complete: take command` : `Cadet ${esc(p.officer)} · training: ${TRAINING.filter((m) => p.done.includes(m.id)).length} of ${TRAINING.length} missions done`;
   return 'Train as a new officer in nine short missions, then lead a squadron where every choice counts.';
 }
 

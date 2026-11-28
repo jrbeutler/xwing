@@ -115,12 +115,14 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
   const { PREFERS, THREAT } = tables();
   for (const e of activeShips(s).filter((x) => x.owner !== sh.owner)) {
     const eSize = shipSize(e);
+    // A training ship with a weakened gun (the first lesson's drones) is that much less of a threat.
+    const bite = e.attack !== undefined ? e.attack / 3 : 1;
     let gapE = 0;
     // Each likely enemy end position counts by its probability.
     for (const { pose: ep, w } of predictions?.get(e.id) ?? straightAhead(e)) {
       const ePoly = basePolygon(ep, eSize);
       score += w * arcScore(pose, size, ePoly, PREFERS[role], turret);
-      score -= w * 0.6 * arcScore(ep, eSize, poly, THREAT, hasTurretPrimary(e));
+      score -= w * 0.6 * bite * arcScore(ep, eSize, poly, THREAT, hasTurretPrimary(e));
       const gap = polygonDistance(poly, ePoly).d;
       gapE += w * gap;
       if (gap < 25) score -= w * 30; // about to collide: a bump costs the action and a stress
@@ -571,6 +573,11 @@ export function decide(s: GameState, playerId: PlayerId): Command | null {
     if (d.kind === 'action') return { type: 'action', playerId, choice: { type: 'none' } };
     if (d.kind === 'attack') return { type: 'attack', playerId, targetId: null };
     return { type: 'drop', playerId, choice: { type: 'none' } };
+  }
+  // Training drones that shoot back: wander like drones and never act, but attack whatever is in their arc.
+  if (s.mission?.ai[playerId] === 'trainer') {
+    if (d.kind === 'planning') return { type: 'setDials', playerId, dials: droneDials(s, playerId, jitter) };
+    if (d.kind === 'action') return { type: 'action', playerId, choice: { type: 'none' } };
   }
 
   if (d.kind === 'planning') {

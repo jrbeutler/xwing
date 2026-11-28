@@ -1,4 +1,4 @@
-// The training track (docs/MISSIONS.md): eight short missions, each teaching one idea, with the rules
+// The training track (docs/MISSIONS.md): nine short missions, each teaching one idea, with the rules
 // switched on one step at a time. Missions are data; `missionGame` turns one into a game.
 import { generateObstacles, createGame, type SquadEntry } from './game';
 import { ALL_ACTIONS, FULL_RULES } from './rules';
@@ -81,61 +81,38 @@ const asteroids = (seed: number, n: number) => generateObstacles({ rng: seed }, 
 
 export const TRAINING: MissionDef[] = [
   {
-    id: 'training-1', number: 1, title: 'Flight Course', teaches: 'The dial and maneuvers',
-    intro: "Welcome to flight school, cadet. I'm Commander Ress. Before anyone hands you a gun, show me you can fly.",
+    id: 'training-1', number: 1, title: 'Gunnery Run', teaches: 'Maneuvers, firing arcs and attacking',
+    intro: "Welcome to flight school, cadet. I'm Commander Ress. The drones out there shoot back, but only just. Fly the gates, then show me you can hit something.",
     briefing: [
-      'Every round starts with Planning: you choose a maneuver for each of your ships in secret, then all ships move at once.',
-      'Planning takes three steps. 1. Tap your ship. 2. Tap one of the dots in front of it: a ghost ship shows where that move ends. Try a few to compare. 3. Press Set move. A move only counts once you press Set move.',
-      'When every ship has a move set, press Execute and the ships fly.',
-      'Blue maneuvers are easy, white ones normal. The number is the speed: how far the ship flies.',
-      'Fly through the five gates in order. Touching a gate with your base counts.',
-    ],
-    ruleset: MANEUVERS, obstacles: [],
-    markers: [
-      { id: 'g1', label: '1', x: 457, y: 250, r: 26 }, { id: 'g2', label: '2', x: 610, y: 430, r: 26 },
-      { id: 'g3', label: '3', x: 640, y: 600, r: 26 }, { id: 'g4', label: '4', x: 450, y: 680, r: 26 },
-      { id: 'g5', label: '5', x: 270, y: 520, r: 26 },
-    ],
-    player: [officer(cadet(457))], enemy: [],
-    objectives: [{ id: 'course', label: 'Fly through the gates in order', kind: 'course', markers: ['g1', 'g2', 'g3', 'g4', 'g5'] }],
-    triggers: [
-      tip({ roundStart: 1 }, 'Plan your move', '1. Tap your ship. 2. Tap a dot in front of it: the ghost shows where that maneuver ends. 3. Press <b>Set move</b> (or Enter). Picking a dot alone does nothing: the move must be set. 4. Press <b>Execute</b> to fly. Stuck? The 💡 button suggests a move.'),
-      tip({ roundStart: 2 }, 'Every round', 'Same steps each round: pick a dot, <b>Set move</b>, <b>Execute</b>. The ship\'s button in the bar says "not set" until you press Set move.'),
-      tip({ roundStart: 3 }, 'Banks and turns', 'Banks curve gently (45°), turns sharply (90°). Turning near a gate is easier at low speed.'),
-      tip({ objectiveDone: 'course' }, 'Course complete', 'Nicely flown. Next: shooting.'),
-    ],
-    maxRounds: 12,
-  },
-  {
-    id: 'training-2', number: 2, title: 'Target Drones', teaches: 'Firing arcs, range and attacking',
-    intro: "Good flying. Now we see if you can hit anything. These drones don't shoot back. The enemy will.",
-    briefing: [
-      'After everyone moves, ships attack in the Engagement phase. You can shoot ships inside your firing arc (the cone in front of your ship) out to range 4.',
-      'Range matters: range 2 is the sweet spot (an extra shot), range 1 costs you a shot, at range 4 the target gets an extra dodge.',
-      'Destroy the three drones. They fly slowly and never shoot back.',
+      'Each round you plan a move for your ship in secret: tap your ship, tap a dot, press Set move. Then press Execute and every ship flies. After that, ships shoot at whatever is in their firing arc.',
+      'Blue moves are easy, white ones normal, and the number is the speed. Your firing arc is the cone in front of your ship, out to range 4.',
+      'Fly through the two gates, then destroy both drones. They shoot back, but weakly.',
     ],
     ruleset: ATTACKS, obstacles: [],
+    markers: [{ id: 'g1', label: '1', x: 457, y: 240, r: 26 }, { id: 'g2', label: '2', x: 560, y: 400, r: 26 }],
     player: [officer(cadet(457))],
-    // Slow, unshielded, agility-1 hulls: easy targets.
-    enemy: [300, 457, 620].map((x, i) => ({ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(x, i === 1 ? 620 : 540, S), name: `Drone ${i + 1}`, hull: 2, shields: 0, tags: ['drone'] })),
-    enemyAi: 'drone',
-    objectives: [{ id: 'drones', label: 'Destroy the drones', kind: 'destroy', tag: 'drone' }],
-    triggers: [
-      tip({ roundStart: 1 }, 'Line up a shot', 'When you pick a maneuver, the odds of hitting each drone from where you would end up appear over it.'),
-      tip({ first: 'attack' }, 'Shots and dodges', 'Each attack fires a few shots, each with about a 50% chance to hit. The target gets one dodge per point of agility, each with about a 38% chance to cancel a hit. Hits that get through damage shields first, then hull.'),
+    // Slow, unshielded, agility-1 hulls with a single gun die: they shoot back, but barely.
+    enemy: [330, 600].map((x, i) => ({ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(x, i ? 700 : 660, S), name: `Drone ${i + 1}`, hull: 2, shields: 0, attack: 1, tags: ['drone'] })),
+    enemyAi: 'trainer',
+    objectives: [
+      { id: 'course', label: 'Fly through both gates in order', kind: 'course', markers: ['g1', 'g2'] },
+      { id: 'drones', label: 'Destroy the drones', kind: 'destroy', tag: 'drone' },
     ],
-    maxRounds: 15,
+    triggers: [
+      tip({ roundStart: 1 }, 'Plan your move', '1. Tap your ship. 2. Tap a dot in front of it: the ghost shows where that maneuver ends. 3. Press <b>Set move</b> (or Enter). Picking a dot alone does nothing: the move must be set. 4. Press <b>Execute</b> to fly. Stuck? The 💡 button suggests a move.'),
+      tip({ roundStart: 2 }, 'Line up a shot', 'When you pick a dot, the odds of hitting each drone from where you would end up appear over it. Stay out of the cone in front of a drone and it can\'t shoot you.'),
+      tip({ first: 'attack' }, 'Shots and dodges', 'Each attack fires a few shots, each with about a 50% chance to hit. The target gets one dodge per point of agility, each with about a 38% chance to cancel a hit. Hits that get through damage shields first, then hull.'),
+      tip({ first: 'attacked' }, 'Under fire', 'A drone shot at you. Hits take your shields (●) first, then your hull (■). These drones fire one weak shot; real enemies hit much harder, which is what actions are for, next lesson.'),
+    ],
+    maxRounds: 14,
   },
   {
-    id: 'training-3', number: 3, title: 'First Duel', teaches: 'Focus and Evade',
-    intro: "Today someone shoots back. Your sparring partner has flown this course a hundred times. Don't take it personally.",
+    id: 'training-3', number: 2, title: 'First Duel', teaches: 'Actions: Focus and Evade',
+    intro: "Today someone shoots back properly. Your sparring partner has flown this course a hundred times. Don't take it personally.",
     briefing: [
-      'From now on, each ship takes one action right after it moves. A ring of buttons opens around your ship (on a phone, the buttons are in the bottom bar). Pick one, or Skip. The suggested one is highlighted, and hovering or holding a button explains it.',
-      'Actions give your ship a token that bends the dice in your favour. Every shot and every dodge is a roll: about half succeed, about a quarter fail, and about a quarter are close calls that count for nothing on their own.',
-      'Focus: every close call counts, for every roll you make this round. Attacking, your shots hit 3 times in 4 instead of half the time. Defending, your dodges work 6 times in 10 instead of 4. The game spends it for you where it helps most. Take Focus when you expect to shoot this round.',
-      'Evade: the next time you are shot this round, one hit is cancelled for certain. Take Evade when the enemy can shoot you but you can\'t shoot back, for example when it is behind you.',
-      'Tokens last until the end of the round, then they are gone. Pick the one for the fight that is about to happen, and take a fresh one every round.',
-      'Your sparring partner shoots back. Destroy it.',
+      'From now on each ship takes one action right after it moves: pick a button from the ring around your ship (the bottom bar on a phone), or Skip.',
+      'Focus: for the rest of the round your close calls count, so your shots hit 3 times in 4 instead of half. Evade: the next time you are shot this round, one hit is cancelled.',
+      'Your sparring partner flies a real fight. Destroy it.',
     ],
     ruleset: TOKENS, obstacles: [],
     // Both fly Wasps, which have Evade (the Kestrel does not).
@@ -143,20 +120,36 @@ export const TRAINING: MissionDef[] = [
     enemy: [{ pilotId: 'grunt-seven', shipType: 'wasp', pose: at(457, 854, S), name: 'Sparring Partner' }],
     objectives: [{ id: 'duel', label: 'Destroy the sparring partner', kind: 'destroy' }],
     triggers: [
-      tip({ first: 'moved' }, 'Pick an action', 'Your ship has moved; now it takes one action. Is the enemy in front of you, in your firing arc? Take <b>Focus</b>: your shots hit more often. Can it shoot you but you can\'t shoot it? Take <b>Evade</b>. Not sure? Focus helps both your shots and your dodges.'),
+      tip({ first: 'moved' }, 'Pick an action', 'Your ship has moved; now it takes one action. Is the enemy in front of you, in your firing arc? Take <b>Focus</b>. Can it shoot you but you can\'t shoot it? Take <b>Evade</b>. Not sure? Focus helps your shots and your dodges.'),
+      tip({ first: 'attack' }, 'Close calls', 'About a quarter of every roll is a close call that counts for nothing on its own. Focus makes every close call count, on your shots and on your dodges. The game spends it for you where it helps most.'),
       tip({ roundStart: 2 }, 'Tokens reset', 'Last round\'s Focus or Evade is gone: tokens only last one round. Take a new action after every move.'),
     ],
     maxRounds: 12,
   },
   {
-    id: 'training-4', number: 4, title: 'Wingmen', teaches: 'Lock and initiative',
+    id: 'training-lock', number: 3, title: 'Lock-on', teaches: 'Lock',
+    intro: "A good pilot is already aiming at the next target before they can shoot it. That's what a lock is for.",
+    briefing: [
+      'Lock: pick one enemy within range 4, even one outside your firing arc. When you attack that ship, your missed shots are rolled again.',
+      'Focus ends with the round, but a lock stays until you use it. When you can\'t shoot yet, lock the ship you will shoot next round. Then take Focus and attack: you get both.',
+      'The bomber starts beside you, out of your arc. Lock it, turn in and destroy it.',
+    ],
+    ruleset: LOCKS, obstacles: [],
+    player: [officer(cadet(300, 80, 'Cadet'))],
+    enemy: [{ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(580, 150, N), name: 'Training Bomber', hull: 4, shields: 1 }],
+    objectives: [{ id: 'bomber', label: 'Destroy the bomber', kind: 'destroy' }],
+    triggers: [
+      tip({ first: 'moved' }, 'Lock on', 'Can\'t shoot the bomber from here? Pick <b>Lock</b>, then tap the bomber. The crosshair stays on it until you attack it. (If it is already in your arc, take Focus and shoot.)'),
+      tip({ first: 'lock' }, 'Locked on', 'Now turn to get the bomber in your arc. When you can shoot, take <b>Focus</b>: your attack gets Focus and the lock together, and nearly every shot lands.'),
+    ],
+    maxRounds: 8,
+  },
+  {
+    id: 'training-4', number: 4, title: 'Wingmen', teaches: 'Initiative and flying two ships',
     intro: 'An officer never flies alone. You have a wingmate now: keep them alive and they will return the favour.',
     briefing: [
-      'Initiative: ships move in initiative order, lowest first, and attack highest first. The number beside a ship\'s name is its initiative. Ties go to you this time.',
-      'A new action, Lock. Instead of a token for yourself, you pick one enemy ship within range 4 and lock onto it. It does not need to be in your firing arc.',
-      'When you attack the locked ship, every shot that missed gets rolled again. That uses up the lock. A lock does nothing against any other ship.',
-      'Why Lock instead of Focus? Focus is gone at the end of the round, but a lock stays until you use it. Lock an enemy you will shoot next round (it is in range but not yet in your arc), then take Focus that round: the attack gets both.',
-      'If you can shoot this round, Focus is usually the better pick. If you can\'t, Lock saves up for the next attack.',
+      'Initiative: ships move lowest initiative first and shoot highest first. It is the number beside each ship\'s name. Ties go to you this time.',
+      'You plan your wingmate\'s move and action too. For each ship: can it shoot this round? Focus. Can\'t? Lock what it will shoot next.',
       'Two against two. Destroy both enemy ships.',
     ],
     ruleset: LOCKS, obstacles: [],
@@ -164,8 +157,7 @@ export const TRAINING: MissionDef[] = [
     enemy: [{ pilotId: 'vale-nine', shipType: 'kestrel', pose: at(380, 854, S), name: 'Red Kestrel' }, { pilotId: 'grunt-seven', shipType: 'wasp', pose: at(540, 854, S), name: 'Red Wasp' }],
     objectives: [{ id: 'wing', label: 'Destroy both enemy ships', kind: 'destroy' }],
     triggers: [
-      tip({ first: 'moved' }, 'Focus or Lock?', 'Can you shoot an enemy this round? Take <b>Focus</b>. Can\'t shoot yet? Take <b>Lock</b>, then tap the enemy you plan to attack next round. The Lock button only appears when an enemy is within range 4.'),
-      tip({ first: 'lock' }, 'Locked on', 'The crosshair stays on that ship until you attack it. Next round, take Focus too: your shots on that ship get both. A ship holds one lock at a time.'),
+      tip({ first: 'moved' }, 'Focus or Lock?', 'Can this ship shoot an enemy this round? Take <b>Focus</b>. Can\'t shoot yet? Take <b>Lock</b>, then tap the enemy you plan to attack next round. The Lock button only appears when an enemy is within range 4.'),
     ],
     maxRounds: 12,
   },

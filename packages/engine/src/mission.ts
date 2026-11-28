@@ -162,6 +162,7 @@ export function missionScan(s: GameState) {
     if (e.type === 'obstacleHit') firstFor(e.shipId, 'obstacleHit');
     if (e.type === 'attack') {
       firstFor(e.attackerId, 'attack');
+      firstFor(e.defenderId, 'attacked');
       if (e.shieldDamage + e.hullDamage > 0) firstFor(e.attackerId, 'hit');
     }
     if (e.type === 'action' && e.action.type === 'lock') firstFor(e.shipId, 'lock');
