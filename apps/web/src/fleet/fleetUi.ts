@@ -631,8 +631,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const bankable = canBank(ship, c);
     decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span> reveals ${cmdChip(c)} ${info.name}</h2>
       <p class="hint"><b>Spend it now</b>: ${info.dial}, this activation.<br><b>Bank it</b>: keep a ${info.name} token to ${info.token} in a later activation (one of each kind, up to the ship's command value of ${defOf(ship).command}).</p>
-      <div class="fl-row"><button class="opt mini ${sug?.bank ? 'confirm' : ''}" id="fl-bank" ${bankable ? '' : 'disabled'}>Bank a token</button>
-        <button class="go" id="fl-spend">Spend now${sug && !sug.bank ? '' : ''}</button></div>
+      <div class="fl-row">${sug?.bank
+        ? '<button class="opt mini" id="fl-spend">Spend now</button><button class="go" id="fl-bank">Bank a token</button>'
+        : `<button class="opt mini" id="fl-bank" ${bankable ? '' : 'disabled'}>Bank a token</button><button class="go" id="fl-spend">Spend now</button>`}</div>
       ${sug ? `<p class="hint">Suggested: ${sug.bank ? 'bank it' : 'spend it'}.</p>` : ''}`;
     decisionEl.querySelector<HTMLButtonElement>('#fl-bank')!.onclick = () => act({ type: 'reveal', player: ship.owner, bank: true });
     decisionEl.querySelector<HTMLButtonElement>('#fl-spend')!.onclick = () => act({ type: 'reveal', player: ship.owner, bank: false });
