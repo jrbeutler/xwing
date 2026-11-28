@@ -16,12 +16,12 @@ export interface Die { color: DieColor; face: Face }
 export type DicePool = Partial<Record<DieColor, number>>;
 
 export type RangeBand = 'close' | 'medium' | 'long';
-export type DefenseKind = 'brace' | 'redirect' | 'evade' | 'contain';
+export type DefenseKind = 'brace' | 'redirect' | 'evade' | 'contain' | 'scatter';
 export interface DefenseToken { kind: DefenseKind; state: 'ready' | 'exhausted' | 'discarded' }
 
 /** Commands set on dials. Squadron comes with squadrons (step 3). */
 export type Command = 'navigate' | 'squadron' | 'concentrate' | 'repair';
-export const COMMANDS: readonly Command[] = ['navigate', 'concentrate', 'repair'];
+export const COMMANDS: readonly Command[] = ['navigate', 'squadron', 'concentrate', 'repair'];
 /** A dial as a player sees it: an opponent's dials are hidden until revealed. */
 export type CommandDial = Command | 'hidden';
 /** Engineering: move a shield to an adjacent zone (1 point), recover a shield (2), repair a hull damage (3). */
@@ -44,6 +44,8 @@ export interface FleetShipDef {
   /** speedChart[speed - 1][joint] = the most yaw clicks allowed at that joint; its length is the top speed. */
   speedChart: number[][];
   zones: Record<Zone, { shields: number; dice: DicePool }>;
+  /** Guns against squadrons, fired from any hull zone (normal range rules). */
+  antiSquadron: DicePool;
   defense: DefenseKind[];
   /**
    * The arc lines, as angles from the ship's centre: the front arc spans ±front of straight ahead, the rear
@@ -52,6 +54,46 @@ export interface FleetShipDef {
   arcs: { front: number; rear: number };
   /** The model library id the client draws it with. */
   model: string;
+}
+
+/**
+ * Squadron keywords. Bomber: its critical hits hurt ships (otherwise only plain hits do). Escort: squadrons it
+ * engages must attack it first. Swarm: against a squadron already engaged with another friendly squadron, a missed
+ * shot is fired again. Rogue: moves and attacks in the same squadron-phase activation. Heavy: doesn't engage.
+ */
+export type Keyword = 'bomber' | 'escort' | 'swarm' | 'rogue' | 'heavy';
+
+export interface SquadronDef {
+  id: string;
+  name: string;
+  role: string;
+  faction: Faction;
+  points: number;
+  hull: number;
+  /** Distance band it can move (1-5). */
+  speed: number;
+  /** Guns against squadrons, and against ships (both at distance 1). */
+  antiSquadron: DicePool;
+  battery: DicePool;
+  defense: DefenseKind[];
+  keywords: Keyword[];
+  /** The squadron game's fighter model it's drawn with (a few of them in formation). */
+  model: string;
+  /** Story length of one fighter, in metres. */
+  lengthM: number;
+}
+
+export interface FleetSquadron {
+  id: string;
+  typeId: string;
+  owner: PlayerId;
+  name: string;
+  /** Centre of its round base; `h` only orients the models. */
+  pose: Pose;
+  damage: number;
+  tokens: DefenseToken[];
+  activated: boolean;
+  destroyed: boolean;
 }
 
 export interface FleetShip {
@@ -78,14 +120,18 @@ export interface FleetPlayer { id: PlayerId; name: string; faction: Faction }
 /** An attack between declaring it and dealing its damage. */
 export interface AttackInProgress {
   attacker: string;
-  from: Zone;
+  /** The attacking hull zone; null when a squadron attacks. */
+  from: Zone | null;
   defender: string;
-  zone: Zone;
+  /** The defending hull zone; null when a squadron defends. */
+  zone: Zone | null;
   range: RangeBand;
   obstructed: boolean;
   dice: Die[];
   /** Indices of the defender's tokens locked by accuracies. */
   locked: number[];
+  /** A squadron without Bomber attacking a ship: critical hits do no damage. */
+  weakCrits?: boolean;
 }
 
 export type FleetDecision =
@@ -101,7 +147,13 @@ export type FleetDecision =
   | { kind: 'attack'; player: PlayerId; shipId: string }
   | { kind: 'locks'; player: PlayerId; count: number }
   | { kind: 'defend'; player: PlayerId; shipId: string }
-  | { kind: 'maneuver'; player: PlayerId; shipId: string };
+  | { kind: 'maneuver'; player: PlayerId; shipId: string }
+  /** The Squadron order: activate friendly squadrons near the ship (`left` from the dial; a token adds one). */
+  | { kind: 'squadronCommand'; player: PlayerId; shipId: string; left: number; token: boolean }
+  /** The squadron phase: pick one of your squadrons to activate (`left` more this turn, counting this one). */
+  | { kind: 'squadronActivate'; player: PlayerId; left: number }
+  /** A squadron acting: move, attack, or finish. */
+  | { kind: 'squadron'; player: PlayerId; squadronId: string; canMove: boolean; canAttack: boolean };
 
 /** One defense token spent: which token, and for Evade the die, for Redirect the zone. */
 export interface Spend { token: number; die?: number; zone?: Zone }
@@ -114,7 +166,15 @@ export type FleetCommand =
   | { type: 'repair'; player: PlayerId; useToken: boolean; actions: RepairAction[] }
   | { type: 'reroll'; player: PlayerId; die: number | null }
   /** `concentrate`: spend the Concentrate Fire dial to add a die of that colour (already in the pool). */
-  | { type: 'attack'; player: PlayerId; from: Zone; target: string; zone: Zone; concentrate?: DieColor }
+  /** A ship attack; `zone` null when the target is a squadron. */
+  | { type: 'attack'; player: PlayerId; from: Zone; target: string; zone: Zone | null; concentrate?: DieColor }
+  /** Squadron order: activate this squadron, or `null` to finish. */
+  | { type: 'commandSquadron'; player: PlayerId; squadronId: string | null }
+  | { type: 'activateSquadron'; player: PlayerId; squadronId: string }
+  | { type: 'squadronMove'; player: PlayerId; x: number; y: number }
+  /** A squadron attack: a squadron (`zone` omitted) or a ship's hull zone. */
+  | { type: 'squadronAttack'; player: PlayerId; target: string; zone?: Zone }
+  | { type: 'squadronDone'; player: PlayerId }
   | { type: 'endAttacks'; player: PlayerId }
   | { type: 'lock'; player: PlayerId; tokens: number[] }
   | { type: 'defend'; player: PlayerId; spend: Spend[] }
@@ -129,10 +189,14 @@ export type FleetEvent =
   | { type: 'repair'; shipId: string; actions: RepairAction[]; points: number; token: boolean }
   | { type: 'reroll'; shipId: string; die: number; from: Face; to: Face }
   | { type: 'commandToken'; shipId: string; command: Command }
-  | { type: 'attack'; attacker: string; from: Zone; defender: string; zone: Zone; range: RangeBand; obstructed: boolean; dice: Die[]; concentrate?: DieColor }
+  | { type: 'attack'; attacker: string; from: Zone | null; defender: string; zone: Zone | null; range: RangeBand; obstructed: boolean; dice: Die[]; concentrate?: DieColor }
+  | { type: 'squadronPhase' }
+  | { type: 'squadronActivate'; squadronId: string; commandedBy?: string }
+  | { type: 'squadronMoved'; squadronId: string; from: Pose; to: Pose }
+  | { type: 'swarm'; squadronId: string; die: number; from: Face; to: Face }
   | { type: 'locks'; defender: string; tokens: number[] }
   | {
-      type: 'damage'; attacker: string; defender: string; zone: Zone;
+      type: 'damage'; attacker: string; defender: string; zone: Zone | null;
       /** Tokens spent, what each did, and the dice after Evade. */
       spent: { token: number; kind: DefenseKind; zone?: Zone; die?: number; reroll?: Face }[];
       dice: Die[];
@@ -154,13 +218,20 @@ export interface FleetState {
   table: Table;
   round: number;
   maxRounds: number;
-  phase: 'command' | 'ship' | 'over';
+  phase: 'command' | 'ship' | 'squadron' | 'over';
   players: FleetPlayer[];
   /** The first player: activates first every round. */
   first: PlayerId;
   /** Whose turn it is to activate a ship. */
   turn: PlayerId;
   ships: FleetShip[];
+  squadrons: FleetSquadron[];
+  /** The squadron acting (in the squadron phase, or ordered by a ship), and what it has done. */
+  activeSquadron: { id: string; moved: boolean; attacked: boolean; commanded: boolean } | null;
+  /** The squadron phase: whose turn and how many more squadrons they activate before the other player. */
+  squadronTurn: { player: PlayerId; left: number } | null;
+  /** A ship's Squadron order in progress: squadrons it may still activate (a token adds one). */
+  squadronOrder: { shipId: string; left: number; token: boolean } | null;
   /** The ship activating, and what it has done. */
   active: {
     shipId: string;
@@ -182,6 +253,8 @@ export interface FleetSetup {
   players: FleetPlayer[];
   /** Each player's ships, by type id; placed along their home edge. */
   fleets: Record<PlayerId, string[]>;
+  /** Each player's squadrons, by type id; placed just ahead of their ships. */
+  squadrons?: Record<PlayerId, string[]>;
   /** The table, in mm (default 6'×3'). */
   table?: Table;
   /** Starting speed (default 2, capped by each ship's top speed). */

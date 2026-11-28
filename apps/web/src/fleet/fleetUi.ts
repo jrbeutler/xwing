@@ -1,7 +1,7 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, COMMANDS, concentrateColor, damageOdds, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  ADJACENT, COMMANDS, SQUADRONS, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
@@ -12,12 +12,13 @@ import { handoff, hideHandoff } from '../handoff';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', right: 'right side', rear: 'rear' };
-const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Redirect', evade: 'Evade', contain: 'Contain' };
+const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Redirect', evade: 'Evade', contain: 'Contain', scatter: 'Scatter' };
 const TOKEN_HELP: Record<DefenseKind, string> = {
   brace: 'Halve the damage (rounded up).',
   redirect: 'Move damage onto an adjacent zone\'s shields.',
   evade: 'Long range: dodge the heaviest hit. Medium: make it re-aim. No use up close.',
   contain: 'Stops critical effects (with damage cards, later).',
+  scatter: 'The squadron breaks formation: the whole attack misses.',
 };
 /** What a die face means on screen: shots, not dice. */
 const SHOT: Record<Die['face'], { word: string; tag: string }> = {
@@ -41,20 +42,27 @@ export const COMMAND_INFO: Record<Command, { name: string; icon: string; dial: s
   navigate: { name: 'Navigate', icon: '➤', dial: 'change speed by 1 and turn one joint an extra click', token: 'change speed by 1' },
   concentrate: { name: 'Concentrate Fire', icon: '✸', dial: 'fire one more gun on an attack', token: 're-fire a missed shot' },
   repair: { name: 'Repair', icon: '✚', dial: 'engineering points to fix shields and hull', token: 'half the engineering points' },
-  squadron: { name: 'Squadron', icon: '✈', dial: 'activate squadrons', token: 'activate a squadron' },
+  squadron: { name: 'Squadron', icon: '✈', dial: 'send nearby squadrons into action now (up to its squadron value)', token: 'send one squadron into action' },
 };
 /** One line on what an order does when it is carried out (the long form is in COMMAND_INFO). */
 const COMMAND_HELP: Record<Command, string> = {
   navigate: 'Change speed by 1 and turn more sharply.',
   concentrate: 'One more gun on an attack.',
   repair: 'Restore shields and patch the hull.',
-  squadron: 'Send fighters into action.',
+  squadron: 'Send nearby squadrons into action.',
 };
 const cmdChip = (c: Command | 'hidden', extra = '') => c === 'hidden' ? `<span class="fl-cmd hidden${extra}">?</span>` : `<span class="fl-cmd ${c}${extra}" title="${COMMAND_INFO[c].name}">${COMMAND_INFO[c].icon}</span>`;
+const KEYWORD_HELP: Record<Keyword, string> = {
+  bomber: 'Bomber: its critical hits hurt ships (other squadrons only do plain hits).',
+  escort: 'Escort: squadrons it engages must attack it first.',
+  swarm: 'Swarm: fires a missed shot again at a squadron already engaged with another of yours.',
+  rogue: 'Rogue: moves and attacks in the same turn.',
+  heavy: 'Heavy: doesn\'t tie up enemy squadrons.',
+};
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
 
-interface FleetChoice { versus: 'ai' | 'human'; budget: number; table: TableSize; fleets: Record<'p1' | 'p2', string[]> }
+interface FleetChoice { versus: 'ai' | 'human'; budget: number; table: TableSize; fleets: Record<'p1' | 'p2', string[]>; squadrons: Record<'p1' | 'p2', string[]> }
 
 function loadChoice(): FleetChoice {
   try {
@@ -63,20 +71,24 @@ function loadChoice(): FleetChoice {
       c.fleets.p1 = c.fleets.p1.filter((t) => FLEET_SHIPS[t]);
       c.fleets.p2 = c.fleets.p2.filter((t) => FLEET_SHIPS[t]);
       if (!TABLE_SIZES[c.table]) c.table = '6x3';
+      c.squadrons = { p1: (c.squadrons?.p1 ?? []).filter((t) => SQUADRONS[t]), p2: (c.squadrons?.p2 ?? []).filter((t) => SQUADRONS[t]) };
       return c;
     }
   } catch { /* none saved */ }
-  return { versus: 'ai', budget: 200, table: '6x3', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] } };
+  return { versus: 'ai', budget: 250, table: '6x3', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq'] } };
 }
 const saveChoice = (c: FleetChoice) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } };
-const fleetPoints = (types: string[]) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0);
+const fleetPoints = (types: string[], sq: string[] = []) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0) + sq.reduce((a, t) => a + SQUADRONS[t].points, 0);
 
 /** A random fleet for a faction within a budget: two or three ships, the biggest first. */
-export function randomFleet(faction: Faction, budget: number): string[] {
-  const hulls = shipsOf(faction);
+/** A random fleet within a budget: two or three ships (biggest first), and squadrons with about a quarter of the points. */
+export function randomFleet(faction: Faction, budget: number): { ships: string[]; squadrons: string[] } {
+  const hulls = shipsOf(faction), wings = squadronsOf(faction);
+  const shipBudget = Math.round(budget * 0.75);
+  let ships: string[] = [hulls[0].id];
   for (let tries = 0; tries < 40; tries++) {
     const out: string[] = [];
-    let left = budget;
+    let left = shipBudget;
     for (let i = 0; i < 4; i++) {
       const fit = hulls.filter((h) => h.points <= left);
       if (!fit.length) break;
@@ -84,9 +96,18 @@ export function randomFleet(faction: Faction, budget: number): string[] {
       out.push(h.id);
       left -= h.points;
     }
-    if (out.length >= 2 && left < 45) return out.sort((a, b) => FLEET_SHIPS[b].points - FLEET_SHIPS[a].points);
+    if (out.length >= 2 && left < 45) { ships = out.sort((x, y) => FLEET_SHIPS[y].points - FLEET_SHIPS[x].points); break; }
   }
-  return [hulls[0].id];
+  const squadrons: string[] = [];
+  let left = budget - fleetPoints(ships);
+  for (let i = 0; i < 8; i++) {
+    const fit = wings.filter((w) => w.points <= left);
+    if (!fit.length) break;
+    const w = fit[Math.floor(Math.random() * fit.length)];
+    squadrons.push(w.id);
+    left -= w.points;
+  }
+  return { ships, squadrons };
 }
 
 /** Guns by reach: long-range turbolasers fire at any range, medium batteries at medium or close, close-range guns only up close. */
@@ -108,33 +129,39 @@ export function openFleet(back: () => void) {
   document.body.appendChild(root);
 
   const side = (pid: 'p1' | 'p2', faction: Faction) => {
-    const list = choice.fleets[pid];
-    const pts = fleetPoints(list);
+    const list = choice.fleets[pid], wings = choice.squadrons[pid];
+    const pts = fleetPoints(list, wings);
     const who = pid === 'p1' ? (choice.versus === 'ai' ? 'You' : 'Player 1') : (choice.versus === 'ai' ? 'AI' : 'Player 2');
-    const rows = shipsOf(faction).map((d) => {
-      const n = list.filter((t) => t === d.id).length;
-      const speeds = `1–${topSpeed(d)}`;
-      return `<div class="fl-hullrow">
+    const counter = (kind: 'ship' | 'sq', id: string, n: number, cost: number) => `<div class="fl-count">
+      <button class="opt mini" data-side="${pid}" data-kind="${kind}" data-del="${id}" ${n ? '' : 'disabled'} aria-label="Remove">−</button><span>${n}</span>
+      <button class="opt mini" data-side="${pid}" data-kind="${kind}" data-add="${id}" ${pts + cost > choice.budget ? 'disabled' : ''} aria-label="Add">+</button></div>`;
+    const rows = shipsOf(faction).map((d) => `<div class="fl-hullrow">
         <div class="fl-hullinfo"><b>${esc(d.name)}</b> <span class="fl-pts">${d.points}</span>
           <small>${esc(d.role)}</small>
-          <small class="fl-stats">Hull ${d.hull} · speed ${speeds} · ${d.defense.map((k) => TOKEN_NAME[k]).join(', ')}</small>
+          <small class="fl-stats">Hull ${d.hull} · speed 1–${topSpeed(d)} · ${d.defense.map((k) => TOKEN_NAME[k]).join(', ')}</small>
           <small class="fl-stats">Guns · front ${gunsHtml(d.zones.front.dice)} · sides ${gunsHtml(d.zones.left.dice)} · rear ${gunsHtml(d.zones.rear.dice)}</small></div>
-        <div class="fl-count"><button class="opt mini" data-side="${pid}" data-del="${d.id}" ${n ? '' : 'disabled'} aria-label="Remove">−</button><span>${n}</span>
-          <button class="opt mini" data-side="${pid}" data-add="${d.id}" ${pts + d.points > choice.budget ? 'disabled' : ''} aria-label="Add">+</button></div>
-      </div>`;
-    }).join('');
+        ${counter('ship', d.id, list.filter((t) => t === d.id).length, d.points)}
+      </div>`).join('');
+    const sqRows = squadronsOf(faction).map((d) => `<div class="fl-hullrow">
+        <div class="fl-hullinfo"><b>${esc(d.name)}</b> <span class="fl-pts">${d.points}</span>
+          <small>${esc(d.role)}</small>
+          <small class="fl-stats">Hull ${d.hull} · speed ${d.speed} · ${d.defense.map((k) => TOKEN_NAME[k]).join(', ')}${d.keywords.length ? ` · ${d.keywords.map((k) => k[0].toUpperCase() + k.slice(1)).join(', ')}` : ''}</small>
+          <small class="fl-stats">Guns · vs squadrons ${gunsHtml(d.antiSquadron)} · vs ships ${gunsHtml(d.battery)}</small></div>
+        ${counter('sq', d.id, wings.filter((t) => t === d.id).length, d.points)}
+      </div>`).join('');
     return `<div class="fl-side ${pid}">
       <h3><span class="${pid}c">${FACTION_NAME[faction]}</span> · ${who} <span class="fl-total ${pts > choice.budget ? 'over' : ''}">${pts} / ${choice.budget}</span></h3>
-      ${rows}
+      <div class="fl-group">Ships</div>${rows}
+      <div class="fl-group">Squadrons <small>fighter groups: tie up enemy squadrons, bombers hurt ships</small></div>${sqRows}
       <button class="opt mini" data-random="${pid}">Random fleet</button>
     </div>`;
   };
 
   const draw = () => {
-    const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && fleetPoints(choice.fleets[p]) <= choice.budget);
+    const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && fleetPoints(choice.fleets[p], choice.squadrons[p]) <= choice.budget);
     root.innerHTML = `<div class="menu-inner fl-setup">
       <h1 class="menu-title">Fleet battle</h1>
-      <p class="hint menu-sub">Capital ships over six rounds. Each ship fires from two of its four hull zones, then flies on at its speed. Destroy the most fleet points to win.</p>
+      <p class="hint menu-sub">Capital ships and their squadrons over six rounds. Each ship fires from two of its four hull zones, then flies on at its speed; squadrons fight after the ships. Destroy the most fleet points to win.</p>
       <div class="fl-row">
         <div class="fl-seg"><button class="opt mini ${choice.versus === 'ai' ? 'confirm' : ''}" data-vs="ai">vs AI</button><button class="opt mini ${choice.versus === 'human' ? 'confirm' : ''}" data-vs="human">2 players</button></div>
         <label>Fleet points <select id="fl-budget">${[150, 200, 250, 300].map((b) => `<option ${b === choice.budget ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
@@ -147,15 +174,18 @@ export function openFleet(back: () => void) {
     root.querySelectorAll<HTMLButtonElement>('[data-vs]').forEach((b) => b.onclick = () => { choice.versus = b.dataset.vs as FleetChoice['versus']; draw(); });
     root.querySelector<HTMLSelectElement>('#fl-budget')!.onchange = (e) => { choice.budget = Number((e.target as HTMLSelectElement).value); draw(); };
     root.querySelector<HTMLSelectElement>('#fl-table')!.onchange = (e) => { choice.table = (e.target as HTMLSelectElement).value as TableSize; draw(); };
-    root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => { choice.fleets[b.dataset.side as 'p1'].push(b.dataset.add!); draw(); });
+    const listOf = (b: HTMLButtonElement) => (b.dataset.kind === 'sq' ? choice.squadrons : choice.fleets)[b.dataset.side as 'p1'];
+    root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => { listOf(b).push(b.dataset.add!); draw(); });
     root.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => b.onclick = () => {
-      const l = choice.fleets[b.dataset.side as 'p1'];
+      const l = listOf(b);
       l.splice(l.lastIndexOf(b.dataset.del!), 1);
       draw();
     });
     root.querySelectorAll<HTMLButtonElement>('[data-random]').forEach((b) => b.onclick = () => {
       const pid = b.dataset.random as 'p1' | 'p2';
-      choice.fleets[pid] = randomFleet(pid === 'p1' ? 'coalition' : 'syndicate', choice.budget);
+      const r = randomFleet(pid === 'p1' ? 'coalition' : 'syndicate', choice.budget);
+      choice.fleets[pid] = r.ships;
+      choice.squadrons[pid] = r.squadrons;
       draw();
     });
     root.querySelector<HTMLButtonElement>('#fl-back')!.onclick = () => { root.remove(); back(); };
@@ -221,7 +251,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   const pendingPlayer = () => { const p = state.pending; return !p ? null : p.kind === 'commands' ? p.players[0] : p.player; };
 
   const newGame = () => {
-    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets, table: { w: table.w, h: table.h } });
+    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets, squadrons: choice.squadrons, table: { w: table.w, h: table.h } });
     shown = 0;
     scene.clearShips();
     scene.clearOverlay();
@@ -249,7 +279,13 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     if (m === 'leave' && (state.phase === 'over' || await ask('Leave this battle?', 'Leave'))) leave();
   });
 
-  const shipName = (id: string) => { const s = shipById(state, id); return `<span class="${s.owner}c">${esc(s.name)}</span>`; };
+  /** A ship or a squadron, by id. */
+  const unitById = (id: string): FleetShip | FleetSquadron => state.ships.find((x) => x.id === id) ?? state.squadrons.find((x) => x.id === id)!;
+  const isSq = (id: string) => state.squadrons.some((q) => q.id === id);
+  const isShipUnit = (u: FleetShip | FleetSquadron): u is FleetShip => 'shields' in u;
+  const shipName = (id: string) => { const s = unitById(id); return `<span class="${s.owner}c">${esc(s.name)}</span>`; };
+  /** "Tyrant Dreadnought's front" for a hull zone, or just the squadron's name. */
+  const aimName = (id: string, zone: Zone | null) => (zone ? `${shipName(id)}'s ${ZONE_NAME[zone]}` : shipName(id));
   const log = (html: string, hl = false) => {
     const d = document.createElement('div');
     d.innerHTML = html;
@@ -272,7 +308,10 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     turnEl.innerHTML = !p || !pid ? 'Battle over' : p.kind === 'commands' ? 'Orders' : `<span class="${pid}c">${esc(players.find((x) => x.id === pid)!.name)}</span>`;
   };
 
-  const syncScene = () => scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated });
+  const syncScene = () => {
+    scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated });
+    scene.syncSquadrons(state.squadrons, { active: state.activeSquadron?.id ?? null, activated: (q) => q.activated });
+  };
 
   // ---- presenting events ----
   async function present(e: FleetEvent) {
@@ -288,22 +327,44 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         break;
       }
       case 'attack': {
-        const a = shipById(state, e.attacker), d = shipById(state, e.defender);
+        const a = unitById(e.attacker), d = unitById(e.defender);
         scene.clearOverlay();
-        scene.highlightZone(a, e.from, 0xffffff, 0.35);
-        scene.highlightZone(d, e.zone, 0xff5a5a, 0.5);
-        if (scene.camMode === 'follow') restoreCam = await scene.cinematic(a, d);
+        scene.highlightTarget(a, e.from, 0xffffff, 0.35);
+        scene.highlightTarget(d, e.zone, 0xff5a5a, 0.5);
+        // Ship attacks get the cinematic shot; squadron skirmishes stay in the current view.
+        if (scene.camMode === 'follow' && e.from) restoreCam = await scene.cinematic(a, d);
         await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color), e.dice.map((x) => x.face === 'blank'));
-        log(`${shipName(e.attacker)} fires its ${ZONE_NAME[e.from]} guns at ${shipName(e.defender)}'s ${ZONE_NAME[e.zone]} (${e.range} range${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
+        const how = e.from ? `fires its ${ZONE_NAME[e.from]} guns at` : 'attacks';
+        log(`${shipName(e.attacker)} ${how} ${aimName(e.defender, e.zone)} (${e.from ? `${e.range} range` : 'close'}${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
         break;
       }
+      case 'squadronPhase':
+        banner('SQUADRONS', 'round');
+        log('<b>Squadrons</b>: players take turns, two squadrons each. Each moves or attacks.', true);
+        if (scene.camMode === 'follow') void scene.overview(true);
+        await pause(700);
+        break;
+      case 'squadronActivate': {
+        const q = unitById(e.squadronId);
+        log(e.commandedBy ? `${shipName(e.commandedBy)} orders ${shipName(e.squadronId)} into action.` : `${shipName(e.squadronId)} activates.`);
+        cardShip = e.squadronId;
+        if (scene.camMode === 'follow') await scene.focusShip(q);
+        break;
+      }
+      case 'squadronMoved':
+        await scene.animateSquadronMove(e.squadronId, e.from, e.to);
+        syncScene();
+        break;
+      case 'swarm':
+        log(`Swarm: ${shipName(e.squadronId)} fires a missed shot again, now a ${SHOT[e.to].word}.`);
+        break;
       case 'locks': {
-        const d = shipById(state, e.defender);
-        log(`Accuracy locks ${e.tokens.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ')}.`);
+        const d = unitById(e.defender);
+        log(`Lock-on blocks ${e.tokens.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ')}.`);
         break;
       }
       case 'damage': {
-        const d = shipById(state, e.defender);
+        const d = unitById(e.defender);
         const used = e.spent.map((sp) => sp.kind === 'redirect' ? `Redirect to ${ZONE_NAME[sp.zone!]}` : sp.kind === 'evade' ? (sp.reroll ? `Evade (a hit re-aimed: ${SHOT[sp.reroll].word})` : 'Evade (dodged the heaviest hit)') : TOKEN_NAME[sp.kind]);
         const sh = Object.entries(e.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`);
         const parts = [...sh, ...(e.hull ? [`<b class="fl-hulldmg">${e.hull} hull</b>`] : [])];
@@ -312,7 +373,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
           ...(e.hull ? [scene.impact(d, e.zone, true)] : []),
         ]);
         log(`${used.length ? `${used.join(', ')}. ` : ''}${e.total ? parts.join(', ') : 'No damage'}.`);
-        banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
+        if (e.zone || !isSq(e.defender) || e.hull) banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
         syncScene();
         scene.clearOverlay();
         if (restoreCam) { await pause(500); const back = restoreCam; restoreCam = null; await back(); }
@@ -326,7 +387,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         break;
       }
       case 'collision': {
-        const a = shipById(state, e.shipId), b = shipById(state, e.other);
+        const a = unitById(e.shipId), b = unitById(e.other);
         log(`${shipName(e.shipId)} collides with ${shipName(e.other)}: 1 damage each.`);
         await Promise.all([scene.impact(a, 'front', true), scene.impact(b, 'front', true)]);
         syncScene();
@@ -334,7 +395,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       }
       case 'destroyed':
         log(`<b>${shipName(e.shipId)} is destroyed.</b>`, true);
-        banner(`${esc(shipById(state, e.shipId).name)} DESTROYED`, 'destroyed', 1800);
+        banner(`${esc(unitById(e.shipId).name)} DESTROYED`, 'destroyed', 1800);
         await scene.explode(e.shipId);
         break;
       case 'commands':
@@ -408,6 +469,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     scene.clearOverlay();
     scene.clearDots();
     scene.onDot = scene.onHoverDot = null;
+    scene.onBoard = null;
+    scene.boardFirst = false;
     void step();
   }
 
@@ -417,6 +480,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     scene.clearOverlay();
     scene.clearDots();
     scene.onDot = scene.onHoverDot = null;
+    scene.onBoard = null;
+    scene.boardFirst = false;
     scene.onShip = (id) => { cardShip = id; showCard(); };
     if (p.kind === 'commands') renderCommands(p.players[0]);
     else if (p.kind === 'reveal') renderReveal(shipById(state, p.shipId), p.command);
@@ -427,6 +492,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     else if (p.kind === 'locks') renderLocks(p.count);
     else if (p.kind === 'defend') renderDefend();
     else if (p.kind === 'maneuver') renderManeuver(shipById(state, p.shipId));
+    else if (p.kind === 'squadronCommand') renderSquadronCommand(shipById(state, p.shipId), p.left, p.token);
+    else if (p.kind === 'squadronActivate') renderSquadronActivate(p.player, p.left);
+    else if (p.kind === 'squadron') renderSquadron(unitById(p.squadronId) as FleetSquadron, p.canMove, p.canAttack);
     showCard();
   }
 
@@ -460,9 +528,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const preview = (i: number) => {
       scene.clearOverlay();
       if (i < 0) { for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.3); return; }
-      const o = opts[i], t = shipById(state, o.target);
+      const o = opts[i], t = unitById(o.target);
       scene.showArc(ship, o.from);
-      scene.highlightZone(t, o.zone, 0xff5a5a, 0.55);
+      scene.highlightTarget(t, o.zone, 0xff5a5a, 0.55);
       scene.showLine(ship, o.from, t, o.zone);
       cardShip = t.id;
       showCard();
@@ -472,7 +540,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
         <p class="hint">Choose a hull zone to fire from and the enemy zone to hit. Each zone fires once. Long-range guns fire at any range, medium guns at medium or close, close-range guns only up close.</p>
         ${byZone.map((z) => `<div class="fl-group">From the ${ZONE_NAME[z]}</div>` + opts.map((o, i) => o.from !== z ? '' : `
-          <button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">${shipName(o.target)}'s ${ZONE_NAME[o.zone]} · ${o.range}${o.obstructed ? ' · obstructed' : ''}
+          <button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">${o.zone ? aimName(o.target, o.zone) : `${shipName(o.target)} <small>(squadron)</small>`} · ${o.range}${o.obstructed ? ' · obstructed' : ''}
             <span class="odds">${oddsText(o, i === sel && cfReady && cf)}</span></button>`).join('')).join('')}
         ${cfReady && sel >= 0 ? `<label class="fl-row fl-check fl-cf"><input type="checkbox" id="fl-cf" ${cf ? 'checked' : ''}> ${cmdChip('concentrate')} Concentrate Fire: one more gun on this attack</label>` : ''}
         <div class="fl-row">
@@ -501,12 +569,20 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   }
 
   /** "4 guns · likely 2–4 damage · 70% to break through 3 shields". */
-  function oddsText(o: { pool: DicePool; target: string; zone: Zone }, extraGun = false) {
+  function oddsText(o: { pool: DicePool; target: string; zone: Zone | null }, extraGun = false, weakCrits = false) {
     const pool = { ...o.pool };
     const add = extraGun ? concentrateColor(pool) : undefined;
     if (add) pool[add] = (pool[add] ?? 0) + 1;
+    if (!o.zone) {
+      const q = unitById(o.target) as FleetSquadron;
+      const left = sqDefOf(q).hull - q.damage;
+      const odds = damageOdds(pool, left - 1);
+      const r = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
+      return `${gunsHtml(pool)} guns · likely ${r} damage · ${Math.round(odds.through * 100)}% to destroy it (${left} hull left)`;
+    }
     const shields = shipById(state, o.target).shields[o.zone];
-    const odds = damageOdds(pool, shields);
+    // A squadron without Bomber: critical hits don't hurt ships, so they're left out of the odds.
+    const odds = damageOdds(pool, shields, weakCrits ? faceDamage({ weakCrits }) : undefined);
     const pct = Math.round(odds.through * 100);
     const range = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
     return `${gunsHtml(pool)} guns · likely ${range} damage · ${pct}% to ${shields ? `break through ${shields} shield${shields > 1 ? 's' : ''}` : 'hit the hull'}`;
@@ -514,22 +590,23 @@ async function startBattle(choice: FleetChoice, back: () => void) {
 
   function attackHeader() {
     const atk = state.attack!;
-    return `<div class="fl-tray">${shipName(atk.attacker)} → ${shipName(atk.defender)}'s ${ZONE_NAME[atk.zone]} · ${atk.range} range
-      ${shotChips(atk.dice)}<div class="fl-volley">${volley(atk.dice)} · <b>${shotDamage(atk.dice)} damage</b> before defenses</div></div>`;
+    const dmg = atk.weakCrits ? atk.dice.reduce((a, d) => a + ({ blank: 0, acc: 0, hit: 1, crit: 0, hit2: 2, hitcrit: 1 })[d.face], 0) : shotDamage(atk.dice);
+    return `<div class="fl-tray">${shipName(atk.attacker)} → ${aimName(atk.defender, atk.zone)} · ${atk.from ? `${atk.range} range` : 'close'}
+      ${shotChips(atk.dice)}<div class="fl-volley">${volley(atk.dice)} · <b>${dmg} damage</b> before defenses${atk.weakCrits ? ' (critical hits don\'t hurt ships without Bomber)' : ''}</div></div>`;
   }
 
-  function tokenChip(s: FleetShip, i: number, on: boolean, disabled = false, note = '') {
+  function tokenChip(s: FleetShip | FleetSquadron, i: number, on: boolean, disabled = false, note = '') {
     const t = s.tokens[i];
     return `<button class="fl-token ${t.state} ${on ? 'on' : ''}" data-t="${i}" ${disabled ? 'disabled' : ''} title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}<small>${note || (t.state === 'exhausted' ? 'exhausted: spending discards it' : 'ready')}</small></button>`;
   }
 
   function renderLocks(count: number) {
     const atk = state.attack!;
-    const d = shipById(state, atk.defender);
+    const d = unitById(atk.defender);
     const lockable = d.tokens.map((_, i) => i).filter((i) => d.tokens[i].state !== 'discarded');
     let sel = suggestLocks(state, d, atk, count);
-    const a = shipById(state, atk.attacker);
-    scene.highlightZone(d, atk.zone, 0xff5a5a, 0.5);
+    const a = unitById(atk.attacker);
+    scene.highlightTarget(d, atk.zone, 0xff5a5a, 0.5);
     const draw = () => {
       decisionEl.innerHTML = `<h2>${seatTag(a.owner)}Lock-on: block ${count === 1 ? 'a defense token' : `${count} defense tokens`}</h2>
         ${attackHeader()}
@@ -548,16 +625,17 @@ async function startBattle(choice: FleetChoice, back: () => void) {
 
   function renderDefend() {
     const atk = state.attack!;
-    const d = shipById(state, atk.defender);
+    const d = unitById(atk.defender);
     const usable = spendableTokens(d, atk);
     const best = () => suggestDefense(state, d, atk);
     let spend: Spend[] = best();
-    scene.highlightZone(d, atk.zone, 0xff5a5a, 0.5);
+    scene.highlightTarget(d, atk.zone, 0xff5a5a, 0.5);
     cardShip = d.id;
     const draw = () => {
       const r = resolveDefense(d, atk, spend, () => 'blank');
       const evade = spend.find((sp) => d.tokens[sp.token].kind === 'evade');
       const redirect = spend.find((sp) => d.tokens[sp.token].kind === 'redirect');
+      const dz = atk.zone, ds = 'shields' in d ? d.shields : null;
       const preview = r.total === 0 ? 'No damage' : [
         ...Object.entries(r.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`),
         ...(r.hull ? [`<b class="fl-hulldmg">${r.hull} hull</b>`] : []),
@@ -568,7 +646,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         <div class="fl-tokens">${d.tokens.map((t, i) => t.state === 'discarded' ? '' : tokenChip(d, i, spend.some((sp) => sp.token === i), !usable.includes(i),
           atk.locked.includes(i) ? 'blocked by a lock-on' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
         ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'dodges the heaviest hit' : 'makes the heaviest hit re-aim (it may still land)'}.</p>` : ''}
-        ${redirect ? `<div class="fl-row">Redirect to: ${ADJACENT[atk.zone].map((z) => `<button class="opt mini ${redirect.zone === z ? 'confirm' : ''}" data-z="${z}">${ZONE_NAME[z]} (${d.shields[z]})</button>`).join('')}</div>` : ''}
+        ${redirect && dz && ds ? `<div class="fl-row">Redirect to: ${ADJACENT[dz].map((z) => `<button class="opt mini ${redirect.zone === z ? 'confirm' : ''}" data-z="${z}">${ZONE_NAME[z]} (${ds[z]})</button>`).join('')}</div>` : ''}
         <p class="fl-preview">Damage: ${preview}${evade && atk.range === 'medium' ? ' <small>(if the re-aimed shot misses)</small>' : ''}</p>
         <div class="fl-row"><button class="opt mini" id="fl-best">Best defense</button><button class="go" id="fl-ok">Take it</button></div>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
@@ -578,7 +656,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         if (!had) {
           const sp: Spend = { token: i };
           if (kind === 'evade') sp.die = atk.dice.reduce((bi, x, k) => (dmg(x) > dmg(atk.dice[bi]) ? k : bi), 0);
-          if (kind === 'redirect') sp.zone = [...ADJACENT[atk.zone]].sort((a, b) => d.shields[b] - d.shields[a])[0];
+          if (kind === 'redirect' && atk.zone && 'shields' in d) { const sh = d.shields; sp.zone = [...ADJACENT[atk.zone]].sort((a, b) => sh[b] - sh[a])[0]; }
           spend.push(sp);
         }
         draw();
@@ -658,6 +736,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const sug = suggestionFor({ ...state, pending: { kind: 'commands', players: [pid] } }, 'setDials')!;
     const picks: Record<string, Command[]> = structuredClone(sug.dials);
     const ships = state.ships.filter((sh) => sh.owner === pid && !sh.destroyed && picks[sh.id]?.length);
+    // The Squadron order only matters with squadrons to send.
+    const cmdList = COMMANDS.filter((c) => c !== 'squadron' || state.squadrons.some((q) => q.owner === pid && !q.destroyed));
     let k = 0;
     const roundsText = (a: number, b: number) => (a === b ? `round ${a}` : `rounds ${a}–${b}`);
     const draw = () => {
@@ -681,7 +761,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         <p class="hint">${intro} When the ship activates, that round's order is revealed: carry it out then, or save it as a token for a later turn.</p>
         ${have ? `<div class="fl-already">${sh.dials.map((d, i) => `<span>Round ${state.round + i}: ${d === 'hidden' ? '?' : `${cmdChip(d)} ${COMMAND_INFO[d].name}`}</span>`).join('')}</div>` : ''}
         ${picks[sh.id].map((c, i) => `<div class="fl-order"><div class="fl-order-round">Round ${first + i}</div>
-          <div class="fl-cmdrow">${COMMANDS.map((x) => `<button class="fl-cmdbtn ${x} ${x === c ? 'on' : ''}" data-i="${i}" data-c="${x}">
+          <div class="fl-cmdrow ${cmdList.length === 4 ? 'four' : ''}">${cmdList.map((x) => `<button class="fl-cmdbtn ${x} ${x === c ? 'on' : ''}" data-i="${i}" data-c="${x}">
             ${cmdChip(x)}<b>${COMMAND_INFO[x].name}</b></button>`).join('')}</div>
           <small class="fl-cmdhelp">${COMMAND_INFO[c].name}: ${COMMAND_HELP[c]}</small>
         </div>`).join('')}
@@ -708,7 +788,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const sug = suggestionFor(state, 'reveal');
     const bankable = canBank(ship, c);
     const why = sug?.bank
-      ? (c === 'concentrate' ? 'Nothing is in range to shoot, so save it.' : c === 'repair' ? 'Nothing needs repairing, so save it.' : 'Save it for later.')
+      ? (c === 'concentrate' ? 'Nothing is in range to shoot, so save it.' : c === 'repair' ? 'Nothing needs repairing, so save it.' : c === 'squadron' ? 'No squadrons are close enough to hear it, so save it.' : 'Save it for later.')
       : '';
     decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>'s order: ${cmdChip(c)} ${info.name}</h2>
       <div class="fl-choice"><b>Carry it out now</b><span>${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.</span></div>
@@ -768,6 +848,103 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'reroll', player: a.owner, die });
   }
 
+  // ---- squadrons ----
+  function squadronLine(q: FleetSquadron) {
+    const def = sqDefOf(q);
+    return `hull ${def.hull - q.damage}/${def.hull} · speed ${def.speed}${def.keywords.length ? ` · ${def.keywords.join(', ')}` : ''}${isEngaged(state, q) ? ' · <b class="fl-warn">engaged</b>' : ''}`;
+  }
+
+  function renderSquadronCommand(ship: FleetShip, left: number, token: boolean) {
+    const list = commandableSquadrons(state, ship);
+    const sug = suggestionFor(state, 'commandSquadron');
+    scene.ringSquadrons(list);
+    const pick = (id: string | null) => act({ type: 'commandSquadron', player: ship.owner, squadronId: id });
+    const count = left ? `up to ${left} more squadron${left > 1 ? 's' : ''}${token ? ' (one more with its Squadron token)' : ''}` : 'one squadron with its Squadron token';
+    decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}${cmdChip('squadron')} <span class="${ship.owner}c">${esc(ship.name)}</span>: Squadron order</h2>
+      <p class="hint">Send ${count} into action now. Each can move and attack, in either order. Squadrons ordered now don't act again in the squadron phase this round. Only squadrons near the ship (close to medium range) hear the order.</p>
+      ${list.map((q) => `<button class="opt ${sug?.squadronId === q.id ? 'sel' : ''}" data-q="${q.id}"><b class="${q.owner}c">${esc(q.name)}</b> <span class="odds">${squadronLine(q)}</span></button>`).join('')}
+      <div class="fl-row"><button class="opt mini ${sug && !sug.squadronId ? 'confirm' : ''}" id="fl-done">Done: on to the ship's attacks</button></div>
+      ${sug ? `<p class="hint">Suggested: ${sug.squadronId ? esc(unitById(sug.squadronId).name) : 'none (nothing worth doing)'}.</p>` : ''}`;
+    decisionEl.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => {
+      b.onclick = () => pick(b.dataset.q!);
+      b.onmouseenter = () => { cardShip = b.dataset.q!; showCard(); };
+    });
+    decisionEl.querySelector<HTMLButtonElement>('#fl-done')!.onclick = () => pick(null);
+    scene.onShip = (id) => { if (list.some((q) => q.id === id)) pick(id); else { cardShip = id; showCard(); } };
+  }
+
+  function renderSquadronActivate(pid: PlayerId, left: number) {
+    const ready = state.squadrons.filter((q) => q.owner === pid && !q.destroyed && !q.activated);
+    const sug = suggestionFor(state, 'activateSquadron');
+    scene.ringSquadrons(ready);
+    const pick = (id: string) => act({ type: 'activateSquadron', player: pid, squadronId: id });
+    decisionEl.innerHTML = `<h2>${seatTag(pid)}Squadron phase: activate a squadron</h2>
+      <p class="hint">${left > 1 ? `You activate ${left} squadrons, then the other player does.` : 'One more squadron this turn.'} Each moves <i>or</i> attacks (Rogue squadrons both). A squadron with an enemy squadron right next to it is <b>engaged</b>: it can't fly away, and can only fight the squadrons engaging it.</p>
+      ${ready.map((q) => `<button class="opt ${sug?.squadronId === q.id ? 'sel' : ''}" data-q="${q.id}"><b class="${q.owner}c">${esc(q.name)}</b> <span class="odds">${squadronLine(q)}</span></button>`).join('')}`;
+    decisionEl.querySelectorAll<HTMLButtonElement>('[data-q]').forEach((b) => {
+      b.onclick = () => pick(b.dataset.q!);
+      b.onmouseenter = () => { cardShip = b.dataset.q!; showCard(); };
+    });
+    scene.onShip = (id) => { if (ready.some((q) => q.id === id)) pick(id); else { cardShip = id; showCard(); } };
+  }
+
+  function renderSquadron(q: FleetSquadron, canMove: boolean, canAttack: boolean) {
+    const def = sqDefOf(q);
+    const a = state.activeSquadron!;
+    const both = a.commanded || def.keywords.includes('rogue');
+    const opts = canAttack ? squadronAttackOptions(state, q) : [];
+    const sug = fleetDecide(state);
+    let sel = sug.type === 'squadronAttack' ? opts.findIndex((o) => o.target === sug.target && o.zone === (sug.zone ?? null)) : -1;
+    let spot: { x: number; y: number } | null = sug.type === 'squadronMove' ? { x: sug.x, y: sug.y } : null;
+    cardShip = q.id;
+    const engagers = isEngaged(state, q);
+    const preview = () => {
+      scene.clearOverlay();
+      scene.ringSquadrons([q], 0xffffff);
+      if (canMove) scene.showReach(q, moveReach(q));
+      if (sel >= 0) {
+        const o = opts[sel], t = unitById(o.target);
+        scene.highlightTarget(t, o.zone, 0xff5a5a, 0.55);
+        scene.showLine(q, null, t, o.zone);
+      }
+      scene.showSquadronGhost(canMove ? spot : null);
+    };
+    const draw = () => {
+      const what = canMove && canAttack ? (both ? 'move and attack' : 'move or attack') : canMove ? 'move' : 'attack';
+      decisionEl.innerHTML = `<h2>${seatTag(q.owner)}<span class="${q.owner}c">${esc(q.name)}</span>: ${what}</h2>
+        <p class="hint">${both ? 'It can move and attack, in either order.' : 'It can move or attack, not both.'}
+          ${engagers ? ' <b>Engaged</b>: it can\'t move away, and can only attack the squadrons engaging it.' : ''}
+          ${canMove ? ` Tap the table inside its circle to choose where it flies (up to distance ${def.speed}).` : ''}</p>
+        ${canMove ? `<div class="fl-row"><span class="fl-move">${spot ? 'New position chosen' : 'Tap inside the circle'}</span>
+          <button class="opt mini" id="fl-move" ${spot ? '' : 'disabled'}>Move here</button></div>` : ''}
+        ${opts.length ? `<div class="fl-group">Attack (distance 1)</div>` + opts.map((o, i) => `<button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">
+            ${o.zone ? aimName(o.target, o.zone) : `${shipName(o.target)} <small>(squadron)</small>`}${o.obstructed ? ' · obstructed' : ''}
+            <span class="odds">${oddsText(o, false, !!o.zone && !def.keywords.includes('bomber'))}</span></button>`).join('') : ''}
+        <div class="fl-row"><button class="opt mini" id="fl-sqdone">${a.moved || a.attacked ? 'Done' : 'Skip this squadron'}</button>
+          ${opts.length ? `<button class="go" id="fl-sqatk" ${sel < 0 ? 'disabled' : ''}>Attack</button>` : ''}</div>`;
+      decisionEl.querySelectorAll<HTMLButtonElement>('.fl-atk').forEach((b) => b.onclick = () => { sel = Number(b.dataset.i); cardShip = opts[sel].target; draw(); preview(); showCard(); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-move')?.addEventListener('click', () => { if (spot) act({ type: 'squadronMove', player: q.owner, x: spot.x, y: spot.y }); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-sqatk')?.addEventListener('click', () => {
+        if (sel < 0) return;
+        const o = opts[sel];
+        act({ type: 'squadronAttack', player: q.owner, target: o.target, ...(o.zone ? { zone: o.zone } : {}) });
+      });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-sqdone')!.onclick = () => act({ type: 'squadronDone', player: q.owner });
+    };
+    if (canMove) {
+      scene.boardFirst = true;
+      scene.onBoard = (p) => {
+        // Clicks beyond its reach pull the spot back to the edge of the circle.
+        const dx = p.x - q.pose.x, dy = p.y - q.pose.y, d = Math.hypot(dx, dy), r = moveReach(q);
+        const pt = d > r ? { x: q.pose.x + (dx / d) * r, y: q.pose.y + (dy / d) * r } : p;
+        if (legalSquadronMove(state, q, pt.x, pt.y)) { spot = pt; draw(); preview(); }
+        else scene.showSquadronGhost(pt, false);
+      };
+    }
+    draw();
+    preview();
+  }
+
   // ---- ship card ----
   function shipSummary(s: FleetShip) {
     const def = defOf(s);
@@ -775,8 +952,20 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   }
   function showCard() {
     const id = cardShip ?? state.active?.shipId ?? null;
-    const s = id ? state.ships.find((x) => x.id === id) : null;
+    const s = id ? state.ships.find((x) => x.id === id) ?? state.squadrons.find((x) => x.id === id) : null;
     if (!s) { cardEl.innerHTML = ''; return; }
+    if (!isShipUnit(s)) {
+      const def = sqDefOf(s);
+      cardEl.innerHTML = `<div class="fl-shipcard ${s.destroyed ? 'gone' : ''}">
+        <h3><span class="${s.owner}c">${esc(s.name)}</span>${s.destroyed ? ' · destroyed' : s.activated ? ' · done this round' : ''}</h3>
+        <small class="hint">${esc(def.role)} · ${def.points} pts</small>
+        <div class="fl-sqstats"><span>Hull <b>${def.hull - s.damage}/${def.hull}</b></span><span>Speed <b>${def.speed}</b></span></div>
+        <div class="fl-sqstats"><span>vs squadrons ${gunsHtml(def.antiSquadron)}</span><span>vs ships ${gunsHtml(def.battery)}</span></div>
+        ${def.keywords.map((k) => `<p class="hint fl-kw">${KEYWORD_HELP[k]}</p>`).join('')}
+        <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
+      </div>`;
+      return;
+    }
     const def = defOf(s);
     const zone = (z: Zone) => `<div class="fl-z ${z} ${s.shields[z] ? '' : 'down'}"><b>${s.shields[z]}</b><span>${gunsHtml(def.zones[z].dice)}</span></div>`;
     const seeDials = viewer === s.owner;

@@ -363,3 +363,128 @@ describe('damage odds', () => {
     expect(o.low).toBeLessThanOrEqual(o.high);
   });
 });
+
+describe('squadrons', () => {
+  const withSq = (a: string[], b: string[], qa: string[], qb: string[], seed = 7, c: Command = 'concentrate') =>
+    setDials(createFleetGame({ seed, players, fleets: { p1: a, p2: b }, squadrons: { p1: qa, p2: qb } }), c);
+  const sq = (s: FleetState, id: string) => s.squadrons.find((q) => q.id === id)!;
+  const put = (s: FleetState, id: string, x: number, y: number) => { sq(s, id).pose = { x, y, h: 0 }; return sq(s, id); };
+
+  it('deploy ahead of their ships, on the table and clear of everything', async () => {
+    const { squadronFits } = await import('../src');
+    const s = withSq(['bastion', 'lancer'], ['tyrant'], ['kestrelSq', 'anvilSq', 'javelinSq'], ['waspSq', 'hammerSq']);
+    expect(s.squadrons).toHaveLength(5);
+    for (const q of s.squadrons) expect(squadronFits(s, q, q.pose)).toBe(true);
+  });
+
+  it('engagement: an enemy squadron at distance 1 engages (Heavy ones do not); engaged squadrons cannot move or attack ships', async () => {
+    const { engagedBy, squadronCan, squadronAttackOptions } = await import('../src');
+    const s = withSq(['bastion'], ['tyrant'], ['kestrelSq'], ['waspSq', 'hammerSq']);
+    const k = put(s, 'p1-s0', 900, 450);
+    put(s, 'p2-s1', 960, 450); // Hammer (heavy) 25 mm apart
+    put(s, 'p2-s0', 1300, 450);
+    expect(engagedBy(s, k)).toHaveLength(0);
+    put(s, 'p2-s0', 840, 450); // Wasp 25 mm away
+    expect(engagedBy(s, k).map((q) => q.id)).toEqual(['p2-s0']);
+    expect(squadronCan(s, k, { id: k.id, moved: false, attacked: false, commanded: false }).canMove).toBe(false);
+    expect(squadronAttackOptions(s, k).every((o) => o.zone === null && o.target === 'p2-s0')).toBe(true);
+  });
+
+  it('Escort: squadrons it engages must attack it first', async () => {
+    const { squadronAttackOptions } = await import('../src');
+    const s = withSq(['bastion'], ['tyrant'], ['kestrelSq'], ['waspSq']);
+    const w = put(s, 'p2-s0', 900, 450);
+    put(s, 'p1-s0', 960, 450); // Kestrel (escort) engages the Wasp
+    expect(squadronAttackOptions(s, w).map((o) => o.target)).toEqual(['p1-s0']);
+  });
+
+  it('moves within its speed, not onto a ship', async () => {
+    const { legalSquadronMove, moveReach } = await import('../src');
+    const s = withSq(['bastion'], ['tyrant'], ['javelinSq'], []);
+    const j = sq(s, 'p1-s0');
+    const reach = moveReach(j);
+    expect(legalSquadronMove(s, j, j.pose.x + reach - 1, j.pose.y)).toBe(true);
+    expect(legalSquadronMove(s, j, j.pose.x + reach + 5, j.pose.y)).toBe(false);
+    const ship = shipById(s, 'p1-0');
+    expect(legalSquadronMove(s, j, ship.pose.x, ship.pose.y)).toBe(false);
+  });
+
+  it('crits from a squadron without Bomber do nothing to ships; Scatter cancels a whole attack', () => {
+    const s = withSq(['warden'], ['marauder'], [], ['waspSq']);
+    const ship = shipById(s, 'p1-0');
+    const atk: AttackInProgress = { attacker: 'p2-s0', from: null, defender: ship.id, zone: 'front', range: 'close', obstructed: false, dice: [{ color: 'black', face: 'crit' }, { color: 'black', face: 'hitcrit' }], locked: [] };
+    expect(resolveDefense(ship, { ...atk, weakCrits: true }, [], () => 'blank').total).toBe(1);
+    expect(resolveDefense(ship, atk, [], () => 'blank').total).toBe(3);
+    const w = sq(s, 'p2-s0');
+    const onSq: AttackInProgress = { ...atk, attacker: 'p1-0', from: 'front', defender: w.id, zone: null, range: 'medium', dice: [{ color: 'blue', face: 'hit' }, { color: 'blue', face: 'crit' }] };
+    expect(resolveDefense(w, onSq, [], () => 'blank').hull).toBe(2);
+    expect(resolveDefense(w, onSq, [{ token: 0 }], () => 'blank').hull).toBe(0); // Wasp's Scatter
+  });
+
+  it('ships can attack squadrons with their anti-squadron guns', () => {
+    const s = withSq(['bastion'], ['tyrant'], [], ['waspSq']);
+    const b = place(s, 'p1-0', 900, 200, Math.PI / 2);
+    put(s, 'p2-s0', 900, 200 + 64.5 + 17.5 + 100);
+    const opts = attackOptions(s, b).filter((o) => o.target === 'p2-s0');
+    expect(opts.length).toBeGreaterThan(0);
+    expect(opts.every((o) => o.zone === null)).toBe(true);
+  });
+
+  it('the squadron phase: after the ships, players alternate two squadrons each', () => {
+    let s = withSq(['bastion'], ['tyrant'], ['kestrelSq', 'anvilSq', 'javelinSq'], ['waspSq']);
+    const order: string[] = [];
+    while (s.round === 1 && s.pending) {
+      if (s.pending.kind === 'squadronActivate') order.push(s.pending.player);
+      s = apply(s, fleetDecide(s));
+    }
+    expect(order).toEqual(['p1', 'p1', 'p2', 'p1']);
+  });
+
+  it('the Squadron order activates nearby squadrons, which then sit out the squadron phase', () => {
+    let s = withSq(['bastion'], ['tyrant'], ['kestrelSq', 'anvilSq'], [], 7, 'squadron');
+    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    if (s.pending?.kind === 'reveal') s = apply(s, { type: 'reveal', player: 'p1', bank: false });
+    expect(s.pending).toMatchObject({ kind: 'squadronCommand', left: 3 });
+    s = apply(s, { type: 'commandSquadron', player: 'p1', squadronId: 'p1-s0' });
+    expect(s.pending).toMatchObject({ kind: 'squadron', squadronId: 'p1-s0', canMove: true });
+    const k = sq(s, 'p1-s0');
+    s = apply(s, { type: 'squadronMove', player: 'p1', x: k.pose.x, y: k.pose.y + 60 });
+    // Nothing in reach to attack: its activation ends by itself.
+    if (s.pending?.kind === 'squadron') s = apply(s, { type: 'squadronDone', player: 'p1' });
+    expect(sq(s, 'p1-s0').activated).toBe(true);
+    expect(s.pending).toMatchObject({ kind: 'squadronCommand', left: 2 });
+    s = apply(s, { type: 'commandSquadron', player: 'p1', squadronId: null });
+    expect(['attack', 'maneuver']).toContain(s.pending?.kind);
+  });
+
+  it('a ship that ends on a squadron pushes it aside', async () => {
+    const { squadronFits } = await import('../src');
+    let s = withSq(['warden'], ['marauder'], [], ['waspSq']);
+    place(s, 'p1-0', 900, 300, Math.PI / 2);
+    put(s, 'p2-s0', 900, 300 + 140);
+    s = activate(s, 'p1-0');
+    while (s.pending?.kind === 'attack' || s.pending?.kind === 'locks' || s.pending?.kind === 'defend' || s.pending?.kind === 'reroll') {
+      s = s.pending.kind === 'attack' ? apply(s, { type: 'endAttacks', player: 'p1' }) : apply(s, fleetDecide(s));
+    }
+    s = apply(s, { type: 'maneuver', player: 'p1', speed: 2, clicks: [0, 0] });
+    const w = sq(s, 'p2-s0');
+    expect(s.log.some((e) => e.type === 'squadronMoved' && e.squadronId === 'p2-s0')).toBe(true);
+    expect(squadronFits(s, w, w.pose)).toBe(true);
+  });
+
+  it('AI battles with squadrons play to a result, and replay the same from a seed', () => {
+    const run = (seed: number) => {
+      let s = createFleetGame({ seed, players, fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq', 'corsairSq'] } });
+      let steps = 0;
+      while (s.pending && steps++ < 5000) s = apply(s, fleetDecide(s));
+      return s;
+    };
+    for (const seed of [1, 2, 3]) {
+      const s = run(seed);
+      expect(s.phase).toBe('over');
+      expect(s.log.some((e) => e.type === 'attack' && e.from === null)).toBe(true); // squadrons attacked
+      expect(s.log.some((e) => e.type === 'squadronMoved')).toBe(true);
+    }
+    expect(JSON.stringify(run(5).log)).toBe(JSON.stringify(run(5).log));
+  });
+});

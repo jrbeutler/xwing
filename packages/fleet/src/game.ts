@@ -6,7 +6,12 @@ import { DEPLOY_DEPTH, FACES, FLEET_SHIPS, MAX_ROUNDS, TABLE, topSpeed } from '.
 import { accuracies, attackOptions, checkSpends, resolveDefense, rollPool, spendableTokens } from './combat';
 import { applyRepairs, canBank, dialsNeeded, hasToken, navigateAllowance, repairCost, repairPoints, repairTokenPoints } from './commands';
 import { defOf, onTable, shipsOverlap, toolPath } from './geometry';
-import type { Table, Command, FleetCommand, FleetSetup, FleetShip, FleetState, PlayerId, Zone } from './types';
+import {
+  commandableSquadrons, displaceSquadrons, engagedBy, hasKeyword, headingTo, isEngaged, legalSquadronMove, liveSquadrons,
+  sqDefOf, squadronAttackOptions, squadronById, squadronDeployPoses,
+} from './squadrons';
+import { SQUADRONS } from './content';
+import type { Table, Command, FleetCommand, FleetSetup, FleetShip, FleetSquadron, FleetState, PlayerId, Zone } from './types';
 import { COMMANDS, ZONES } from './types';
 
 export const opponentOf = (s: Pick<FleetState, 'players'>, id: PlayerId) => s.players.find((p) => p.id !== id)!.id;
@@ -48,10 +53,26 @@ export function createFleetGame(setup: FleetSetup): FleetState {
       });
     });
   });
+  const squadrons: FleetSquadron[] = [];
+  setup.players.forEach((p, pi) => {
+    const types = setup.squadrons?.[p.id] ?? [];
+    const poses = squadronDeployPoses(types.length, pi === 0 ? 'near' : 'far', table);
+    types.forEach((typeId, i) => {
+      const def = SQUADRONS[typeId];
+      if (!def) throw new Error(`no squadron ${typeId}`);
+      const same = types.filter((t) => t === typeId).length;
+      const n = types.slice(0, i + 1).filter((t) => t === typeId).length;
+      squadrons.push({
+        id: `${p.id}-s${i}`, typeId, owner: p.id, name: same > 1 ? `${def.name} ${n}` : def.name, pose: poses[i], damage: 0,
+        tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })), activated: false, destroyed: false,
+      });
+    });
+  });
   const first = setup.players[0].id;
   const s: FleetState = {
     rng: (setup.seed | 0) || 1, table, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'command',
-    players: setup.players, first, turn: first, ships, active: null, attack: null, pending: null,
+    players: setup.players, first, turn: first, ships, squadrons, activeSquadron: null, squadronTurn: null, squadronOrder: null,
+    active: null, attack: null, pending: null,
     log: [{ type: 'round', round: 1 }], result: null,
   };
   commandPhase(s);
@@ -141,19 +162,21 @@ export function resolveManeuver(s: FleetState, ship: FleetShip, clicks: number[]
   throw new Error('unreachable');
 }
 
-function destroy(s: FleetState, ship: FleetShip) {
+function destroy(s: FleetState, ship: FleetShip | FleetSquadron) {
   if (ship.destroyed) return;
   ship.destroyed = true;
   s.log.push({ type: 'destroyed', shipId: ship.id });
 }
 
-function damageHull(s: FleetState, ship: FleetShip, n: number) {
+function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number) {
   ship.damage += n;
-  if (ship.damage >= defOf(ship).hull) destroy(s, ship);
+  const hull = 'shields' in ship ? defOf(ship).hull : sqDefOf(ship).hull;
+  if (ship.damage >= hull) destroy(s, ship);
 }
 
-/** Points a ship gives its enemy: all of them destroyed, half (rounded down) once it has lost half its hull. */
-export function pointsScored(sh: FleetShip): number {
+/** Points a ship gives its enemy: all of them destroyed, half (rounded down) once it has lost half its hull. Squadrons: only destroyed. */
+export function pointsScored(sh: FleetShip | FleetSquadron): number {
+  if (!('shields' in sh)) return sh.destroyed ? sqDefOf(sh).points : 0;
   const def = defOf(sh);
   if (sh.destroyed) return def.points;
   return sh.damage * 2 >= def.hull ? Math.floor(def.points / 2) : 0;
@@ -162,7 +185,9 @@ export function pointsScored(sh: FleetShip): number {
 /** Fleet points scored by each player (house rule: badly damaged ships count half). */
 export function scores(s: FleetState): Record<PlayerId, number> {
   const out: Record<PlayerId, number> = {};
-  for (const p of s.players) out[p.id] = s.ships.filter((sh) => sh.owner !== p.id).reduce((a, sh) => a + pointsScored(sh), 0);
+  for (const p of s.players) {
+    out[p.id] = [...s.ships, ...s.squadrons].filter((sh) => sh.owner !== p.id).reduce((a, sh) => a + pointsScored(sh), 0);
+  }
   return out;
 }
 
@@ -174,54 +199,149 @@ function finish(s: FleetState) {
   s.pending = null;
   s.active = null;
   s.attack = null;
+  s.activeSquadron = null;
+  s.squadronTurn = null;
+  s.squadronOrder = null;
   s.result = { winner, score };
   s.log.push({ type: 'over', winner, score });
 }
 
+/** A battle ends when a player has no ships left (squadrons alone don't keep a fleet in the fight). */
 const gameOver = (s: FleetState) => s.players.some((p) => !liveShips(s, p.id).length);
 
-/** After an activation: the other player activates next if they can, else this one; else the round ends. */
+/** After an activation: the other player activates next if they can, else this one; else the squadron phase. */
 function nextTurn(s: FleetState) {
   if (gameOver(s)) return finish(s);
   const ready = (id: PlayerId) => liveShips(s, id).some((sh) => !sh.activated);
   const other = opponentOf(s, s.turn);
   if (ready(other)) s.turn = other;
-  else if (!ready(s.turn)) {
-    // Status phase: exhausted defense tokens are readied.
-    for (const sh of s.ships) for (const t of sh.tokens) if (t.state === 'exhausted') t.state = 'ready';
-    if (s.round >= s.maxRounds) return finish(s);
-    s.round++;
-    for (const sh of s.ships) sh.activated = false;
-    s.log.push({ type: 'round', round: s.round });
-    return commandPhase(s);
-  }
+  else if (!ready(s.turn)) return squadronPhase(s);
   s.pending = { kind: 'activate', player: s.turn };
 }
 
-/** After the reveal: repair if there are points to spend, then attacks. */
+/** The squadron phase: players take turns activating two squadrons each (the first player starts). */
+function squadronPhase(s: FleetState) {
+  const ready = (id: PlayerId) => liveSquadrons(s, id).filter((q) => !q.activated).length;
+  if (!s.players.some((p) => ready(p.id))) return statusPhase(s);
+  if (s.phase !== 'squadron') {
+    s.phase = 'squadron';
+    s.log.push({ type: 'squadronPhase' });
+    const start = ready(s.first) ? s.first : opponentOf(s, s.first);
+    s.squadronTurn = { player: start, left: Math.min(2, ready(start)) };
+  }
+  s.pending = { kind: 'squadronActivate', player: s.squadronTurn!.player, left: s.squadronTurn!.left };
+}
+
+/** After a squadron-phase activation: this player's second squadron, else the other player's turn, else the round ends. */
+function nextSquadronTurn(s: FleetState) {
+  if (gameOver(s)) return finish(s);
+  const ready = (id: PlayerId) => liveSquadrons(s, id).filter((q) => !q.activated).length;
+  const t = s.squadronTurn!;
+  const other = opponentOf(s, t.player);
+  if (t.left > 0 && ready(t.player)) t.left = Math.min(t.left, ready(t.player));
+  else if (ready(other)) s.squadronTurn = { player: other, left: Math.min(2, ready(other)) };
+  else if (ready(t.player)) s.squadronTurn = { player: t.player, left: Math.min(2, ready(t.player)) };
+  else return statusPhase(s);
+  s.pending = { kind: 'squadronActivate', player: s.squadronTurn!.player, left: s.squadronTurn!.left };
+}
+
+/** Status phase: exhausted defense tokens are readied; the next round begins (or the battle ends). */
+function statusPhase(s: FleetState) {
+  s.squadronTurn = null;
+  for (const sh of [...s.ships, ...s.squadrons]) for (const t of sh.tokens) if (t.state === 'exhausted') t.state = 'ready';
+  if (s.round >= s.maxRounds) return finish(s);
+  s.round++;
+  for (const sh of [...s.ships, ...s.squadrons]) sh.activated = false;
+  s.log.push({ type: 'round', round: s.round });
+  commandPhase(s);
+}
+
+/** After the reveal: repair if there are points to spend, then the Squadron order, then attacks. */
 function afterReveal(s: FleetState) {
   const ship = shipById(s, s.active!.shipId);
   const points = s.active!.dial === 'repair' ? repairPoints(ship) : 0;
   const tokenPoints = hasToken(ship, 'repair') ? repairTokenPoints(ship) : 0;
   if (points || tokenPoints) s.pending = { kind: 'repair', player: ship.owner, shipId: ship.id, points, tokenPoints };
-  else afterAttack(s);
+  else afterRepair(s);
+}
+
+/** The Squadron order (dial or token): activate nearby squadrons before the ship fires. */
+function afterRepair(s: FleetState) {
+  const ship = shipById(s, s.active!.shipId);
+  const left = s.active!.dial === 'squadron' ? defOf(ship).squadron : 0;
+  const token = hasToken(ship, 'squadron');
+  if ((left || token) && commandableSquadrons(s, ship).length) {
+    s.squadronOrder = { shipId: ship.id, left, token };
+    s.pending = { kind: 'squadronCommand', player: ship.owner, shipId: ship.id, left, token };
+  } else afterAttack(s);
+}
+
+/** Back to the Squadron order after one of its squadrons finishes, or on to the ship's attacks. */
+function continueOrder(s: FleetState) {
+  const o = s.squadronOrder;
+  if (!o) return afterAttack(s);
+  const ship = shipById(s, o.shipId);
+  if ((o.left || o.token) && commandableSquadrons(s, ship).length) {
+    s.pending = { kind: 'squadronCommand', player: ship.owner, shipId: ship.id, left: o.left, token: o.token };
+  } else {
+    s.squadronOrder = null;
+    afterAttack(s);
+  }
+}
+
+/** Start a squadron's activation. */
+function startSquadron(s: FleetState, q: FleetSquadron, commandedBy?: string) {
+  s.activeSquadron = { id: q.id, moved: false, attacked: false, commanded: !!commandedBy };
+  s.log.push({ type: 'squadronActivate', squadronId: q.id, ...(commandedBy ? { commandedBy } : {}) });
+  squadronNext(s);
+}
+
+/**
+ * What the active squadron may still do. In the squadron phase it moves or attacks (Rogue: both); activated by a
+ * Squadron order it may do both, in either order. An engaged squadron can't move.
+ */
+export function squadronCan(s: FleetState, q: FleetSquadron, a: NonNullable<FleetState['activeSquadron']>) {
+  const both = a.commanded || hasKeyword(q, 'rogue');
+  const canMove = !a.moved && (both || !a.attacked) && !isEngaged(s, q);
+  const canAttack = !a.attacked && (both || !a.moved) && squadronAttackOptions(s, q).length > 0;
+  return { canMove, canAttack };
+}
+
+function squadronNext(s: FleetState) {
+  const a = s.activeSquadron!;
+  const q = squadronById(s, a.id);
+  const { canMove, canAttack } = q.destroyed ? { canMove: false, canAttack: false } : squadronCan(s, q, a);
+  if (canMove || canAttack) s.pending = { kind: 'squadron', player: q.owner, squadronId: q.id, canMove, canAttack };
+  else endSquadron(s);
+}
+
+function endSquadron(s: FleetState) {
+  const a = s.activeSquadron!;
+  const q = squadronById(s, a.id);
+  q.activated = true;
+  s.activeSquadron = null;
+  if (gameOver(s)) return finish(s);
+  if (a.commanded) continueOrder(s);
+  else nextSquadronTurn(s);
 }
 
 /** After an attack roll: a Concentrate Fire token may reroll a die, then accuracies lock tokens. */
 function afterRoll(s: FleetState) {
   const atk = s.attack!;
-  const ship = shipById(s, atk.attacker);
-  if (hasToken(ship, 'concentrate') && !s.active!.concentrateToken) { s.pending = { kind: 'reroll', player: ship.owner }; return; }
+  const ship = s.ships.find((x) => x.id === atk.attacker);
+  if (ship && hasToken(ship, 'concentrate') && !s.active!.concentrateToken) { s.pending = { kind: 'reroll', player: ship.owner }; return; }
   locksStep(s);
 }
 
+const unitById = (s: FleetState, id: string): FleetShip | FleetSquadron => s.ships.find((x) => x.id === id) ?? squadronById(s, id);
+
 function locksStep(s: FleetState) {
   const atk = s.attack!;
-  const ship = shipById(s, atk.attacker);
-  const def = shipById(s, atk.defender);
+  const attacker = unitById(s, atk.attacker);
+  const def = unitById(s, atk.defender);
   const lockable = def.tokens.filter((t) => t.state !== 'discarded').length;
   const count = Math.min(accuracies(atk.dice), lockable);
-  if (count) s.pending = { kind: 'locks', player: ship.owner, count };
+  if (count) s.pending = { kind: 'locks', player: attacker.owner, count };
   else defendStep(s);
 }
 
@@ -239,26 +359,30 @@ function afterAttack(s: FleetState) {
 
 function defendStep(s: FleetState) {
   const atk = s.attack!;
-  const def = shipById(s, atk.defender);
+  const def = unitById(s, atk.defender);
   if (spendableTokens(def, atk).length) s.pending = { kind: 'defend', player: def.owner, shipId: def.id };
   else dealDamage(s, []);
 }
 
 function dealDamage(s: FleetState, spend: Parameters<typeof resolveDefense>[2]) {
   const atk = s.attack!;
-  const def = shipById(s, atk.defender);
+  const def = unitById(s, atk.defender);
   checkSpends(def, atk, spend);
   const r = resolveDefense(def, atk, spend, (c) => FACES[c][nextInt(s, FACES[c].length)]);
   for (const sp of r.spent) {
     const t = def.tokens[sp.token];
     t.state = t.state === 'ready' ? 'exhausted' : 'discarded';
   }
-  for (const z of ZONES) def.shields[z] -= r.shields[z] ?? 0;
+  if ('shields' in def) for (const z of ZONES) def.shields[z] -= r.shields[z] ?? 0;
   s.log.push({ type: 'damage', attacker: atk.attacker, defender: def.id, zone: atk.zone, spent: r.spent, dice: r.dice, total: r.total, shields: r.shields, hull: r.hull });
   if (r.hull) damageHull(s, def, r.hull);
-  s.active!.fired.push(atk.from);
   s.attack = null;
   if (gameOver(s)) return finish(s);
+  if (atk.from === null) {
+    s.activeSquadron!.attacked = true;
+    return squadronNext(s);
+  }
+  s.active!.fired.push(atk.from);
   afterAttack(s);
 }
 
@@ -302,7 +426,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
       applyRepairs(ship, cmd.actions);
       if (useToken) spendToken(s, ship, 'repair');
       if (cmd.actions.length) s.log.push({ type: 'repair', shipId: ship.id, actions: cmd.actions, points, token: useToken });
-      afterAttack(s);
+      afterRepair(s);
       break;
     }
     case 'reroll': {
@@ -341,7 +465,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
     case 'attack': {
       if (p.kind !== 'attack') throw new Error(`expected ${p.kind}`);
       const ship = shipById(s, p.shipId);
-      const opt = attackOptions(s, ship).find((o) => o.from === cmd.from && o.target === cmd.target && o.zone === cmd.zone);
+      const opt = attackOptions(s, ship).find((o) => o.from === cmd.from && o.target === cmd.target && o.zone === (cmd.zone ?? null));
       if (!opt) throw new Error('that attack is not possible');
       const pool = { ...opt.pool };
       if (cmd.concentrate) {
@@ -356,6 +480,66 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
       afterRoll(s);
       break;
     }
+    case 'commandSquadron': {
+      if (p.kind !== 'squadronCommand') throw new Error(`expected ${p.kind}`);
+      const o = s.squadronOrder!;
+      const ship = shipById(s, o.shipId);
+      if (cmd.squadronId === null) { s.squadronOrder = null; afterAttack(s); break; }
+      const q = commandableSquadrons(s, ship).find((x) => x.id === cmd.squadronId);
+      if (!q) throw new Error('that squadron cannot be ordered');
+      if (o.left > 0) o.left--;
+      else if (o.token) { o.token = false; spendToken(s, ship, 'squadron'); }
+      else throw new Error('no squadrons left to order');
+      startSquadron(s, q, ship.id);
+      break;
+    }
+    case 'activateSquadron': {
+      if (p.kind !== 'squadronActivate') throw new Error(`expected ${p.kind}`);
+      const q = squadronById(s, cmd.squadronId);
+      if (q.owner !== cmd.player || q.destroyed || q.activated) throw new Error('that squadron cannot activate');
+      s.squadronTurn!.left--;
+      startSquadron(s, q);
+      break;
+    }
+    case 'squadronMove': {
+      if (p.kind !== 'squadron' || !p.canMove) throw new Error('the squadron cannot move');
+      const q = squadronById(s, p.squadronId);
+      if (!legalSquadronMove(s, q, cmd.x, cmd.y)) throw new Error('the squadron cannot move there');
+      const from = { ...q.pose };
+      q.pose = { x: cmd.x, y: cmd.y, h: headingTo(from, { x: cmd.x, y: cmd.y }, from.h) };
+      s.log.push({ type: 'squadronMoved', squadronId: q.id, from, to: { ...q.pose } });
+      s.activeSquadron!.moved = true;
+      squadronNext(s);
+      break;
+    }
+    case 'squadronAttack': {
+      if (p.kind !== 'squadron' || !p.canAttack) throw new Error('the squadron cannot attack');
+      const q = squadronById(s, p.squadronId);
+      const opt = squadronAttackOptions(s, q).find((o) => o.target === cmd.target && o.zone === (cmd.zone ?? null));
+      if (!opt) throw new Error('that attack is not possible');
+      const dice = rollPool(s, opt.pool);
+      // Swarm: against a squadron already engaged with another of ours, a missed shot is fired again.
+      if (hasKeyword(q, 'swarm') && opt.zone === null) {
+        const target = squadronById(s, opt.target);
+        const friends = engagedBy(s, target).filter((e) => e.id !== q.id && e.owner === q.owner);
+        const miss = dice.findIndex((d) => d.face === 'blank');
+        if (friends.length && miss >= 0) {
+          const to = FACES[dice[miss].color][nextInt(s, FACES[dice[miss].color].length)];
+          s.log.push({ type: 'swarm', squadronId: q.id, die: miss, from: dice[miss].face, to });
+          dice[miss] = { ...dice[miss], face: to };
+        }
+      }
+      const weakCrits = opt.zone !== null && !hasKeyword(q, 'bomber');
+      s.attack = { attacker: q.id, from: null, defender: opt.target, zone: opt.zone, range: 'close', obstructed: opt.obstructed, dice, locked: [], ...(weakCrits ? { weakCrits } : {}) };
+      s.log.push({ type: 'attack', attacker: q.id, from: null, defender: opt.target, zone: opt.zone, range: 'close', obstructed: opt.obstructed, dice });
+      locksStep(s);
+      break;
+    }
+    case 'squadronDone': {
+      if (p.kind !== 'squadron') throw new Error(`expected ${p.kind}`);
+      endSquadron(s);
+      break;
+    }
     case 'endAttacks': {
       if (p.kind !== 'attack') throw new Error(`expected ${p.kind}`);
       s.pending = { kind: 'maneuver', player: p.player, shipId: p.shipId };
@@ -364,7 +548,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
     case 'lock': {
       if (p.kind !== 'locks') throw new Error(`expected ${p.kind}`);
       const atk = s.attack!;
-      const def = shipById(s, atk.defender);
+      const def = unitById(s, atk.defender);
       const uniq = new Set(cmd.tokens);
       if (uniq.size !== cmd.tokens.length || cmd.tokens.length > p.count) throw new Error('too many locks');
       for (const i of cmd.tokens) if (!def.tokens[i] || def.tokens[i].state === 'discarded') throw new Error(`cannot lock token ${i}`);
@@ -396,6 +580,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
         damageHull(s, other, 1);
       }
       if (mv.offTable) destroy(s, ship);
+      else for (const m of displaceSquadrons(s, ship)) s.log.push({ type: 'squadronMoved', squadronId: m.id, from: m.from, to: m.to });
       ship.activated = true;
       s.active = null;
       nextTurn(s);

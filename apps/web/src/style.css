@@ -774,3 +774,10 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-shot.blank { background: #1a2133; color: #6f7a90; }
 .fl-volley { font-size: 12px; color: var(--muted); }
 .fl-volley b { color: var(--text); }
+/* fleet: squadrons */
+.fl-cmdrow.four { grid-template-columns: repeat(4, 1fr); }
+.fl-label.sq { font-size: 10px; padding: 1px 5px; }
+.fl-anchor .fl-label.sq { transform: translateY(-22px); }
+.fl-sqstats { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin: 6px 0; }
+.fl-kw { margin: 2px 0; }
+.fl-group small { text-transform: none; letter-spacing: 0; font-weight: 400; }

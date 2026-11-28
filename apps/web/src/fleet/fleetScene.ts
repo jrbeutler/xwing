@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, type FleetShipDef, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  BASES, FLEET_SHIPS, RANGE, SQUADRON_RADIUS, TABLE, ZONES, sqDefOf, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
@@ -38,12 +38,18 @@ export function loadFleetModels() {
   return modelsReady;
 }
 
+/** Something on the table: a capital ship or a squadron. */
+export type Unit = FleetShip | FleetSquadron;
+const isShip = (u: Unit): u is FleetShip => 'shields' in u;
+/** Where shots leave or land: a hull zone's targeting point, or a squadron's centre. */
+const aimPoint = (u: Unit, zone: Zone | null): Vec2 => (isShip(u) && zone ? targetPoint(u, u.pose, zone) : { x: u.pose.x, y: u.pose.y });
+
 interface ShipView {
   root: THREE.Group;
   model: THREE.Group;
   base: THREE.Group;
   label: CSS2DObject;
-  shields: Record<Zone, CSS2DObject>;
+  shields: Partial<Record<Zone, CSS2DObject>>;
   phase: number;
   /** How high the model floats (its underside clear of the table), and the height of its middle. */
   lift: number;
@@ -90,7 +96,11 @@ export class FleetScene {
   onDot: ((index: number) => void) | null = null;
   onHoverDot: ((index: number | null) => void) | null = null;
   onShip: ((id: string) => void) | null = null;
+  /** A tap on empty table (board coordinates); when `boardFirst`, any tap goes here before ships. */
+  onBoard: ((p: Vec2) => void) | null = null;
+  boardFirst = false;
   private shipsForPick: FleetShip[] = [];
+  private squadronsForPick: FleetSquadron[] = [];
 
   constructor(private host: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -192,7 +202,7 @@ export class FleetScene {
   }
 
   /** Glide close to a ship, low and from the near side, so it fills the view. */
-  focusShip(s: FleetShip) {
+  focusShip(s: Unit) {
     const v = this.views.get(s.id);
     const size = v ? v.reach * 2 : 200;
     const d = 360 + size * 2.1;
@@ -207,7 +217,7 @@ export class FleetScene {
    * A low cinematic shot of an attack: from beside and behind the attacker, looking past it at the target.
    * Resolves to a function that glides back to where the camera was.
    */
-  async cinematic(a: FleetShip, b: FleetShip): Promise<() => Promise<void>> {
+  async cinematic(a: Unit, b: Unit): Promise<() => Promise<void>> {
     const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     const pa = toV3(a.pose.x, a.pose.y, this.midOf(a.id)), pb = toV3(b.pose.x, b.pose.y, this.midOf(b.id));
     const dir = pb.clone().sub(pa).setY(0).normalize();
@@ -325,9 +335,10 @@ export class FleetScene {
     v.label.element.className = 'fl-anchor';
     v.label.element.innerHTML = `<div class="fl-label ${s.owner}${active ? ' active' : ''}${done ? ' done' : ''}"><b>${s.name.replace(/ (Corvette|Frigate|Cruiser|Raider|Gunship|Dreadnought)/, '')}</b><span class="fl-hull">${pips}</span><span class="fl-speed" title="Speed">⏵${s.speed}</span></div>`;
     for (const z of ZONES) {
-      const n = s.shields[z];
-      v.shields[z].element.className = `fl-shield${n ? '' : ' down'}`;
-      v.shields[z].element.textContent = String(n);
+      const n = s.shields[z], el = v.shields[z];
+      if (!el) continue;
+      el.element.className = `fl-shield${n ? '' : ' down'}`;
+      el.element.textContent = String(n);
     }
   }
 
@@ -341,6 +352,126 @@ export class FleetScene {
 
   clearShips() {
     for (const id of [...this.views.keys()]) this.removeView(id);
+  }
+
+  // ---------------- squadrons ----------------
+
+  /** Build or update every squadron's view. */
+  syncSquadrons(squadrons: FleetSquadron[], opts: { active?: string | null; activated?: (q: FleetSquadron) => boolean } = {}) {
+    this.squadronsForPick = squadrons.filter((q) => !q.destroyed);
+    for (const q of squadrons) {
+      let v = this.views.get(q.id);
+      if (q.destroyed) continue;
+      if (!v) v = this.addSquadronView(q);
+      if (!v.root.userData.moving) this.placeView(v, q.pose);
+      const def = sqDefOf(q);
+      const left = def.hull - q.damage;
+      const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
+      v.label.element.innerHTML = `<div class="fl-label sq ${q.owner}${opts.active === q.id ? ' active' : ''}${opts.activated?.(q) ? ' done' : ''}"><b>${q.name.replace(/ (Squadron|Swarm)/, '')}</b><span class="fl-hull">${pips}</span></div>`;
+    }
+  }
+
+  /** A squadron: three fighters in a V over a round base in the team colour. */
+  private addSquadronView(q: FleetSquadron): ShipView {
+    const def = sqDefOf(q);
+    const color = TEAM[q.owner] ?? 0xffffff;
+    const root = new THREE.Group();
+    const base = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(SQUADRON_RADIUS, 32), new THREE.MeshBasicMaterial({ color: 0x0a1222, transparent: true, opacity: 0.8, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.8;
+    base.add(disc);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(SQUADRON_RADIUS - 1.6, SQUADRON_RADIUS, 40), new THREE.MeshBasicMaterial({ color: hot(color, 1.6), side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 1.2;
+    base.add(ring);
+    // A notch at the front so you can see which way it's flying.
+    const notch = new THREE.Mesh(new THREE.CircleGeometry(2.2, 12), new THREE.MeshBasicMaterial({ color: hot(color, 2) }));
+    notch.rotation.x = -Math.PI / 2;
+    notch.position.set(SQUADRON_RADIUS - 3.5, 1.3, 0);
+    base.add(notch);
+    root.add(base);
+    const model = new THREE.Group();
+    const skin = q.owner === 'p1' ? 'blue' : 'red';
+    const slots: [number, number][] = [[7, 0], [-5, 9], [-5, -9]];
+    for (const [x, z] of slots) {
+      const f = buildShip(def.model, color, skin).model;
+      const box = new THREE.Box3().setFromObject(f);
+      f.scale.setScalar(13 / Math.max(1, box.max.x - box.min.x));
+      f.position.set(x, 0, z);
+      model.add(f);
+    }
+    model.position.y = 16;
+    root.add(model);
+    const lbl = label('fl-anchor');
+    lbl.position.set(0, 26, 0);
+    root.add(lbl);
+    this.scene.add(root);
+    const v: ShipView = { root, model, base, label: lbl, shields: {}, phase: Math.random() * 6, lift: 16, mid: 16, reach: SQUADRON_RADIUS + 4 };
+    this.views.set(q.id, v);
+    return v;
+  }
+
+  /** A squadron flies straight to its new spot, turning to face the way it goes. */
+  async animateSquadronMove(id: string, from: Pose, to: Pose) {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.root.userData.moving = true;
+    const d = Math.hypot(to.x - from.x, to.y - from.y);
+    const h = d > 1 ? Math.atan2(to.y - from.y, to.x - from.x) : to.h;
+    await this.frames(500 + d * 4, (t) => {
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      let dh = h - from.h;
+      if (dh > Math.PI) dh -= 2 * Math.PI;
+      if (dh < -Math.PI) dh += 2 * Math.PI;
+      this.placeView(v, { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, h: from.h + dh * Math.min(1, t * 3) });
+    });
+    v.root.userData.moving = false;
+  }
+
+  /** Where a squadron can move: a disc of its reach, and a ghost base at the chosen spot. */
+  showReach(q: FleetSquadron, reach: number) {
+    const color = TEAM[q.owner];
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(reach, 64), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.copy(toV3(q.pose.x, q.pose.y, 0.5));
+    this.overlay.add(disc);
+    const edge = new THREE.Mesh(new THREE.RingGeometry(reach - 1.5, reach, 96), new THREE.MeshBasicMaterial({ color: hot(color, 1.4), transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+    edge.rotation.x = -Math.PI / 2;
+    edge.position.copy(toV3(q.pose.x, q.pose.y, 0.6));
+    this.overlay.add(edge);
+  }
+  showSquadronGhost(p: Vec2 | null, ok = true) {
+    this.clearGhost();
+    if (!p) return;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(SQUADRON_RADIUS - 2, SQUADRON_RADIUS, 40), new THREE.MeshBasicMaterial({ color: hot(ok ? 0x7cf0c5 : 0xff5a5a, 1.6), side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(toV3(p.x, p.y, 2));
+    this.ghost.add(ring);
+  }
+
+  /** Ring squadrons that can be chosen. */
+  ringSquadrons(list: FleetSquadron[], color = 0x7cf0c5) {
+    for (const q of list) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(SQUADRON_RADIUS + 3, SQUADRON_RADIUS + 5.5, 40), new THREE.MeshBasicMaterial({ color: hot(color, 1.5), side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.copy(toV3(q.pose.x, q.pose.y, 1.8));
+      this.overlay.add(ring);
+    }
+  }
+
+  /** Mark a squadron as a target (fill its base). */
+  highlightSquadron(q: FleetSquadron, color: number, opacity = 0.45) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(SQUADRON_RADIUS + 2, 32), new THREE.MeshBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity, depthWrite: false }));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.copy(toV3(q.pose.x, q.pose.y, 1.6));
+    this.overlay.add(disc);
+  }
+
+  /** Highlight what an attack is aimed at: a hull zone, or a whole squadron. */
+  highlightTarget(u: Unit, zone: Zone | null, color: number, opacity = 0.5) {
+    if (isShip(u) && zone) this.highlightZone(u, zone, color, opacity);
+    else if (!isShip(u)) this.highlightSquadron(u, color, opacity);
   }
 
   // ---------------- overlays ----------------
@@ -372,8 +503,8 @@ export class FleetScene {
   }
 
   /** A dashed line of sight between two zones. */
-  showLine(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, color = 0xffffff) {
-    const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
+  showLine(a: Unit, az: Zone | null, b: Unit, bz: Zone | null, color = 0xffffff) {
+    const p = aimPoint(a, az), q = aimPoint(b, bz);
     const g = new THREE.BufferGeometry().setFromPoints([toV3(p.x, p.y, 6), toV3(q.x, q.y, 6)]);
     const line = new THREE.Line(g, new THREE.LineDashedMaterial({ color, dashSize: 8, gapSize: 6, transparent: true, opacity: 0.9 }));
     line.computeLineDistances();
@@ -435,10 +566,16 @@ export class FleetScene {
   private up(e: PointerEvent) {
     if (!this.downAt || Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) { this.downAt = null; return; }
     this.downAt = null;
+    if (this.boardFirst && this.onBoard) {
+      const p = this.boardPoint(e.clientX, e.clientY);
+      if (p) { this.onBoard(p); return; }
+    }
     const dot = this.dotAt(e.clientX, e.clientY);
     if (dot !== null) { this.onDot?.(dot); return; }
     const ship = this.shipAt(e.clientX, e.clientY);
-    if (ship) this.onShip?.(ship);
+    if (ship) { this.onShip?.(ship); return; }
+    const p = this.boardPoint(e.clientX, e.clientY);
+    if (p) this.onBoard?.(p);
   }
   private move(e: PointerEvent) {
     if (e.pointerType !== 'mouse' || this.downAt) return;
@@ -470,6 +607,11 @@ export class FleetScene {
     const p = this.boardPoint(x, y);
     if (!p) return null;
     let best: string | null = null, bd = 40;
+    // Squadrons first: they're small and often sit beside ships.
+    for (const q of this.squadronsForPick) {
+      const d = Math.hypot(q.pose.x - p.x, q.pose.y - p.y);
+      if (d < SQUADRON_RADIUS + 6) return q.id;
+    }
     for (const s of this.shipsForPick) {
       const d = Math.hypot(s.pose.x - p.x, s.pose.y - p.y);
       const reach = Math.max(this.views.get(s.id)?.reach ?? 0, BASES[defOf(s).size].l * 0.6, 30);
@@ -526,8 +668,8 @@ export class FleetScene {
   private midOf(id: string) { return this.views.get(id)?.mid ?? SHIP_HEIGHT; }
 
   /** Bolts from one zone to another, coloured by the dice; a flash on shields or sparks on the hull. */
-  async animateShots(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, colors: DieColor[], misses: boolean[] = []) {
-    const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
+  async animateShots(a: Unit, az: Zone | null, b: Unit, bz: Zone | null, colors: DieColor[], misses: boolean[] = []) {
+    const p = aimPoint(a, az), q = aimPoint(b, bz);
     const from = toV3(p.x, p.y, this.midOf(a.id)), to = toV3(q.x, q.y, this.midOf(b.id));
     const shots = colors.map((c, i) => ({ c, delay: i * 120, miss: !!misses[i] }));
     const dir = to.clone().sub(from).normalize();
@@ -549,8 +691,8 @@ export class FleetScene {
   }
 
   /** A flash where damage landed: blue on shields, orange on the hull. */
-  async impact(s: FleetShip, zone: Zone, hull: boolean) {
-    const q = targetPoint(s, s.pose, zone);
+  async impact(s: Unit, zone: Zone | null, hull: boolean) {
+    const q = aimPoint(s, zone);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(hull ? 0xff8a3d : 0x6fb8ff, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flash.position.copy(toV3(q.x, q.y, this.midOf(s.id)));
     this.fx.add(flash);

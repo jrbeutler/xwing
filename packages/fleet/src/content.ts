@@ -1,6 +1,6 @@
 // Fleet content: the table, rulers, dice and hulls. Placeholder universe, like the squadron game's content;
 // lengths start from the physical rulers and are tuned in play (docs/FLEET.md, Scale and table).
-import type { BaseSize, DieColor, Face, FleetShipDef, RangeBand } from './types';
+import type { BaseSize, DieColor, Face, FleetShipDef, RangeBand, SquadronDef } from './types';
 
 export const TABLE = { w: 1829, h: 914 };
 /** Table sizes a battle can use: the full 6'×3', or smaller tables for smaller fleets. */
@@ -19,6 +19,12 @@ export const BASES: Record<BaseSize, { w: number; l: number }> = {
 /** Upper edge of each range band, measured zone to zone. */
 export const RANGE: Record<RangeBand, number> = { close: 123, medium: 187, long: 305 };
 export const RANGE_ORDER: readonly RangeBand[] = ['close', 'medium', 'long'];
+/** Squadron movement and engagement: distance bands 1-5, measured base edge to base edge. */
+export const DISTANCE = [0, 83, 122, 186, 236, 305];
+/** A squadron's round base. */
+export const SQUADRON_RADIUS = 17.5;
+/** How far a ship's Squadron order reaches (base to base): close to medium range. */
+export const COMMAND_REACH = 187;
 /** Which dice roll at each range. */
 export const DICE_AT: Record<RangeBand, readonly DieColor[]> = {
   close: ['red', 'blue', 'black'], medium: ['red', 'blue'], long: ['red'],
@@ -52,6 +58,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 2, dice: { red: 2, blue: 1 } },
       rear: { shields: 1, dice: { red: 1 } },
     },
+    antiSquadron: { blue: 2 },
     defense: ['evade', 'evade', 'redirect'], arcs: { front: deg(42), rear: deg(48) }, model: 'cruiser-1',
   },
   warden: {
@@ -64,6 +71,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 2, dice: { red: 3, blue: 1 } },
       rear: { shields: 1, dice: { red: 1, blue: 1 } },
     },
+    antiSquadron: { blue: 1 },
     defense: ['brace', 'redirect', 'evade'], arcs: { front: deg(48), rear: deg(46) }, model: 'cruiser-3',
   },
   bastion: {
@@ -76,6 +84,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 3, dice: { red: 3, blue: 2 } },
       rear: { shields: 2, dice: { red: 2, blue: 1 } },
     },
+    antiSquadron: { blue: 2 },
     defense: ['brace', 'redirect', 'redirect', 'evade'], arcs: { front: deg(52), rear: deg(44) }, model: 'cruiser-4',
   },
   // ---- Syndicate: tough hulls, brawlers that want close range ----
@@ -89,6 +98,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 1, dice: { blue: 1, black: 2 } },
       rear: { shields: 1, dice: { black: 1 } },
     },
+    antiSquadron: { blue: 1 },
     defense: ['evade', 'brace'], arcs: { front: deg(45), rear: deg(45) }, model: 'destroyer-1',
   },
   marauder: {
@@ -101,6 +111,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 2, dice: { red: 2, black: 1 } },
       rear: { shields: 1, dice: { red: 1 } },
     },
+    antiSquadron: { blue: 1 },
     defense: ['brace', 'redirect'], arcs: { front: deg(50), rear: deg(45) }, model: 'destroyer-2',
   },
   tyrant: {
@@ -113,9 +124,46 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       right: { shields: 3, dice: { red: 2, blue: 2 } },
       rear: { shields: 2, dice: { red: 1, blue: 1 } },
     },
+    antiSquadron: { blue: 2 },
     defense: ['brace', 'redirect', 'redirect'], arcs: { front: deg(55), rear: deg(42) }, model: 'destroyer-3',
   },
 };
+
+export const SQUADRONS: Record<string, SquadronDef> = {
+  // ---- Coalition ----
+  kestrelSq: {
+    id: 'kestrelSq', name: 'Kestrel Squadron', role: 'Escort fighters: enemies must deal with them first', faction: 'coalition',
+    points: 14, hull: 5, speed: 3, antiSquadron: { blue: 3 }, battery: { blue: 1 }, defense: ['brace'], keywords: ['escort'],
+    model: 'kestrel', lengthM: 12,
+  },
+  javelinSq: {
+    id: 'javelinSq', name: 'Javelin Squadron', role: 'Fast interceptors that hunt squadrons', faction: 'coalition',
+    points: 12, hull: 3, speed: 5, antiSquadron: { blue: 3 }, battery: { blue: 1 }, defense: ['scatter'], keywords: [],
+    model: 'javelin', lengthM: 10,
+  },
+  anvilSq: {
+    id: 'anvilSq', name: 'Anvil Squadron', role: 'Heavy bombers: real damage to ships', faction: 'coalition',
+    points: 15, hull: 5, speed: 3, antiSquadron: { blue: 1 }, battery: { black: 2 }, defense: ['brace'], keywords: ['bomber', 'heavy'],
+    model: 'anvil', lengthM: 16,
+  },
+  // ---- Syndicate ----
+  waspSq: {
+    id: 'waspSq', name: 'Wasp Swarm', role: 'Cheap interceptors that gang up', faction: 'syndicate',
+    points: 11, hull: 3, speed: 4, antiSquadron: { blue: 3 }, battery: { blue: 1 }, defense: ['scatter'], keywords: ['swarm'],
+    model: 'wasp', lengthM: 9,
+  },
+  corsairSq: {
+    id: 'corsairSq', name: 'Corsair Squadron', role: 'Raiders that strike and slip away', faction: 'syndicate',
+    points: 14, hull: 4, speed: 4, antiSquadron: { blue: 2 }, battery: { blue: 1, black: 1 }, defense: ['brace'], keywords: ['rogue'],
+    model: 'javelin', lengthM: 10,
+  },
+  hammerSq: {
+    id: 'hammerSq', name: 'Hammer Squadron', role: 'Slow, tough bombers', faction: 'syndicate',
+    points: 15, hull: 6, speed: 2, antiSquadron: { blue: 1 }, battery: { black: 2 }, defense: ['brace'], keywords: ['bomber', 'heavy'],
+    model: 'anvil', lengthM: 16,
+  },
+};
+export const squadronsOf = (faction: SquadronDef['faction']) => Object.values(SQUADRONS).filter((d) => d.faction === faction);
 
 export const topSpeed = (def: FleetShipDef) => def.speedChart.length;
 export const shipsOf = (faction: FleetShipDef['faction']) => Object.values(FLEET_SHIPS).filter((d) => d.faction === faction);

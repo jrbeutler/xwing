@@ -1,16 +1,28 @@
 // The fleet AI: picks which ship to activate, its attacks and its maneuver by scoring, and defends with the
 // shared suggestion. Deterministic (no randomness of its own).
 import { fwd } from '@xw/core';
-import { SPEED_SEGMENT, topSpeed } from './content';
-import { attackOptions, expectedDamage, suggestDefense, suggestLocks, type AttackOption } from './combat';
+import { COMMAND_REACH, DISTANCE, SPEED_SEGMENT, topSpeed } from './content';
+import { attackOptions, expectedDamage, faceDamage, suggestDefense, suggestLocks, type AttackOption, type Defender } from './combat';
+import {
+  commandableSquadrons, hasKeyword, isEngaged, legalSquadronMove, liveSquadrons, moveReach, sqDefOf, squadronAttackOptions,
+  squadronById, squadronGap, squadronPolygon, type SquadronAttackOption,
+} from './squadrons';
+import { polygonDistance } from '@xw/core';
+import { FACES } from './content';
 import { canBank, hasToken, navigateAllowance, repairPoints, suggestRepair, suggestReroll, dialsNeeded } from './commands';
-import { defOf, measure, onTable, poolAt, toolPath } from './geometry';
+import { defOf, measure, onTable, poolAt, toolPath, zonePolygon } from './geometry';
 import { liveShips, maneuverOptions, resolveManeuver, shipById, type Nav } from './game';
-import type { Command, DieColor, FleetCommand, FleetShip, FleetState, Table, Zone } from './types';
+import type { Command, DicePool, DieColor, FleetCommand, FleetShip, FleetSquadron, FleetState, Table, Zone } from './types';
 import { ZONES } from './types';
 
 /** How much an attack is worth: expected damage, more when it gets through shields or can finish the ship. */
 export function attackValue(s: FleetState, o: AttackOption): number {
+  if (o.zone === null) {
+    const q = squadronById(s, o.target);
+    const e = expectedDamage(o.pool);
+    const left = sqDefOf(q).hull - q.damage;
+    return e * 0.8 + (e >= left ? 2.5 : 0) + (hasKeyword(q, 'bomber') ? 0.6 : 0) + sqDefOf(q).points / 100;
+  }
   const t = shipById(s, o.target);
   const e = expectedDamage(o.pool);
   const through = Math.max(0, e - t.shields[o.zone]);
@@ -147,6 +159,9 @@ export function chooseDial(s: FleetState, ship: FleetShip, ahead: number, planne
   if ((missing >= 3 || ship.damage >= 2) && !planned.slice(-1).includes('repair')) return 'repair';
   const enemies = liveShips(s).filter((e) => e.owner !== ship.owner);
   const nearest = Math.min(...enemies.map((e) => Math.hypot(e.pose.x - ship.pose.x, e.pose.y - ship.pose.y)));
+  // A Squadron order when it has squadrons close by and the enemy is getting near.
+  const wing = liveSquadrons(s, ship.owner).filter((q) => Math.hypot(q.pose.x - ship.pose.x, q.pose.y - ship.pose.y) < COMMAND_REACH + 120).length;
+  if (wing >= Math.min(2, def.squadron) && ahead <= 1 && nearest < 800 && planned.slice(-1)[0] !== 'squadron') return 'squadron';
   if (nearest < 420 + SPEED_SEGMENT * 3 * (ahead + 1)) return planned.slice(-1)[0] === 'concentrate' && ahead > 0 && margin < 300 ? 'navigate' : 'concentrate';
   return 'navigate';
 }
@@ -156,12 +171,110 @@ function revealChoice(s: FleetState, ship: FleetShip, c: Command): boolean {
   if (!canBank(ship, c)) return false;
   if (c === 'concentrate') return attackOptions(s, ship, []).length === 0;
   if (c === 'repair') return suggestRepair(s, ship, repairPoints(ship)).length === 0;
+  if (c === 'squadron') return commandableSquadrons(s, ship).length === 0;
   return false;
 }
 
 /** The colour of die Concentrate Fire should add: black where it rolls, then blue, then red. */
 export function concentrateColor(pool: Partial<Record<DieColor, number>>): DieColor | undefined {
   return (['black', 'blue', 'red'] as DieColor[]).find((c) => pool[c]);
+}
+
+// ---------------- squadrons ----------------
+
+const unit = (s: FleetState, id: string): Defender => s.ships.find((x) => x.id === id) ?? squadronById(s, id);
+
+/** Average damage of a pool against a ship from a squadron (crits count only for Bombers). */
+function squadronPoolDamage(pool: DicePool, bomber: boolean) {
+  const dmg = faceDamage({ weakCrits: !bomber });
+  return (['red', 'blue', 'black'] as DieColor[]).reduce((a, c) => a + (pool[c] ?? 0) * FACES[c].reduce((x, f) => x + dmg(f), 0) / 8, 0);
+}
+
+/** How much a squadron attack is worth: kills and bombers among squadrons; damage through the shields on ships. */
+export function squadronAttackValue(s: FleetState, q: FleetSquadron, o: SquadronAttackOption): number {
+  if (o.zone === null) {
+    const t = squadronById(s, o.target);
+    const e = expectedDamage(o.pool);
+    return e + (e >= sqDefOf(t).hull - t.damage ? 2.5 : 0) + (hasKeyword(t, 'bomber') ? 1 : 0);
+  }
+  const t = shipById(s, o.target);
+  const e = squadronPoolDamage(o.pool, hasKeyword(q, 'bomber'));
+  const through = Math.max(0, e - t.shields[o.zone]);
+  return e * 0.4 + through * 1.6;
+}
+
+/** How good a spot is for a squadron: something worth attacking from it next, or getting closer to it; bombers keep clear of fighters. */
+function squadronSpotValue(s: FleetState, q: FleetSquadron, p: { x: number; y: number }): number {
+  const def = sqDefOf(q);
+  const bomber = def.keywords.includes('bomber');
+  const me = squadronPolygon(p);
+  let best = 0;
+  let nearest = Infinity;
+  const enemySq = liveSquadrons(s).filter((e) => e.owner !== q.owner);
+  for (const e of enemySq) {
+    const gap = squadronGap(e.pose, p);
+    const want = (hasKeyword(e, 'bomber') ? 1.4 : 1) * (bomber ? 0.3 : 1);
+    if (gap <= DISTANCE[1]) best = Math.max(best, expectedDamage(def.antiSquadron) * want);
+    if (!bomber) nearest = Math.min(nearest, gap / want);
+  }
+  for (const sh of liveShips(s)) {
+    if (sh.owner === q.owner) continue;
+    for (const z of ZONES) {
+      const zp = zonePolygon(sh, sh.pose, z);
+      if (zp.length < 3) continue;
+      const d = polygonDistance(me, zp).d;
+      const e = squadronPoolDamage(def.battery, bomber);
+      if (d <= DISTANCE[1]) best = Math.max(best, e * 0.4 + Math.max(0, e - sh.shields[z]) * 1.6);
+      if (bomber || !enemySq.length) nearest = Math.min(nearest, d);
+    }
+  }
+  // Bombers don't want to be tied up by enemy fighters.
+  const engagers = enemySq.filter((e) => !hasKeyword(e, 'heavy') && squadronGap(e.pose, p) <= DISTANCE[1]).length;
+  const danger = bomber ? engagers * 1.5 : 0;
+  return best * 2 - danger - (Number.isFinite(nearest) ? nearest / 150 : 0);
+}
+
+/** Where to move a squadron: the best-scoring legal spot in reach (or null to stay). */
+export function chooseSquadronMove(s: FleetState, q: FleetSquadron): { x: number; y: number } | null {
+  const reach = moveReach(q);
+  let best: { x: number; y: number } | null = null, bestV = squadronSpotValue(s, q, q.pose) + 0.05;
+  for (let r = 15; r <= reach; r += 15) {
+    const n = Math.max(8, Math.round((2 * Math.PI * r) / 25));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const p = { x: q.pose.x + Math.cos(a) * r, y: q.pose.y + Math.sin(a) * r };
+      if (!legalSquadronMove(s, q, p.x, p.y)) continue;
+      const v = squadronSpotValue(s, q, p);
+      if (v > bestV) { bestV = v; best = p; }
+    }
+  }
+  return best;
+}
+
+function squadronDecision(s: FleetState, q: FleetSquadron, canMove: boolean, canAttack: boolean): FleetCommand {
+  const player = q.owner;
+  const opts = canAttack ? squadronAttackOptions(s, q) : [];
+  const ranked = opts.map((o) => ({ o, v: squadronAttackValue(s, q, o) })).sort((a, b) => b.v - a.v);
+  if (ranked.length && ranked[0].v > 0.3) {
+    const { o } = ranked[0];
+    return { type: 'squadronAttack', player, target: o.target, ...(o.zone ? { zone: o.zone } : {}) };
+  }
+  if (canMove) {
+    const to = chooseSquadronMove(s, q);
+    if (to) return { type: 'squadronMove', player, x: to.x, y: to.y };
+  }
+  return { type: 'squadronDone', player };
+}
+
+/** Which squadron to activate next: one with a good attack now, else one with somewhere to go. */
+function pickSquadron(s: FleetState, list: FleetSquadron[]): FleetSquadron | null {
+  let pick: FleetSquadron | null = null, pv = -Infinity;
+  for (const q of list) {
+    const atk = Math.max(0, ...squadronAttackOptions(s, q).map((o) => squadronAttackValue(s, q, o)));
+    const v = atk * 2 + (isEngaged(s, q) ? 0 : 0.5) + (hasKeyword(q, 'bomber') ? 0.3 : 0);
+    if (v > pv) { pv = v; pick = q; }
+  }
+  return pick;
 }
 
 export function fleetDecide(s: FleetState): FleetCommand {
@@ -200,7 +313,7 @@ export function fleetDecide(s: FleetState): FleetCommand {
     }
     case 'reroll': {
       const atk = s.attack!;
-      const def = shipById(s, atk.defender);
+      const def = unit(s, atk.defender);
       const useful = def.tokens.some((t) => t.state !== 'discarded');
       return { type: 'reroll', player: p.player, die: suggestReroll(atk.dice, useful) };
     }
@@ -213,15 +326,28 @@ export function fleetDecide(s: FleetState): FleetCommand {
     }
     case 'locks': {
       const atk = s.attack!;
-      return { type: 'lock', player: p.player, tokens: suggestLocks(s, shipById(s, atk.defender), atk, p.count) };
+      return { type: 'lock', player: p.player, tokens: suggestLocks(s, unit(s, atk.defender), atk, p.count) };
     }
     case 'defend': {
       const atk = s.attack!;
-      return { type: 'defend', player: p.player, spend: suggestDefense(s, shipById(s, atk.defender), atk) };
+      return { type: 'defend', player: p.player, spend: suggestDefense(s, unit(s, atk.defender), atk) };
     }
     case 'maneuver': {
       const m = chooseManeuver(s, shipById(s, p.shipId));
       return { type: 'maneuver', player: p.player, speed: m.speed, clicks: m.clicks, ...(m.useToken ? { useToken: true } : {}) };
     }
+    case 'squadronCommand': {
+      const ship = shipById(s, p.shipId);
+      const list = commandableSquadrons(s, ship).filter((q) => liveShips(s).some((e) => e.owner !== q.owner && Math.hypot(e.pose.x - q.pose.x, e.pose.y - q.pose.y) < 700)
+        || liveSquadrons(s).some((e) => e.owner !== q.owner && squadronGap(e.pose, q.pose) < DISTANCE[5] + DISTANCE[1]));
+      const q = pickSquadron(s, list);
+      return { type: 'commandSquadron', player: p.player, squadronId: q ? q.id : null };
+    }
+    case 'squadronActivate': {
+      const q = pickSquadron(s, liveSquadrons(s, p.player).filter((x) => !x.activated))!;
+      return { type: 'activateSquadron', player: p.player, squadronId: q.id };
+    }
+    case 'squadron':
+      return squadronDecision(s, squadronById(s, p.squadronId), p.canMove, p.canAttack);
   }
 }

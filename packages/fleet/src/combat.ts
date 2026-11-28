@@ -3,13 +3,20 @@
 import { roll } from '@xw/core';
 import { FACES, FACE_DAMAGE, MAX_ROUNDS } from './content';
 import { ADJACENT, defOf, measure, poolAt, poolSize } from './geometry';
-import type { AttackInProgress, DefenseKind, DicePool, Die, DieColor, Face, FleetShip, FleetState, RangeBand, Spend, Zone } from './types';
+import { measureShipToSquadron, resolveSquadronDefense, sqDefOf } from './squadrons';
+import type { AttackInProgress, DefenseKind, DicePool, Die, DieColor, Face, FleetShip, FleetSquadron, FleetState, RangeBand, Spend, Zone } from './types';
 import { ZONES } from './types';
+
+/** Who can be attacked: a ship (by hull zone) or a squadron. */
+export type Defender = FleetShip | FleetSquadron;
+export const isShip = (d: Defender): d is FleetShip => 'shields' in d;
+const hullOf = (d: Defender) => (isShip(d) ? defOf(d).hull : sqDefOf(d).hull);
 
 export interface AttackOption {
   from: Zone;
   target: string;
-  zone: Zone;
+  /** The enemy hull zone, or null when the target is a squadron. */
+  zone: Zone | null;
   range: RangeBand;
   obstructed: boolean;
   /** The dice that will roll (range and obstruction applied). */
@@ -25,13 +32,13 @@ export const MEAN_DAMAGE: Record<DieColor, number> = {
 export const expectedDamage = (p: DicePool) => (p.red ?? 0) * MEAN_DAMAGE.red + (p.blue ?? 0) * MEAN_DAMAGE.blue + (p.black ?? 0) * MEAN_DAMAGE.black;
 
 /** The chance of each total damage (index = damage) from a pool, before defense tokens. */
-export function damageDistribution(p: DicePool): number[] {
+export function damageDistribution(p: DicePool, dmg: (f: Face) => number = (f) => FACE_DAMAGE[f]): number[] {
   let dist = [1];
   for (const c of ['red', 'blue', 'black'] as DieColor[]) {
     for (let n = 0; n < (p[c] ?? 0); n++) {
       const next: number[] = [];
       for (let d = 0; d < dist.length; d++) for (const f of FACES[c]) {
-        const t = d + FACE_DAMAGE[f];
+        const t = d + dmg(f);
         next[t] = (next[t] ?? 0) + dist[d] / FACES[c].length;
       }
       dist = Array.from(next, (x) => x ?? 0);
@@ -41,8 +48,8 @@ export function damageDistribution(p: DicePool): number[] {
 }
 
 /** A plain summary of a pool's damage: a likely range (20th to 80th percentile) and the chance of more than `shields`. */
-export function damageOdds(p: DicePool, shields: number) {
-  const dist = damageDistribution(p);
+export function damageOdds(p: DicePool, shields: number, dmg?: (f: Face) => number) {
+  const dist = damageDistribution(p, dmg);
   let acc = 0, low = 0, high = 0;
   for (let d = 0; d < dist.length; d++) {
     const before = acc;
@@ -80,6 +87,19 @@ export function attackOptions(s: FleetState, ship: FleetShip, fired: Zone[] = s.
       }
     }
   }
+  // Squadrons, with the ship's anti-squadron guns from any zone that hasn't fired.
+  if (poolSize(def.antiSquadron)) for (const from of ZONES) {
+    if (fired.includes(from)) continue;
+    for (const q of s.squadrons ?? []) {
+      if (q.destroyed || q.owner === ship.owner) continue;
+      const m = measureShipToSquadron(s, ship, from, q);
+      if (!m) continue;
+      let pool = poolAt(def.antiSquadron, m.range);
+      if (m.obstructed) pool = obstruct(pool);
+      if (!poolSize(pool)) continue;
+      out.push({ from, target: q.id, zone: null, range: m.range, obstructed: m.obstructed, pool });
+    }
+  }
   return out;
 }
 
@@ -94,11 +114,11 @@ export const accuracies = (dice: Die[]) => dice.filter((d) => d.face === 'acc').
 /** Whether a defense token kind does anything against this attack. */
 export function tokenUsable(kind: DefenseKind, range: RangeBand): boolean {
   if (kind === 'evade') return range !== 'close';
-  return kind !== 'contain'; // contain stops critical effects, which come with damage cards (step 4)
+  return kind !== 'contain'; // scatter (squadrons) always works // contain stops critical effects, which come with damage cards (step 4)
 }
 
 /** Tokens the defender may spend: not discarded, not locked, useful at this range. */
-export function spendableTokens(def: FleetShip, atk: AttackInProgress): number[] {
+export function spendableTokens(def: Pick<Defender, 'tokens'>, atk: AttackInProgress): number[] {
   return def.tokens.map((t, i) => i).filter((i) => def.tokens[i].state !== 'discarded' && !atk.locked.includes(i) && tokenUsable(def.tokens[i].kind, atk.range));
 }
 
@@ -111,7 +131,7 @@ export interface DefenseResult {
 }
 
 /** Throws if a set of spends is not legal for this attack. */
-export function checkSpends(def: FleetShip, atk: AttackInProgress, spend: Spend[]) {
+export function checkSpends(def: Defender, atk: AttackInProgress, spend: Spend[]) {
   const usable = spendableTokens(def, atk);
   const kinds = new Set<DefenseKind>();
   for (const sp of spend) {
@@ -120,7 +140,7 @@ export function checkSpends(def: FleetShip, atk: AttackInProgress, spend: Spend[
     if (kinds.has(kind)) throw new Error(`only one ${kind} per attack`);
     kinds.add(kind);
     if (kind === 'evade' && (sp.die === undefined || !atk.dice[sp.die])) throw new Error('evade needs a die');
-    if (kind === 'redirect' && (!sp.zone || !ADJACENT[atk.zone].includes(sp.zone))) throw new Error('redirect needs an adjacent zone');
+    if (kind === 'redirect' && (!atk.zone || !sp.zone || !ADJACENT[atk.zone].includes(sp.zone))) throw new Error('redirect needs an adjacent zone');
   }
 }
 
@@ -129,7 +149,15 @@ export function checkSpends(def: FleetShip, atk: AttackInProgress, spend: Spend[
  * Brace halves the total, rounded up; Redirect puts as much as it can on an adjacent zone's shields; the rest
  * hits the defending zone's shields, then the hull. `reroll` gives the new face for a medium-range Evade.
  */
-export function resolveDefense(def: FleetShip, atk: AttackInProgress, spend: Spend[], reroll: (c: DieColor) => Face): DefenseResult {
+export const faceDamage = (atk: Pick<AttackInProgress, 'weakCrits'>) => (f: Face) =>
+  atk.weakCrits ? (f === 'crit' ? 0 : f === 'hitcrit' ? 1 : FACE_DAMAGE[f]) : FACE_DAMAGE[f];
+
+export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spend[], reroll: (c: DieColor) => Face): DefenseResult {
+  if (!isShip(def)) {
+    const r = resolveSquadronDefense(def, atk, spend, reroll, faceDamage(atk));
+    return { ...r, shields: {} };
+  }
+  const zone = atk.zone!;
   let dice = atk.dice.map((d) => ({ ...d }));
   const spent: DefenseResult['spent'] = [];
   const order: DefenseKind[] = ['evade', 'brace', 'redirect'];
@@ -147,7 +175,8 @@ export function resolveDefense(def: FleetShip, atk: AttackInProgress, spend: Spe
     } else if (kind === 'brace') { braced = true; spent.push({ token: sp.token, kind }); }
     else if (kind === 'redirect') { redirect = sp.zone; spent.push({ token: sp.token, kind, zone: sp.zone }); }
   }
-  let total = dice.reduce((a, d) => a + FACE_DAMAGE[d.face], 0);
+  const dmg = faceDamage(atk);
+  let total = dice.reduce((a, d) => a + dmg(d.face), 0);
   if (braced) total = Math.ceil(total / 2);
   let left = total;
   const shields: Partial<Record<Zone, number>> = {};
@@ -156,8 +185,8 @@ export function resolveDefense(def: FleetShip, atk: AttackInProgress, spend: Spe
     if (n) shields[redirect] = n;
     left -= n;
   }
-  const n = Math.min(left, def.shields[atk.zone]);
-  if (n) shields[atk.zone] = (shields[atk.zone] ?? 0) + n;
+  const n = Math.min(left, def.shields[zone]);
+  if (n) shields[zone] = (shields[zone] ?? 0) + n;
   left -= n;
   return { dice, spent, total, shields, hull: left };
 }
@@ -165,8 +194,8 @@ export function resolveDefense(def: FleetShip, atk: AttackInProgress, spend: Spe
 // ---------------- suggestions ----------------
 
 /** How bad a defense outcome is for the defender: hull damage hurts most, then shields, then spent tokens. */
-function outcomeCost(def: FleetShip, r: DefenseResult, round: number) {
-  const hullLeft = defOf(def).hull - def.damage;
+function outcomeCost(def: Defender, r: DefenseResult, round: number) {
+  const hullLeft = hullOf(def) - def.damage;
   const lastRounds = round >= MAX_ROUNDS - 1;
   let c = r.hull * 3 + Object.values(r.shields).reduce((a, b) => a + (b ?? 0), 0);
   if (r.hull >= hullLeft) c += 100; // destroyed
@@ -175,7 +204,7 @@ function outcomeCost(def: FleetShip, r: DefenseResult, round: number) {
 }
 
 /** Expected cost of a spend set (a medium-range Evade's reroll averaged over the die's faces). */
-function spendCost(def: FleetShip, atk: AttackInProgress, spend: Spend[], round: number): number {
+function spendCost(def: Defender, atk: AttackInProgress, spend: Spend[], round: number): number {
   const ev = spend.find((sp) => def.tokens[sp.token].kind === 'evade');
   if (ev && atk.range === 'medium') {
     const faces = FACES[atk.dice[ev.die!].color];
@@ -185,7 +214,7 @@ function spendCost(def: FleetShip, atk: AttackInProgress, spend: Spend[], round:
 }
 
 /** The best set of defense tokens to spend against an attack (the AI's choice and the client's suggestion). */
-export function suggestDefense(s: Pick<FleetState, 'round'>, def: FleetShip, atk: AttackInProgress): Spend[] {
+export function suggestDefense(s: Pick<FleetState, 'round'>, def: Defender, atk: AttackInProgress): Spend[] {
   const usable = spendableTokens(def, atk);
   // One token per kind: a ready one before an exhausted one.
   const byKind = new Map<DefenseKind, number>();
@@ -199,10 +228,12 @@ export function suggestDefense(s: Pick<FleetState, 'round'>, def: FleetShip, atk
       if (!atk.dice.length) continue;
       // Cancel or reroll the die that does the most damage.
       let best = 0;
-      atk.dice.forEach((d, i) => { if (FACE_DAMAGE[d.face] > FACE_DAMAGE[atk.dice[best].face]) best = i; });
-      if (!FACE_DAMAGE[atk.dice[best].face]) continue;
+      const dmg = faceDamage(atk);
+      atk.dice.forEach((d, i) => { if (dmg(d.face) > dmg(atk.dice[best].face)) best = i; });
+      if (!dmg(atk.dice[best].face)) continue;
       choices.push([{ token, die: best }]);
     } else if (kind === 'redirect') {
+      if (!isShip(def) || !atk.zone) continue;
       const zones = ADJACENT[atk.zone].filter((z) => def.shields[z] > 0);
       if (zones.length) choices.push(zones.map((zone) => ({ token, zone })));
     } else choices.push([{ token }]);
@@ -222,7 +253,7 @@ export function suggestDefense(s: Pick<FleetState, 'round'>, def: FleetShip, atk
 }
 
 /** Which of the defender's tokens to lock with `count` accuracies: the ones whose loss costs it most. */
-export function suggestLocks(s: Pick<FleetState, 'round'>, def: FleetShip, atk: AttackInProgress, count: number): number[] {
+export function suggestLocks(s: Pick<FleetState, 'round'>, def: Defender, atk: AttackInProgress, count: number): number[] {
   const candidates = def.tokens.map((_, i) => i).filter((i) => def.tokens[i].state !== 'discarded' && tokenUsable(def.tokens[i].kind, atk.range));
   let best: number[] = candidates.slice(0, count), bestCost = -Infinity;
   const combos = (start: number, cur: number[]) => {

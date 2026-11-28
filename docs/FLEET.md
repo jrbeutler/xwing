@@ -1,7 +1,7 @@
 # Fleet battles: plan
 
-Status: steps 0, 1 and 2 are built (see **As built**): the shared core package, and a playable fleet battle
-with command dials on the start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
+Status: steps 0–3 are built (see **As built**): the shared core package, and a playable fleet battle with
+command dials and squadrons on the start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
 battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
 the rules and the feel. After that it gets combined with the squadron game in missions and the campaign
 (`docs/MISSIONS.md`, **Layers**).
@@ -399,6 +399,65 @@ so it gets a scale factor in content.
   (ships closer together on narrow tables), leaving the table, and the AI's edge checks. In the balance run
   no ship leaves the table on any size.
 
+## As built (step 3): squadrons
+
+- **Content** (`content.ts`, `SQUADRONS`): three squadron types a side, drawn as three of the squadron game's
+  fighters in a V over a 35 mm round base.
+
+  | Faction | Squadron | Speed | Keywords | Role |
+  |---|---|---|---|---|
+  | Coalition | Kestrel | 3 | Escort | Escort fighters |
+  | Coalition | Javelin | 5 | | Fast interceptors |
+  | Coalition | Anvil | 3 | Bomber, Heavy | Bombers |
+  | Syndicate | Wasp Swarm | 4 | Swarm | Cheap interceptors |
+  | Syndicate | Corsair | 4 | Rogue | Raiders |
+  | Syndicate | Hammer | 2 | Bomber, Heavy | Bombers |
+
+  Each has hull, guns against squadrons and against ships, and Brace or Scatter. Ships gained anti-squadron
+  guns (`FleetShipDef.antiSquadron`).
+- **Rules** (`squadrons.ts`, `game.ts`):
+  - **Distances**: distance bands 1–5 (83–305 mm, base to base). A squadron moves anywhere within its speed's
+    band, clear of ships and squadrons.
+  - **Engagement**: an enemy squadron at distance 1, unless Heavy, engages it. An engaged squadron can't move
+    and may attack only the squadrons engaging it, and only Escorts if any of them is one.
+  - **Squadron attacks**: at distance 1, a squadron (anti-squadron guns) or a ship's hull zone (battery, line
+    of sight as for ships). Without Bomber, critical hits do no damage to ships
+    (`AttackInProgress.weakCrits`).
+  - **Ship attacks on squadrons**: anti-squadron guns from a zone that hasn't fired, by the normal range
+    rules. This replaces the plan's "close range only".
+  - **Squadron defense**: no shields, all damage goes on the hull. Scatter cancels the whole attack; Brace
+    and Evade as for ships. Swarm fires a missed shot again by itself.
+  - **Squadron phase**: after the ships. Players alternate, two squadrons each, first player first. Each
+    squadron moves or attacks (Rogue both).
+  - **Squadron order**: carried out right after the reveal (and repair), before the ship's attacks. It
+    activates up to the ship's squadron value of unactivated friendly squadrons within close–medium range;
+    a Squadron token adds one. Each moves and attacks in either order, and then sits out the squadron phase.
+  - **Ships end on squadrons**: the squadrons are pushed to the nearest free spot (`displaceSquadrons`).
+  - **End of battle**: a battle still ends when a side has no ships. Destroyed squadrons score their points.
+  - **Left out for now**: Counter (it needs a reply attack in the middle of another), and a ship's extra
+    squadron targets from one zone.
+- **AI**:
+  - **Attacks**: squadrons attack when worthwhile, preferring kills and bombers among squadrons and damage
+    through the shields on ships.
+  - **Movement**: they score spots in their reach. Fighters close on enemy squadrons (bombers first), bombers
+    go for weak ship zones and keep clear of fighters.
+  - **Orders**: ships plan the Squadron order when their wing is near and the enemy is close, and send the
+    squadron with the best attack or the most to gain.
+  - **Simulation**: in 18 test battles, squadrons made about 12 attacks a game and ships ordered 6 squadron
+    activations a game. Bombers reached ships only now and then, because enemy fighters tie them up. That
+    needs tuning; the Syndicate's cheap Wasps currently give it the edge in squadron-heavy games (12–6).
+- **Client**:
+  - **Fleet builder**: squadrons are part of each fleet, with a Squadrons section and Random fleet spending
+    about a quarter of the points on them.
+  - **Squadron order panel**: lists the squadrons in reach, ringed on the table.
+  - **Squadron phase panel**: lists your squadrons, with what engagement means.
+  - **Squadron panel**: the move disc on the table (tap a spot inside it, then Move here), attacks with odds
+    ("likely 1–3 damage · 40% to destroy it"), and Done.
+  - **Ship attacks**: ship attack lists include squadrons.
+  - **Defend and lock-on**: work for squadrons.
+  - **Table and card**: squadron cards (guns, keywords explained, tokens), squadron moves animated, a
+    SQUADRONS banner, and the Squadron order is offered in the orders panel only to fleets with squadrons.
+
 ## Build steps
 
 0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
@@ -412,7 +471,7 @@ so it gets a scale factor in content.
    - AI-vs-AI test battles.
 2. **Commands** (built): the dial stack, spend or bank, tokens, the four commands (Squadron does nothing until
    step 3), the repair panel, and the AI planning dials.
-3. **Squadrons**: tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
+3. **Squadrons** (built, Counter left for later): tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
    for them.
 4. **Depth**:
    - damage cards;
