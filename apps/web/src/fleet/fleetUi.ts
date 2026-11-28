@@ -1,13 +1,14 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, FLEET_SHIPS, ZONES, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  ADJACENT, COMMANDS, FLEET_SHIPS, ZONES, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
-  type DefenseKind, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
+  type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
 import { FleetScene, loadFleetModels } from './fleetScene';
 import { ask } from '../dialog';
+import { handoff, hideHandoff } from '../handoff';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', right: 'right side', rear: 'rear' };
@@ -19,6 +20,13 @@ const TOKEN_HELP: Record<DefenseKind, string> = {
   contain: 'Stops critical effects (with damage cards, later).',
 };
 const FACE_ICON: Record<Die['face'], string> = { blank: '', hit: '✹', crit: '✦', acc: '◎', hit2: '✹✹', hitcrit: '✹✦' };
+export const COMMAND_INFO: Record<Command, { name: string; icon: string; dial: string; token: string }> = {
+  navigate: { name: 'Navigate', icon: '➤', dial: 'change speed by 1 and turn one joint an extra click', token: 'change speed by 1' },
+  concentrate: { name: 'Concentrate Fire', icon: '✸', dial: 'add a die to one attack', token: 'reroll a die on one attack' },
+  repair: { name: 'Repair', icon: '✚', dial: 'engineering points to fix shields and hull', token: 'half the engineering points' },
+  squadron: { name: 'Squadron', icon: '✈', dial: 'activate squadrons', token: 'activate a squadron' },
+};
+const cmdChip = (c: Command | 'hidden', extra = '') => c === 'hidden' ? `<span class="fl-cmd hidden${extra}">?</span>` : `<span class="fl-cmd ${c}${extra}" title="${COMMAND_INFO[c].name}">${COMMAND_INFO[c].icon}</span>`;
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
 
@@ -160,6 +168,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   let busy = false;
   let alive = true;
   let cardShip: string | null = null;
+  /** Whose dials the card may show: vs the AI always yours; with two players only while that player sets them. */
+  let viewer: PlayerId | null = choice.versus === 'ai' ? 'p1' : null;
+  const pendingPlayer = () => { const p = state.pending; return !p ? null : p.kind === 'commands' ? p.players[0] : p.player; };
 
   const newGame = () => {
     state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets });
@@ -174,6 +185,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   };
 
   const leave = () => {
+    hideHandoff();
     alive = false;
     scene.dispose();
     root.remove();
@@ -209,8 +221,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
 
   const hud = () => {
     roundEl.textContent = `Round ${Math.min(state.round, state.maxRounds)} / ${state.maxRounds}`;
-    const p = state.pending;
-    turnEl.innerHTML = p ? `<span class="${p.player}c">${esc(players.find((x) => x.id === p.player)!.name)}</span>` : 'Battle over';
+    const p = state.pending, pid = pendingPlayer();
+    turnEl.innerHTML = !p || !pid ? 'Battle over' : p.kind === 'commands' ? 'Commands' : `<span class="${pid}c">${esc(players.find((x) => x.id === pid)!.name)}</span>`;
   };
 
   const syncScene = () => scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated });
@@ -275,9 +287,32 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         banner(`${esc(shipById(state, e.shipId).name)} DESTROYED`, 'destroyed', 1800);
         await scene.explode(e.shipId);
         break;
+      case 'commands':
+        log(`${esc(players.find((p) => p.id === e.player)!.name)} set${choice.versus === 'ai' && e.player === 'p1' ? '' : 's'} command dials.`);
+        break;
+      case 'reveal': {
+        const info = COMMAND_INFO[e.command];
+        log(`${shipName(e.shipId)} reveals ${info.icon} ${info.name}${e.banked ? ' and banks it as a token' : ''}.`);
+        banner(`${info.icon} ${info.name.toUpperCase()}${e.banked ? ' · TOKEN' : ''}`, 'cmd', 1100);
+        await pause(500);
+        break;
+      }
+      case 'repair':
+        log(`${shipName(e.shipId)} repairs${e.token ? ' (with its token)' : ''}: ${e.actions.map(repairText).join(', ')}.`);
+        syncScene();
+        break;
+      case 'reroll':
+        log(`Concentrate Fire token: reroll ${FACE_ICON[e.from] || 'blank'} → ${FACE_ICON[e.to] || 'blank'}.`);
+        break;
+      case 'commandToken':
+        if (e.command === 'navigate') log(`${shipName(e.shipId)} spends its Navigate token.`);
+        break;
       case 'over':
         break;
     }
+  }
+  function repairText(r: RepairAction) {
+    return r.kind === 'hull' ? '1 hull' : r.kind === 'recover' ? `a ${ZONE_NAME[r.zone]} shield` : `a shield ${ZONE_NAME[r.from]} → ${ZONE_NAME[r.to]}`;
   }
 
   // ---- the loop ----
@@ -291,6 +326,22 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     hud();
     if (state.phase === 'over') { decisionEl.innerHTML = ''; showCard(); return showOver(); }
     const p = state.pending!;
+    if (p.kind === 'commands') {
+      const ai = p.players.find(isAi);
+      if (ai) { act(fleetDecide({ ...state, pending: { kind: 'commands', players: [ai] } })); return; }
+      const who = p.players[0];
+      if (choice.versus === 'human') {
+        viewer = null;
+        decisionEl.innerHTML = '';
+        cardEl.innerHTML = '';
+        handoff({ cls: who, title: esc(players.find((x) => x.id === who)!.name), text: `Round ${state.round}: set your command dials in secret.`, button: 'Ready', onReady: () => { viewer = who; renderDecision(); } });
+        return;
+      }
+      viewer = who;
+      renderDecision();
+      return;
+    }
+    if (choice.versus === 'human') viewer = null;
     if (isAi(p.player)) {
       decisionEl.innerHTML = `<h2><span class="p2c">${esc(players[1].name)}</span> is thinking…</h2>`;
       showCard();
@@ -316,7 +367,11 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     scene.clearDots();
     scene.onDot = scene.onHoverDot = null;
     scene.onShip = (id) => { cardShip = id; showCard(); };
-    if (p.kind === 'activate') renderActivate(p.player);
+    if (p.kind === 'commands') renderCommands(p.players[0]);
+    else if (p.kind === 'reveal') renderReveal(shipById(state, p.shipId), p.command);
+    else if (p.kind === 'repair') renderRepair(shipById(state, p.shipId), p.points, p.tokenPoints);
+    else if (p.kind === 'reroll') renderReroll();
+    else if (p.kind === 'activate') renderActivate(p.player);
     else if (p.kind === 'attack') renderAttack(shipById(state, p.shipId));
     else if (p.kind === 'locks') renderLocks(p.count);
     else if (p.kind === 'defend') renderDefend();
@@ -349,6 +404,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const fired = state.active!.fired.length;
     const suggested = fleetDecide(state);
     let sel = suggested.type === 'attack' ? opts.findIndex((o) => o.from === suggested.from && o.target === suggested.target && o.zone === suggested.zone) : -1;
+    const cfReady = state.active!.dial === 'concentrate' && !state.active!.concentrateDial;
+    let cf: DieColor | null = suggested.type === 'attack' ? suggested.concentrate ?? null : null;
     const preview = (i: number) => {
       scene.clearOverlay();
       if (i < 0) { for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.3); return; }
@@ -366,21 +423,29 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         ${byZone.map((z) => `<div class="fl-group">From the ${ZONE_NAME[z]}</div>` + opts.map((o, i) => o.from !== z ? '' : `
           <button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">${shipName(o.target)}'s ${ZONE_NAME[o.zone]} · ${o.range}${o.obstructed ? ' · obstructed' : ''}
             <span class="odds">${diceHtml(o.pool)} ≈ ${expectedDamage(o.pool).toFixed(1)} dmg vs ${shipById(state, o.target).shields[o.zone]} shields</span></button>`).join('')).join('')}
+        ${cfReady && sel >= 0 ? `<div class="fl-row fl-cf">${cmdChip('concentrate')} Concentrate Fire, +1 die:
+          ${(['red', 'blue', 'black'] as DieColor[]).filter((c) => opts[sel].pool[c]).map((c) => `<button class="opt mini ${cf === c ? 'confirm' : ''}" data-cf="${c}"><i class="fl-die ${c}"></i> ${c}</button>`).join('')}
+          <button class="opt mini ${cf ? '' : 'confirm'}" data-cf="">save it</button></div>` : ''}
         <div class="fl-row">
           <button class="opt mini" id="fl-hold">${fired ? 'Done firing' : 'Hold fire'}: move</button>
           <button class="go" id="fl-fire" ${sel < 0 ? 'disabled' : ''}>Fire</button>
         </div>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-atk').forEach((b) => {
         const i = Number(b.dataset.i);
-        b.onclick = () => { sel = i; draw(); preview(i); };
+        b.onclick = () => { sel = i; if (cf && !opts[i].pool[cf]) cf = (['black', 'blue', 'red'] as DieColor[]).find((c) => opts[i].pool[c]) ?? null; draw(); preview(i); };
         b.ondblclick = () => fire(i);
         b.onmouseenter = () => preview(i);
         b.onmouseleave = () => preview(sel);
       });
+      decisionEl.querySelectorAll<HTMLButtonElement>('[data-cf]').forEach((b) => b.onclick = () => { cf = (b.dataset.cf || null) as DieColor | null; draw(); });
       decisionEl.querySelector<HTMLButtonElement>('#fl-hold')!.onclick = () => act({ type: 'endAttacks', player: ship.owner });
       decisionEl.querySelector<HTMLButtonElement>('#fl-fire')!.onclick = () => fire(sel);
     };
-    const fire = (i: number) => { if (i >= 0) act({ type: 'attack', player: ship.owner, from: opts[i].from, target: opts[i].target, zone: opts[i].zone }); };
+    const fire = (i: number) => {
+      if (i < 0) return;
+      const add = cfReady && cf && opts[i].pool[cf] ? { concentrate: cf } : {};
+      act({ type: 'attack', player: ship.owner, from: opts[i].from, target: opts[i].target, zone: opts[i].zone, ...add });
+    };
     draw();
     preview(sel);
   }
@@ -474,16 +539,23 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   }
 
   function renderManeuver(ship: FleetShip) {
-    // One dot per distinct end position (fewest clicks kept), coloured by speed.
-    const all = maneuverOptions(ship).map((m) => ({ ...m, mv: resolveManeuver(state, ship, m.clicks), full: toolPath(ship, ship.pose, m.clicks) }));
-    all.sort((a, b) => a.clicks.reduce((x, c) => x + Math.abs(c), 0) - b.clicks.reduce((x, c) => x + Math.abs(c), 0));
-    const opts: typeof all = [];
-    for (const o of all) if (!opts.some((q) => Math.hypot(q.full.final.x - o.full.final.x, q.full.final.y - o.full.final.y) < 3 && Math.abs(q.full.final.h - o.full.final.h) < 0.05)) opts.push(o);
-    const color = (o: typeof all[number]) => (o.mv.offTable ? 0xff5a5a : o.speed < ship.speed ? 0x4aa3ff : o.speed > ship.speed ? 0xffd166 : 0xf2f5fa);
-    scene.setDots(opts.map((o) => ({ pose: o.full.final, color: color(o) })));
     const sug = chooseManeuver(state, ship);
-    let sel = opts.findIndex((o) => o.speed === sug.speed && o.clicks.join() === sug.clicks.join());
-    if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
+    const tokenHeld = hasToken(ship, 'navigate');
+    let useToken = sug.useToken;
+    let opts: { speed: number; clicks: number[]; mv: ReturnType<typeof resolveManeuver>; full: ReturnType<typeof toolPath> }[] = [];
+    let sel = -1;
+    const isSug = (o: typeof opts[number]) => useToken === sug.useToken && o.speed === sug.speed && o.clicks.join() === sug.clicks.join();
+    // One dot per distinct end position (fewest clicks kept), coloured by speed.
+    const build = () => {
+      const all = maneuverOptions(ship, navigateAllowance(state, ship, useToken)).map((m) => ({ ...m, mv: resolveManeuver(state, ship, m.clicks), full: toolPath(ship, ship.pose, m.clicks) }));
+      all.sort((x, y) => x.clicks.reduce((a, c) => a + Math.abs(c), 0) - y.clicks.reduce((a, c) => a + Math.abs(c), 0));
+      opts = [];
+      for (const o of all) if (!opts.some((q) => Math.hypot(q.full.final.x - o.full.final.x, q.full.final.y - o.full.final.y) < 3 && Math.abs(q.full.final.h - o.full.final.h) < 0.05)) opts.push(o);
+      const color = (o: typeof all[number]) => (o.mv.offTable ? 0xff5a5a : o.speed < ship.speed ? 0x4aa3ff : o.speed > ship.speed ? 0xffd166 : 0xf2f5fa);
+      scene.setDots(opts.map((o) => ({ pose: o.full.final, color: color(o) })));
+      sel = opts.findIndex(isSug);
+      if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
+    };
     const show = (i: number | null) => {
       const k = i ?? sel;
       scene.markDot(k);
@@ -493,22 +565,127 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     };
     const draw = () => {
       const o = opts[sel];
+      const nav = navigateAllowance(state, ship, useToken);
       const notes = !o ? '' : [
         o.mv.offTable ? '<b class="fl-warn">Ends off the table: the ship is lost.</b>' : '',
         o.mv.collided ? `<b class="fl-warn">Ends on ${shipName(o.mv.collided)}: stops ${o.mv.shortened} short, and both ships take 1 damage.</b>` : '',
       ].filter(Boolean).join('<br>');
+      const navText = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'}${nav.yaw ? ' and turn one joint an extra click' : ''}.` : 'Without Navigate it keeps its speed.';
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
-        <p class="hint">Ships must fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). You may change it by 1 as you move. Tap a dot:
+        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Tap a dot:
           <span class="fl-key slow">slower</span> <span class="fl-key same">same speed</span> <span class="fl-key fast">faster</span>.</p>
-        ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${sel === opts.findIndex((q) => q.speed === sug.speed && q.clicks.join() === sug.clicks.join()) ? ' <small>suggested</small>' : ''}</div>` : ''}
+        ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
+        ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${isSug(o) ? ' <small>suggested</small>' : ''}</div>` : ''}
         ${notes ? `<p>${notes}</p>` : ''}
         <button class="go" id="fl-go" ${o ? '' : 'disabled'}>Execute move</button>`;
-      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = () => { if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks }); };
+      decisionEl.querySelector<HTMLInputElement>('#fl-navtok')?.addEventListener('change', (e) => { useToken = (e.target as HTMLInputElement).checked; build(); draw(); show(null); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = () => {
+        if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks, ...(useToken ? { useToken: true } : {}) });
+      };
     };
     scene.onDot = (i) => { sel = i; draw(); show(null); };
     scene.onHoverDot = (i) => show(i);
+    build();
     draw();
     show(null);
+  }
+
+  // ---- commands ----
+  function suggestionFor<K extends FleetCommand['type']>(st: FleetState, type: K) {
+    const c = fleetDecide(st);
+    return (c.type === type ? c : null) as Extract<FleetCommand, { type: K }> | null;
+  }
+
+  function renderCommands(pid: PlayerId) {
+    const sug = suggestionFor({ ...state, pending: { kind: 'commands', players: [pid] } }, 'setDials')!;
+    const picks: Record<string, Command[]> = structuredClone(sug.dials);
+    const ships = state.ships.filter((sh) => sh.owner === pid && !sh.destroyed);
+    const draw = () => {
+      decisionEl.innerHTML = `<h2>${seatTag(pid)}Command dials</h2>
+        <p class="hint">${state.round === 1
+          ? 'Each ship plans as many rounds ahead as its command value. Its top dial is revealed when it activates: spend it, or bank it as a token for later.'
+          : 'Each ship adds one dial to the bottom of its stack.'}</p>
+        ${ships.map((sh) => {
+          const have = sh.dials.length;
+          return `<div class="fl-dialrow"><b class="${sh.owner}c">${esc(sh.name)}</b>
+            <div class="fl-stack">${sh.dials.map((d, k) => `<span class="fl-slot"><small>R${state.round + k}</small>${cmdChip(d)}</span>`).join('')}
+            ${picks[sh.id].map((c, k) => `<span class="fl-slot new"><small>R${state.round + have + k}</small>
+              ${COMMANDS.map((x) => `<button class="fl-pick ${x === c ? 'on' : ''}" data-ship="${sh.id}" data-k="${k}" data-c="${x}" title="${COMMAND_INFO[x].name}: ${COMMAND_INFO[x].dial}">${COMMAND_INFO[x].icon}</button>`).join('')}</span>`).join('')}</div>
+          </div>`;
+        }).join('')}
+        <div class="fl-legend">${COMMANDS.map((c) => `<div>${cmdChip(c)} <b>${COMMAND_INFO[c].name}</b>: ${COMMAND_INFO[c].dial}; token: ${COMMAND_INFO[c].token}.</div>`).join('')}</div>
+        <div class="fl-row"><button class="opt mini" id="fl-sug">Suggested</button><button class="go" id="fl-ok">Set dials</button></div>`;
+      decisionEl.querySelectorAll<HTMLButtonElement>('.fl-pick').forEach((b) => b.onclick = () => {
+        picks[b.dataset.ship!][Number(b.dataset.k)] = b.dataset.c as Command;
+        draw();
+      });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-sug')!.onclick = () => { Object.assign(picks, structuredClone(sug.dials)); draw(); };
+      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'setDials', player: pid, dials: picks });
+    };
+    draw();
+  }
+
+  function renderReveal(ship: FleetShip, c: Command) {
+    const info = COMMAND_INFO[c];
+    const sug = suggestionFor(state, 'reveal');
+    const bankable = canBank(ship, c);
+    decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span> reveals ${cmdChip(c)} ${info.name}</h2>
+      <p class="hint"><b>Spend it now</b>: ${info.dial}, this activation.<br><b>Bank it</b>: keep a ${info.name} token to ${info.token} in a later activation (one of each kind, up to the ship's command value of ${defOf(ship).command}).</p>
+      <div class="fl-row"><button class="opt mini ${sug?.bank ? 'confirm' : ''}" id="fl-bank" ${bankable ? '' : 'disabled'}>Bank a token</button>
+        <button class="go" id="fl-spend">Spend now${sug && !sug.bank ? '' : ''}</button></div>
+      ${sug ? `<p class="hint">Suggested: ${sug.bank ? 'bank it' : 'spend it'}.</p>` : ''}`;
+    decisionEl.querySelector<HTMLButtonElement>('#fl-bank')!.onclick = () => act({ type: 'reveal', player: ship.owner, bank: true });
+    decisionEl.querySelector<HTMLButtonElement>('#fl-spend')!.onclick = () => act({ type: 'reveal', player: ship.owner, bank: false });
+  }
+
+  function renderRepair(ship: FleetShip, points: number, tokenPoints: number) {
+    const def = defOf(ship);
+    const sug = suggestionFor(state, 'repair');
+    let useToken = sug?.useToken ?? false;
+    let plan: RepairAction[] = sug?.actions ? [...sug.actions] : [];
+    const after = () => { const c = structuredClone(ship); applyRepairs(c, plan); return c; };
+    const spent = () => plan.reduce((a, r) => a + REPAIR_COST[r.kind], 0);
+    const draw = () => {
+      const budget = points + (useToken ? tokenPoints : 0);
+      if (spent() > budget) plan = [];
+      const c = after();
+      const left = budget - spent();
+      const choices: { r: RepairAction; label: string }[] = [];
+      if (c.damage > 0) choices.push({ r: { kind: 'hull' }, label: 'Repair 1 hull' });
+      for (const z of ZONES) if (c.shields[z] < def.zones[z].shields) {
+        choices.push({ r: { kind: 'recover', zone: z }, label: `Recover a ${ZONE_NAME[z]} shield` });
+        for (const f of ADJACENT[z]) if (c.shields[f] > 0) choices.push({ r: { kind: 'move', from: f, to: z }, label: `Move a shield ${ZONE_NAME[f]} → ${ZONE_NAME[z]}` });
+      }
+      decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: repair</h2>
+        <p class="hint">Engineering points: ${left} of ${budget} left. Move a shield to the next zone for 1, recover a shield for 2, repair a hull damage for 3.</p>
+        ${tokenPoints ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-reptok" ${useToken ? 'checked' : ''}> ${cmdChip('repair')} Spend the Repair token: +${tokenPoints} points</label>` : ''}
+        ${plan.length ? `<div class="fl-plan">${plan.map((r) => `<span>${repairText(r)}</span>`).join('')} <button class="opt mini" id="fl-clear">Clear</button></div>` : ''}
+        ${choices.map((ch, i) => `<button class="opt" data-r="${i}" ${REPAIR_COST[ch.r.kind] > left ? 'disabled' : ''}>${ch.label} <span class="odds">${REPAIR_COST[ch.r.kind]}</span></button>`).join('') || '<p class="hint">Nothing to repair.</p>'}
+        <div class="fl-row"><button class="opt mini" id="fl-sug">Suggested</button><button class="go" id="fl-ok">${plan.length ? 'Repair' : 'Skip'}</button></div>`;
+      decisionEl.querySelector<HTMLInputElement>('#fl-reptok')?.addEventListener('change', (e) => { useToken = (e.target as HTMLInputElement).checked; draw(); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-clear')?.addEventListener('click', () => { plan = []; draw(); });
+      decisionEl.querySelectorAll<HTMLButtonElement>('[data-r]').forEach((b) => b.onclick = () => { plan.push(choices[Number(b.dataset.r)].r); draw(); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-sug')!.onclick = () => { useToken = sug?.useToken ?? false; plan = sug?.actions ? [...sug.actions] : []; draw(); };
+      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'repair', player: ship.owner, useToken: useToken && plan.length > 0 && spent() > points, actions: plan });
+    };
+    draw();
+  }
+
+  function renderReroll() {
+    const atk = state.attack!;
+    const a = shipById(state, atk.attacker);
+    let die = suggestionFor(state, 'reroll')?.die ?? null;
+    const draw = () => {
+      decisionEl.innerHTML = `<h2>${seatTag(a.owner)}${cmdChip('concentrate')} Reroll a die?</h2>
+        ${attackHeader()}
+        <p class="hint">Spend the Concentrate Fire token to reroll one die: tap it above.</p>
+        <div class="fl-row"><button class="opt mini" id="fl-keep">Keep the dice</button><button class="go" id="fl-ok" ${die === null ? 'disabled' : ''}>Reroll</button></div>`;
+      if (die !== null) decisionEl.querySelector(`[data-die="${die}"]`)?.classList.add('picked');
+      decisionEl.querySelectorAll<HTMLElement>('[data-die]').forEach((el) => el.onclick = () => { die = Number(el.dataset.die); draw(); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-keep')!.onclick = () => act({ type: 'reroll', player: a.owner, die: null });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'reroll', player: a.owner, die });
+    };
+    draw();
   }
 
   // ---- ship card ----
@@ -522,10 +699,15 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     if (!s) { cardEl.innerHTML = ''; return; }
     const def = defOf(s);
     const zone = (z: Zone) => `<div class="fl-z ${z} ${s.shields[z] ? '' : 'down'}"><b>${s.shields[z]}</b><span>${diceHtml(def.zones[z].dice)}</span></div>`;
+    const seeDials = viewer === s.owner;
+    const revealed = state.active?.shipId === s.id && state.active.dial ? `<span class="fl-slot"><small>now</small>${cmdChip(state.active.dial, ' spent')}</span>` : '';
+    const stack = s.destroyed ? '' : `<div class="fl-cmdline"><span class="hint">Dials</span>${revealed}${s.dials.map((d) => cmdChip(seeDials ? d : 'hidden')).join('')}
+      <span class="hint">Tokens</span>${s.commandTokens.map((c) => cmdChip(c, ' token')).join('') || '<small class="hint">none</small>'}</div>`;
     cardEl.innerHTML = `<div class="fl-shipcard ${s.destroyed ? 'gone' : ''}">
       <h3><span class="${s.owner}c">${esc(s.name)}</span>${s.destroyed ? ' · destroyed' : s.activated ? ' · done this round' : ''}</h3>
-      <small class="hint">${esc(def.role)} · ${def.points} pts</small>
+      <small class="hint">${esc(def.role)} · ${def.points} pts · command ${def.command}, engineering ${def.engineering}</small>
       <div class="fl-zones">${zone('front')}${zone('left')}<div class="fl-zc">Hull<br><b>${def.hull - s.damage}/${def.hull}</b><br>Speed ${s.speed}</div>${zone('right')}${zone('rear')}</div>
+      ${stack}
       <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
     </div>`;
   }

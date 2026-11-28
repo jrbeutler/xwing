@@ -19,6 +19,14 @@ export type RangeBand = 'close' | 'medium' | 'long';
 export type DefenseKind = 'brace' | 'redirect' | 'evade' | 'contain';
 export interface DefenseToken { kind: DefenseKind; state: 'ready' | 'exhausted' | 'discarded' }
 
+/** Commands set on dials. Squadron comes with squadrons (step 3). */
+export type Command = 'navigate' | 'squadron' | 'concentrate' | 'repair';
+export const COMMANDS: readonly Command[] = ['navigate', 'concentrate', 'repair'];
+/** A dial as a player sees it: an opponent's dials are hidden until revealed. */
+export type CommandDial = Command | 'hidden';
+/** Engineering: move a shield to an adjacent zone (1 point), recover a shield (2), repair a hull damage (3). */
+export type RepairAction = { kind: 'move'; from: Zone; to: Zone } | { kind: 'recover'; zone: Zone } | { kind: 'hull' };
+
 export interface FleetShipDef {
   id: string;
   name: string;
@@ -55,6 +63,10 @@ export interface FleetShip {
   damage: number;
   shields: Record<Zone, number>;
   tokens: DefenseToken[];
+  /** The command dial stack, top (next to reveal) first. */
+  dials: CommandDial[];
+  /** Command tokens banked from dials (at most one of each, at most the command value). */
+  commandTokens: Command[];
   activated: boolean;
   destroyed: boolean;
 }
@@ -75,7 +87,15 @@ export interface AttackInProgress {
 }
 
 export type FleetDecision =
+  /** Simultaneous: every player listed sets dials. */
+  | { kind: 'commands'; players: PlayerId[] }
   | { kind: 'activate'; player: PlayerId }
+  /** The top dial is revealed: spend it now, or bank it as a token. */
+  | { kind: 'reveal'; player: PlayerId; shipId: string; command: Command }
+  /** Spend engineering points (from the Repair dial, and a Repair token if wanted). */
+  | { kind: 'repair'; player: PlayerId; shipId: string; points: number; tokenPoints: number }
+  /** After rolling, the attacker may spend a Concentrate Fire token to reroll a die. */
+  | { kind: 'reroll'; player: PlayerId }
   | { kind: 'attack'; player: PlayerId; shipId: string }
   | { kind: 'locks'; player: PlayerId; count: number }
   | { kind: 'defend'; player: PlayerId; shipId: string }
@@ -85,17 +105,29 @@ export type FleetDecision =
 export interface Spend { token: number; die?: number; zone?: Zone }
 
 export type FleetCommand =
+  /** Dials per ship: the whole stack in round 1, then one for the bottom. */
+  | { type: 'setDials'; player: PlayerId; dials: Record<string, Command[]> }
   | { type: 'activate'; player: PlayerId; shipId: string }
-  | { type: 'attack'; player: PlayerId; from: Zone; target: string; zone: Zone }
+  | { type: 'reveal'; player: PlayerId; bank: boolean }
+  | { type: 'repair'; player: PlayerId; useToken: boolean; actions: RepairAction[] }
+  | { type: 'reroll'; player: PlayerId; die: number | null }
+  /** `concentrate`: spend the Concentrate Fire dial to add a die of that colour (already in the pool). */
+  | { type: 'attack'; player: PlayerId; from: Zone; target: string; zone: Zone; concentrate?: DieColor }
   | { type: 'endAttacks'; player: PlayerId }
   | { type: 'lock'; player: PlayerId; tokens: number[] }
   | { type: 'defend'; player: PlayerId; spend: Spend[] }
-  | { type: 'maneuver'; player: PlayerId; speed: number; clicks: number[] };
+  /** `useToken`: spend a Navigate token to change speed by 1 (more with the dial). */
+  | { type: 'maneuver'; player: PlayerId; speed: number; clicks: number[]; useToken?: boolean };
 
 export type FleetEvent =
   | { type: 'round'; round: number }
+  | { type: 'commands'; player: PlayerId }
   | { type: 'activate'; shipId: string }
-  | { type: 'attack'; attacker: string; from: Zone; defender: string; zone: Zone; range: RangeBand; obstructed: boolean; dice: Die[] }
+  | { type: 'reveal'; shipId: string; command: Command; banked: boolean }
+  | { type: 'repair'; shipId: string; actions: RepairAction[]; points: number; token: boolean }
+  | { type: 'reroll'; shipId: string; die: number; from: Face; to: Face }
+  | { type: 'commandToken'; shipId: string; command: Command }
+  | { type: 'attack'; attacker: string; from: Zone; defender: string; zone: Zone; range: RangeBand; obstructed: boolean; dice: Die[]; concentrate?: DieColor }
   | { type: 'locks'; defender: string; tokens: number[] }
   | {
       type: 'damage'; attacker: string; defender: string; zone: Zone;
@@ -116,7 +148,7 @@ export interface FleetState {
   rng: number;
   round: number;
   maxRounds: number;
-  phase: 'ship' | 'over';
+  phase: 'command' | 'ship' | 'over';
   players: FleetPlayer[];
   /** The first player: activates first every round. */
   first: PlayerId;
@@ -124,7 +156,15 @@ export interface FleetState {
   turn: PlayerId;
   ships: FleetShip[];
   /** The ship activating, and what it has done. */
-  active: { shipId: string; fired: Zone[]; speedChanged: boolean } | null;
+  active: {
+    shipId: string;
+    fired: Zone[];
+    /** The dial revealed and spent this activation (null if banked). */
+    dial: Command | null;
+    /** Concentrate Fire used this activation: the dial's extra die, the token's reroll. */
+    concentrateDial: boolean;
+    concentrateToken: boolean;
+  } | null;
   attack: AttackInProgress | null;
   pending: FleetDecision | null;
   log: FleetEvent[];

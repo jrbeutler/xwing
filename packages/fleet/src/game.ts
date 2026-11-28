@@ -4,9 +4,10 @@
 import { nextInt } from '@xw/core';
 import { DEPLOY_DEPTH, FACES, FLEET_SHIPS, MAX_ROUNDS, TABLE, topSpeed } from './content';
 import { accuracies, attackOptions, checkSpends, resolveDefense, rollPool, spendableTokens } from './combat';
+import { applyRepairs, canBank, dialsNeeded, hasToken, navigateAllowance, repairCost, repairPoints, repairTokenPoints } from './commands';
 import { defOf, onTable, shipsOverlap, toolPath } from './geometry';
-import type { FleetCommand, FleetSetup, FleetShip, FleetState, PlayerId, Zone } from './types';
-import { ZONES } from './types';
+import type { Command, FleetCommand, FleetSetup, FleetShip, FleetState, PlayerId, Zone } from './types';
+import { COMMANDS, ZONES } from './types';
 
 export const opponentOf = (s: Pick<FleetState, 'players'>, id: PlayerId) => s.players.find((p) => p.id !== id)!.id;
 export const liveShips = (s: FleetState, owner?: PlayerId) => s.ships.filter((sh) => !sh.destroyed && (owner === undefined || sh.owner === owner));
@@ -41,42 +42,74 @@ export function createFleetGame(setup: FleetSetup): FleetState {
         pose: poses[i], speed: Math.min(setup.speed ?? 2, topSpeed(def)), damage: 0,
         shields: Object.fromEntries(ZONES.map((z) => [z, def.zones[z].shields])) as Record<Zone, number>,
         tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })),
+        dials: [], commandTokens: [],
         activated: false, destroyed: false,
       });
     });
   });
   const first = setup.players[0].id;
   const s: FleetState = {
-    rng: (setup.seed | 0) || 1, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'ship',
+    rng: (setup.seed | 0) || 1, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'command',
     players: setup.players, first, turn: first, ships, active: null, attack: null, pending: null,
     log: [{ type: 'round', round: 1 }], result: null,
   };
-  s.pending = { kind: 'activate', player: first };
-  if (!liveShips(s, first).length) nextTurn(s);
+  commandPhase(s);
   return s;
 }
 
-/** The maneuvers a ship may fly now: speeds within one of its current speed, every allowed click per joint. */
-export function maneuverOptions(ship: FleetShip): { speed: number; clicks: number[] }[] {
+/** The command phase: every player with ships sets dials (simultaneously, hidden). */
+function commandPhase(s: FleetState) {
+  s.phase = 'command';
+  const players = s.players.map((p) => p.id).filter((id) => liveShips(s, id).some((sh) => dialsNeeded(sh) > 0));
+  if (players.length) s.pending = { kind: 'commands', players };
+  else shipPhase(s);
+}
+
+function shipPhase(s: FleetState) {
+  s.phase = 'ship';
+  s.turn = s.first;
+  if (!liveShips(s, s.turn).length) s.turn = opponentOf(s, s.first);
+  s.pending = { kind: 'activate', player: s.turn };
+}
+
+/** What Navigate gives a maneuver: speed change allowed, and whether one joint may turn an extra click. */
+export interface Nav { speed: number; yaw: boolean }
+/** The most clicks a joint can ever take (the Navigate dial can't push a joint past this). */
+export const MAX_CLICKS = 2;
+
+/**
+ * The maneuvers a ship may fly: its current speed (within `nav.speed` of it), every allowed click per joint,
+ * and with `nav.yaw` one joint turning a click more than the chart allows.
+ */
+export function maneuverOptions(ship: FleetShip, nav: Nav = { speed: 0, yaw: false }): { speed: number; clicks: number[] }[] {
   const def = defOf(ship);
   const out: { speed: number; clicks: number[] }[] = [];
-  for (let speed = Math.max(0, ship.speed - 1); speed <= Math.min(topSpeed(def), ship.speed + 1); speed++) {
+  for (let speed = Math.max(0, ship.speed - nav.speed); speed <= Math.min(topSpeed(def), ship.speed + nav.speed); speed++) {
     if (speed === 0) { out.push({ speed, clicks: [] }); continue; }
     const chart = def.speedChart[speed - 1];
-    const walk = (j: number, cur: number[]) => {
+    const walk = (j: number, cur: number[], bonusUsed: boolean) => {
       if (j === speed) { out.push({ speed, clicks: cur }); return; }
-      for (let c = -chart[j]; c <= chart[j]; c++) walk(j + 1, [...cur, c]);
+      for (let c = -chart[j]; c <= chart[j]; c++) walk(j + 1, [...cur, c], bonusUsed);
+      if (nav.yaw && !bonusUsed && chart[j] < MAX_CLICKS) for (const c of [-chart[j] - 1, chart[j] + 1]) walk(j + 1, [...cur, c], true);
     };
-    walk(0, []);
+    walk(0, [], false);
   }
   return out;
 }
 
-export function legalManeuver(ship: FleetShip, speed: number, clicks: number[]): boolean {
+export function legalManeuver(ship: FleetShip, speed: number, clicks: number[], nav: Nav = { speed: 0, yaw: false }): boolean {
   const def = defOf(ship);
-  if (!Number.isInteger(speed) || speed < 0 || speed > topSpeed(def) || Math.abs(speed - ship.speed) > 1) return false;
+  if (!Number.isInteger(speed) || speed < 0 || speed > topSpeed(def) || Math.abs(speed - ship.speed) > nav.speed) return false;
   if (clicks.length !== speed) return false;
-  return clicks.every((c, j) => Number.isInteger(c) && Math.abs(c) <= def.speedChart[speed - 1][j]);
+  let extra = 0;
+  for (let j = 0; j < speed; j++) {
+    const c = clicks[j], max = def.speedChart[speed - 1][j];
+    if (!Number.isInteger(c)) return false;
+    if (Math.abs(c) <= max) continue;
+    if (!nav.yaw || Math.abs(c) !== max + 1 || Math.abs(c) > MAX_CLICKS) return false;
+    extra++;
+  }
+  return extra <= 1;
 }
 
 export interface Movement {
@@ -159,10 +192,41 @@ function nextTurn(s: FleetState) {
     s.round++;
     for (const sh of s.ships) sh.activated = false;
     s.log.push({ type: 'round', round: s.round });
-    s.turn = s.first;
-    if (!ready(s.turn)) s.turn = other;
+    return commandPhase(s);
   }
   s.pending = { kind: 'activate', player: s.turn };
+}
+
+/** After the reveal: repair if there are points to spend, then attacks. */
+function afterReveal(s: FleetState) {
+  const ship = shipById(s, s.active!.shipId);
+  const points = s.active!.dial === 'repair' ? repairPoints(ship) : 0;
+  const tokenPoints = hasToken(ship, 'repair') ? repairTokenPoints(ship) : 0;
+  if (points || tokenPoints) s.pending = { kind: 'repair', player: ship.owner, shipId: ship.id, points, tokenPoints };
+  else afterAttack(s);
+}
+
+/** After an attack roll: a Concentrate Fire token may reroll a die, then accuracies lock tokens. */
+function afterRoll(s: FleetState) {
+  const atk = s.attack!;
+  const ship = shipById(s, atk.attacker);
+  if (hasToken(ship, 'concentrate') && !s.active!.concentrateToken) { s.pending = { kind: 'reroll', player: ship.owner }; return; }
+  locksStep(s);
+}
+
+function locksStep(s: FleetState) {
+  const atk = s.attack!;
+  const ship = shipById(s, atk.attacker);
+  const def = shipById(s, atk.defender);
+  const lockable = def.tokens.filter((t) => t.state !== 'discarded').length;
+  const count = Math.min(accuracies(atk.dice), lockable);
+  if (count) s.pending = { kind: 'locks', player: ship.owner, count };
+  else defendStep(s);
+}
+
+function spendToken(s: FleetState, ship: FleetShip, c: Command) {
+  ship.commandTokens = ship.commandTokens.filter((t) => t !== c);
+  s.log.push({ type: 'commandToken', shipId: ship.id, command: c });
 }
 
 /** The ship activating chooses attacks until it has fired twice or has none left, then maneuvers. */
@@ -200,16 +264,77 @@ function dealDamage(s: FleetState, spend: Parameters<typeof resolveDefense>[2]) 
 export function apply(state: FleetState, cmd: FleetCommand): FleetState {
   const p = state.pending;
   if (!p) throw new Error('the battle is over');
-  if (cmd.player !== p.player) throw new Error(`waiting for ${p.player}`);
+  if (p.kind === 'commands' ? !p.players.includes(cmd.player) : cmd.player !== p.player) throw new Error('not your turn');
   const s: FleetState = structuredClone(state);
   switch (cmd.type) {
+    case 'setDials': {
+      if (p.kind !== 'commands') throw new Error(`expected ${p.kind}`);
+      for (const ship of liveShips(s, cmd.player)) {
+        const set = cmd.dials[ship.id] ?? [];
+        if (set.length !== dialsNeeded(ship)) throw new Error(`${ship.name} needs ${dialsNeeded(ship)} dials`);
+        if (set.some((c) => !COMMANDS.includes(c))) throw new Error('unknown command');
+        ship.dials.push(...set);
+      }
+      s.log.push({ type: 'commands', player: cmd.player });
+      const left = p.players.filter((id) => id !== cmd.player);
+      if (left.length) s.pending = { kind: 'commands', players: left };
+      else shipPhase(s);
+      break;
+    }
+    case 'reveal': {
+      if (p.kind !== 'reveal') throw new Error(`expected ${p.kind}`);
+      const ship = shipById(s, p.shipId);
+      const bank = cmd.bank && canBank(ship, p.command);
+      if (cmd.bank && !bank) throw new Error('that dial cannot be banked');
+      if (bank) ship.commandTokens.push(p.command);
+      else s.active!.dial = p.command;
+      s.log.push({ type: 'reveal', shipId: ship.id, command: p.command, banked: bank });
+      afterReveal(s);
+      break;
+    }
+    case 'repair': {
+      if (p.kind !== 'repair') throw new Error(`expected ${p.kind}`);
+      const ship = shipById(s, p.shipId);
+      const useToken = cmd.useToken && p.tokenPoints > 0;
+      const points = p.points + (useToken ? p.tokenPoints : 0);
+      if (repairCost(cmd.actions) > points) throw new Error('not enough engineering points');
+      applyRepairs(ship, cmd.actions);
+      if (useToken) spendToken(s, ship, 'repair');
+      if (cmd.actions.length) s.log.push({ type: 'repair', shipId: ship.id, actions: cmd.actions, points, token: useToken });
+      afterAttack(s);
+      break;
+    }
+    case 'reroll': {
+      if (p.kind !== 'reroll') throw new Error(`expected ${p.kind}`);
+      const atk = s.attack!;
+      const ship = shipById(s, atk.attacker);
+      if (cmd.die !== null) {
+        const d = atk.dice[cmd.die];
+        if (!d) throw new Error('no such die');
+        const to = FACES[d.color][nextInt(s, FACES[d.color].length)];
+        s.log.push({ type: 'reroll', shipId: ship.id, die: cmd.die, from: d.face, to });
+        atk.dice[cmd.die] = { ...d, face: to };
+        s.active!.concentrateToken = true;
+        spendToken(s, ship, 'concentrate');
+      }
+      locksStep(s);
+      break;
+    }
     case 'activate': {
       if (p.kind !== 'activate') throw new Error(`expected ${p.kind}`);
       const ship = shipById(s, cmd.shipId);
       if (ship.owner !== cmd.player || ship.destroyed || ship.activated) throw new Error('that ship cannot activate');
-      s.active = { shipId: ship.id, fired: [], speedChanged: false };
+      s.active = { shipId: ship.id, fired: [], dial: null, concentrateDial: false, concentrateToken: false };
       s.log.push({ type: 'activate', shipId: ship.id });
-      afterAttack(s);
+      const top = ship.dials.shift();
+      if (!top || top === 'hidden') { afterReveal(s); break; }
+      if (canBank(ship, top)) s.pending = { kind: 'reveal', player: ship.owner, shipId: ship.id, command: top };
+      else {
+        // Nothing to decide: a dial that can't be banked is spent.
+        s.active.dial = top;
+        s.log.push({ type: 'reveal', shipId: ship.id, command: top, banked: false });
+        afterReveal(s);
+      }
       break;
     }
     case 'attack': {
@@ -217,14 +342,17 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
       const ship = shipById(s, p.shipId);
       const opt = attackOptions(s, ship).find((o) => o.from === cmd.from && o.target === cmd.target && o.zone === cmd.zone);
       if (!opt) throw new Error('that attack is not possible');
-      const dice = rollPool(s, opt.pool);
+      const pool = { ...opt.pool };
+      if (cmd.concentrate) {
+        if (s.active!.dial !== 'concentrate' || s.active!.concentrateDial) throw new Error('no Concentrate Fire dial to spend');
+        if (!pool[cmd.concentrate]) throw new Error('Concentrate Fire adds a die of a colour already in the pool');
+        pool[cmd.concentrate]!++;
+        s.active!.concentrateDial = true;
+      }
+      const dice = rollPool(s, pool);
       s.attack = { attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice, locked: [] };
-      s.log.push({ type: 'attack', attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice });
-      const def = shipById(s, opt.target);
-      const lockable = def.tokens.filter((t) => t.state !== 'discarded').length;
-      const count = Math.min(accuracies(dice), lockable);
-      if (count) s.pending = { kind: 'locks', player: ship.owner, count };
-      else defendStep(s);
+      s.log.push({ type: 'attack', attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice, ...(cmd.concentrate ? { concentrate: cmd.concentrate } : {}) });
+      afterRoll(s);
       break;
     }
     case 'endAttacks': {
@@ -252,7 +380,10 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
     case 'maneuver': {
       if (p.kind !== 'maneuver') throw new Error(`expected ${p.kind}`);
       const ship = shipById(s, p.shipId);
-      if (!legalManeuver(ship, cmd.speed, cmd.clicks)) throw new Error('illegal maneuver');
+      const useToken = !!cmd.useToken && hasToken(ship, 'navigate');
+      if (cmd.useToken && !useToken) throw new Error('no Navigate token');
+      if (!legalManeuver(ship, cmd.speed, cmd.clicks, navigateAllowance(s, ship, useToken))) throw new Error('illegal maneuver');
+      if (useToken) spendToken(s, ship, 'navigate');
       ship.speed = cmd.speed;
       const mv = resolveManeuver(s, ship, cmd.clicks);
       ship.pose = mv.final;
@@ -273,7 +404,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
   return s;
 }
 
-/** What a player may see: everything but the RNG (nothing else is hidden until command dials, step 2). */
-export function viewFor(s: FleetState, _player: PlayerId): FleetState {
-  return { ...s, rng: 0 };
+/** What a player may see: everything but the RNG and the opponent's unrevealed dials. */
+export function viewFor(s: FleetState, player: PlayerId): FleetState {
+  return { ...s, rng: 0, ships: s.ships.map((sh) => (sh.owner === player ? sh : { ...sh, dials: sh.dials.map(() => 'hidden' as const) })) };
 }

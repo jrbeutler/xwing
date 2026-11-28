@@ -2,12 +2,31 @@ import { describe, expect, it } from 'vitest';
 import {
   BASES, FACES, FLEET_SHIPS, MEAN_DAMAGE, SPEED_SEGMENT, TABLE, ZONES, apply, attackOptions, createFleetGame, fleetDecide,
   legalManeuver, maneuverOptions, measure, resolveDefense, resolveManeuver, shipById, suggestDefense, targetPoint,
-  toolPath, zonePolygon, type AttackInProgress, type FleetShip, type FleetState,
+  toolPath, zonePolygon, viewFor, applyRepairs, suggestRepair, type AttackInProgress, type Command, type FleetShip, type FleetState,
 } from '../src';
 import { pointInPolygon } from '@xw/core';
 
 const players = [{ id: 'p1', name: 'One', faction: 'coalition' as const }, { id: 'p2', name: 'Two', faction: 'syndicate' as const }];
-const game = (a: string[], b: string[], seed = 7) => createFleetGame({ seed, players, fleets: { p1: a, p2: b } });
+const fresh = (a: string[], b: string[], seed = 7) => createFleetGame({ seed, players, fleets: { p1: a, p2: b } });
+/** Every ship's whole stack set to one command. */
+function setDials(s: FleetState, c: Command = 'concentrate') {
+  while (s.pending?.kind === 'commands') {
+    const player = s.pending.players[0];
+    const dials = Object.fromEntries(s.ships.filter((sh) => sh.owner === player && !sh.destroyed).map((sh) => [sh.id, Array(FLEET_SHIPS[sh.typeId].command - sh.dials.length).fill(c)]));
+    s = apply(s, { type: 'setDials', player, dials });
+  }
+  return s;
+}
+/** A battle past its first command phase. */
+const game = (a: string[], b: string[], seed = 7, c: Command = 'concentrate') => setDials(fresh(a, b, seed), c);
+/** Activate a ship, spend its dial, skip repairs. */
+function activate(s: FleetState, id: string, bank = false) {
+  const player = shipById(s, id).owner;
+  s = apply(s, { type: 'activate', player, shipId: id });
+  if (s.pending?.kind === 'reveal') s = apply(s, { type: 'reveal', player, bank });
+  if (s.pending?.kind === 'repair') s = apply(s, { type: 'repair', player, useToken: false, actions: [] });
+  return s;
+}
 
 function area(poly: { x: number; y: number }[]) {
   let a = 0;
@@ -97,11 +116,13 @@ describe('movement', () => {
   it('options cover speeds within one, with every allowed click', () => {
     const s = game(['lancer'], ['cutter']);
     const sh = shipById(s, 'p1-0'); // speed 2, chart [[2],[1,2],[0,1,2],...]
-    const opts = maneuverOptions(sh);
+    expect(maneuverOptions(sh).every((o) => o.speed === 2)).toBe(true); // no Navigate: speed stays
+    const opts = maneuverOptions(sh, { speed: 1, yaw: false });
     expect(opts.filter((o) => o.speed === 1)).toHaveLength(5);
     expect(opts.filter((o) => o.speed === 2)).toHaveLength(15);
     expect(opts.filter((o) => o.speed === 3)).toHaveLength(15);
-    expect(opts.every((o) => legalManeuver(sh, o.speed, o.clicks))).toBe(true);
+    expect(opts.every((o) => legalManeuver(sh, o.speed, o.clicks, { speed: 1, yaw: false }))).toBe(true);
+    expect(legalManeuver(sh, 3, [0, 0, 0])).toBe(false);
     expect(legalManeuver(sh, 4, [0, 0, 0, 0])).toBe(false);
     expect(legalManeuver(sh, 2, [2, 0])).toBe(false);
   });
@@ -113,7 +134,7 @@ describe('movement', () => {
     const mv = resolveManeuver(s, shipById(s, 'p1-0'), [0, 0]);
     expect(mv.collided).toBe('p2-0');
     expect(mv.shortened).toBeGreaterThan(0);
-    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    s = activate(s, 'p1-0');
     while (s.pending?.kind === 'attack' || s.pending?.kind === 'locks' || s.pending?.kind === 'defend') {
       s = s.pending.kind === 'attack' ? apply(s, { type: 'endAttacks', player: 'p1' }) : apply(s, fleetDecide(s));
     }
@@ -126,7 +147,7 @@ describe('movement', () => {
   it('a ship that ends off the table is destroyed', () => {
     let s = game(['warden', 'warden'], ['marauder']);
     place(s, 'p1-0', 900, TABLE.h - 60, Math.PI / 2);
-    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    s = activate(s, 'p1-0');
     if (s.pending?.kind === 'attack') s = apply(s, { type: 'endAttacks', player: 'p1' });
     s = apply(s, { type: 'maneuver', player: 'p1', speed: 2, clicks: [0, 0] });
     expect(shipById(s, 'p1-0').destroyed).toBe(true);
@@ -136,7 +157,7 @@ describe('movement', () => {
 describe('defense tokens', () => {
   const ship = (tokens: FleetShip['tokens']): FleetShip => ({
     id: 'd', typeId: 'warden', owner: 'p2', name: 'D', pose: { x: 0, y: 0, h: 0 }, speed: 2, damage: 0,
-    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, activated: false, destroyed: false,
+    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, dials: [], commandTokens: [], activated: false, destroyed: false,
   });
   const atk = (range: AttackInProgress['range'], faces: AttackInProgress['dice']): AttackInProgress =>
     ({ attacker: 'a', from: 'front', defender: 'd', zone: 'front', range, obstructed: false, dice: faces, locked: [] });
@@ -175,7 +196,7 @@ describe('defense tokens', () => {
     place(s, 'p1-0', 900, 200, Math.PI / 2);
     place(s, 'p2-0', 900, 200 + 129 + 60, -Math.PI / 2);
     shipById(s, 'p2-0').tokens = [{ kind: 'brace', state: 'exhausted' }, { kind: 'redirect', state: 'ready' }];
-    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    s = activate(s, 'p1-0');
     s = apply(s, { type: 'attack', player: 'p1', from: 'front', target: 'p2-0', zone: 'front' });
     if (s.pending?.kind === 'locks') s = apply(s, { type: 'lock', player: 'p1', tokens: [1] });
     if (s.pending?.kind === 'defend') {
@@ -228,7 +249,87 @@ describe('battles', () => {
   it('rejects commands out of turn and illegal attacks', () => {
     const s = game(['lancer'], ['cutter']);
     expect(() => apply(s, { type: 'activate', player: 'p2', shipId: 'p2-0' })).toThrow();
-    const t = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    const t = activate(s, 'p1-0');
     expect(() => apply(t, { type: 'attack', player: 'p1', from: 'front', target: 'p2-0', zone: 'rear' })).toThrow();
+  });
+});
+
+describe('command dials', () => {
+  it('round 1 fills each stack; later rounds add one dial; dials are hidden from the opponent', () => {
+    let s = fresh(['bastion', 'lancer'], ['tyrant']);
+    expect(s.pending).toEqual({ kind: 'commands', players: ['p1', 'p2'] });
+    expect(() => apply(s, { type: 'setDials', player: 'p1', dials: { 'p1-0': ['navigate'], 'p1-1': ['repair'] } })).toThrow(); // bastion needs 3
+    s = apply(s, { type: 'setDials', player: 'p1', dials: { 'p1-0': ['navigate', 'repair', 'concentrate'], 'p1-1': ['repair'] } });
+    expect(s.pending).toEqual({ kind: 'commands', players: ['p2'] });
+    expect(viewFor(s, 'p2').ships.find((x) => x.id === 'p1-0')!.dials).toEqual(['hidden', 'hidden', 'hidden']);
+    expect(viewFor(s, 'p1').ships.find((x) => x.id === 'p1-0')!.dials).toEqual(['navigate', 'repair', 'concentrate']);
+    s = setDials(s);
+    expect(s.phase).toBe('ship');
+    // Play round 1 out with the AI: round 2 asks each ship for one dial.
+    while (s.round === 1 && s.pending) s = apply(s, fleetDecide(s));
+    expect(s.pending?.kind).toBe('commands');
+    expect(shipById(s, 'p1-0').dials).toEqual(['repair', 'concentrate']);
+    expect(() => apply(s, { type: 'setDials', player: 'p1', dials: { 'p1-0': ['navigate', 'navigate'], 'p1-1': ['navigate'] } })).toThrow();
+    s = apply(s, { type: 'setDials', player: 'p1', dials: { 'p1-0': ['navigate'], 'p1-1': ['navigate'] } });
+    expect(shipById(s, 'p1-0').dials).toEqual(['repair', 'concentrate', 'navigate']);
+  });
+
+  it('a revealed dial is spent or banked as a token, never two of a kind', () => {
+    let s = game(['warden'], ['marauder'], 7, 'repair');
+    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    expect(s.pending).toMatchObject({ kind: 'reveal', command: 'repair' });
+    s = apply(s, { type: 'reveal', player: 'p1', bank: true });
+    expect(shipById(s, 'p1-0').commandTokens).toEqual(['repair']);
+    // A token held: the token's points are offered.
+    expect(s.pending).toMatchObject({ kind: 'repair', points: 0, tokenPoints: 2 });
+  });
+
+  it('without Navigate the speed is fixed; the dial allows ±1 and an extra click, dial and token ±2', () => {
+    let s = game(['lancer'], ['cutter'], 7, 'navigate');
+    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    s = apply(s, { type: 'reveal', player: 'p1', bank: true });
+    while (s.pending?.kind !== 'maneuver') s = apply(s, s.pending?.kind === 'attack' ? { type: 'endAttacks', player: 'p1' } : fleetDecide(s));
+    expect(() => apply(s, { type: 'maneuver', player: 'p1', speed: 3, clicks: [0, 0, 0] })).toThrow();
+    const t = apply(s, { type: 'maneuver', player: 'p1', speed: 3, clicks: [0, 0, 0], useToken: true });
+    expect(shipById(t, 'p1-0').speed).toBe(3);
+    expect(shipById(t, 'p1-0').commandTokens).toEqual([]);
+    // Dial spent: speed 2 -> 1 with an extra click (chart [2] at speed 1 is already at the cap, so speed 2's [1,2]).
+    const sh = { ...shipById(s, 'p1-0'), commandTokens: ['navigate' as Command] };
+    expect(legalManeuver(sh, 2, [2, 0], { speed: 1, yaw: true })).toBe(true);
+    expect(legalManeuver(sh, 2, [2, 3], { speed: 1, yaw: true })).toBe(false);
+    expect(legalManeuver(sh, 2, [2, 2], { speed: 1, yaw: true })).toBe(true);
+    expect(legalManeuver(sh, 4, [0, 0, 0, 0], { speed: 2, yaw: true })).toBe(true);
+    expect(maneuverOptions(sh, { speed: 1, yaw: true }).length).toBeGreaterThan(maneuverOptions(sh, { speed: 1, yaw: false }).length);
+  });
+
+  it('Concentrate Fire: the dial adds a die of a colour in the pool, the token rerolls one', () => {
+    let s = game(['bastion'], ['tyrant'], 3, 'concentrate');
+    place(s, 'p1-0', 900, 200, Math.PI / 2);
+    place(s, 'p2-0', 900, 200 + 129 + 60, -Math.PI / 2);
+    shipById(s, 'p1-0').commandTokens = ['concentrate'];
+    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    expect(s.pending?.kind).toBe('attack'); // can't bank a second Concentrate: spent at once
+    expect(() => apply(s, { type: 'attack', player: 'p1', from: 'front', target: 'p2-0', zone: 'front', concentrate: 'black' })).toThrow();
+    s = apply(s, { type: 'attack', player: 'p1', from: 'front', target: 'p2-0', zone: 'front', concentrate: 'blue' });
+    expect(s.attack!.dice).toHaveLength(7);
+    expect(s.pending?.kind).toBe('reroll');
+    s = apply(s, { type: 'reroll', player: 'p1', die: 0 });
+    expect(s.log.some((e) => e.type === 'reroll')).toBe(true);
+    expect(shipById(s, 'p1-0').commandTokens).toEqual([]);
+  });
+
+  it('Repair spends engineering points: 1 moves a shield, 2 recovers one, 3 repairs hull', () => {
+    let s = game(['warden'], ['marauder'], 7, 'repair');
+    const sh = shipById(s, 'p1-0');
+    sh.shields.front = 0; sh.damage = 2;
+    s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
+    s = apply(s, { type: 'reveal', player: 'p1', bank: false });
+    expect(s.pending).toMatchObject({ kind: 'repair', points: 4 });
+    expect(() => apply(s, { type: 'repair', player: 'p1', useToken: false, actions: [{ kind: 'hull' }, { kind: 'recover', zone: 'front' }] })).toThrow();
+    const t = apply(s, { type: 'repair', player: 'p1', useToken: false, actions: [{ kind: 'hull' }, { kind: 'move', from: 'left', to: 'front' }] });
+    expect(shipById(t, 'p1-0').damage).toBe(1);
+    expect(shipById(t, 'p1-0').shields).toMatchObject({ front: 1, left: 1 });
+    expect(() => applyRepairs(structuredClone(sh), [{ kind: 'move', from: 'left', to: 'right' }])).toThrow(); // not adjacent
+    expect(suggestRepair(s, shipById(s, 'p1-0'), 4).length).toBeGreaterThan(0);
   });
 });

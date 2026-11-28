@@ -1,7 +1,7 @@
 # Fleet battles: plan
 
-Status: steps 0 and 1 are built (see **As built**): the shared core package, and a playable ships-only fleet
-battle on the start menu against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
+Status: steps 0, 1 and 2 are built (see **As built**): the shared core package, and a playable fleet battle
+with command dials on the start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
 battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
 the rules and the feel. After that it gets combined with the squadron game in missions and the campaign
 (`docs/MISSIONS.md`, **Layers**).
@@ -336,6 +336,42 @@ so it gets a scale factor in content.
   table, each defense token and the suggestion, token states and locks, alternating activation, AI battles to
   a result, and seeded replays.
 
+## As built (step 2): command dials
+
+- **Engine** (`commands.ts`, `game.ts`): each round starts with a **command phase** (`commands` decision,
+  simultaneous: every player with ships sends `setDials`). Round 1 fills each ship's stack to its command
+  value; later rounds add one dial at the bottom. `viewFor` hides an opponent's dials.
+- **Reveal**: activating pops the top dial (`reveal` decision): spend it or bank it as a command token. A dial
+  that can't be banked (a token of that kind already held, or no room under the command value) is spent
+  without asking.
+- **Navigate** is now the only way to change speed: the dial gives ±1 and +1 click at one joint (never past
+  2), the token ±1, and both ±2. The maneuver command carries `useToken`.
+- **Concentrate Fire**: the attack command carries `concentrate` (a colour already in the pool) to spend the
+  dial; after the roll a held token gives a `reroll` decision, before accuracies lock tokens.
+- **Repair** comes right after the reveal (`repair` decision) when the Repair dial was spent or a Repair
+  token is held: points from the dial and, if wanted, the token (half, rounded up). 1 point moves a shield to
+  an adjacent zone, 2 recover a shield, 3 repair a hull damage. `suggestRepair` fixes hull when it's cheap
+  enough, else the shields of zones facing the most enemies.
+- **AI**:
+  - **Dials**: `chooseDial` plans Navigate when the ship's course runs toward an edge, Repair when it's
+    hurt, otherwise Concentrate Fire once the enemy is close.
+  - **Reveal**: it banks Concentrate Fire with nothing to shoot and Repair with nothing to fix.
+  - **Navigate token**: it spends one only when that clearly improves its move.
+  - **Edges**: with speed locked, the AI first lost ships off the table, because big ships need three moves
+    to turn away from an edge. So its move scoring now checks that the ship can keep flying on the table
+    for the rounds left (up to three), using the Navigate dials it has queued (`staysOnTable`,
+    `futureNavs`). In the balance run no ship is lost off the table, and the factions stay even.
+- **Client**:
+  - **Command phase**: a panel per ship (the stack by round, three buttons for each new dial, the AI's
+    suggestion preset). With two players a hand-over screen comes before each player's dials.
+  - **Reveal**: spend or bank, with what each does.
+  - **Repair**: a points budget, the token toggle, buttons for each possible fix, the plan, and Suggested.
+  - **Reroll**: tap a die.
+  - **Attack**: a Concentrate Fire colour choice.
+  - **Move**: a Navigate token toggle that redraws the dots.
+  - **Ship card**: shows the stack (only to its owner) and the tokens.
+  - **Log and banners**: for reveals, repairs and rerolls.
+
 ## Build steps
 
 0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
@@ -347,7 +383,7 @@ so it gets a scale factor in content.
    - no command dials: speed changes by ±1 freely, once per activation, as a stand-in for Navigate;
    - a basic AI, the client table, ship cards and prompts, three hulls a side;
    - AI-vs-AI test battles.
-2. **Commands**: the dial stack, spend or bank, tokens, the four commands (Squadron does nothing until
+2. **Commands** (built): the dial stack, spend or bank, tokens, the four commands (Squadron does nothing until
    step 3), the repair panel, and the AI planning dials.
 3. **Squadrons**: tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
    for them.
