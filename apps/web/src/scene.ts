@@ -1269,13 +1269,40 @@ export class BattleScene {
     this.chips.add(obj);
   }
 
-  /** A ghost base at the end of a path, with the dashed path itself and an optional label. */
+  /**
+   * A ghost at the end of a path: a see-through copy of the ship's model when `shipId` is given (else a base
+   * square with a nose), a faint base outline (the rules measure from the base), the dashed path, an optional label.
+   */
   private ghostGroup(size: number, poses: Pose[], color: number, opacity = 1, label?: string,
-    arcs?: { arcs: string[]; color: number }): THREE.Group {
+    arcs?: { arcs: string[]; color: number }, shipId?: string): THREE.Group {
     const out = new THREE.Group();
     if (!poses.length) return out;
     const final = poses[poses.length - 1];
     const s = size / 2;
+    const view = shipId ? this.ships.get(shipId) : undefined;
+    if (view) {
+      const copy = view.model.clone(true);
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.85), transparent: true, opacity: 0.3 * opacity, depthWrite: false });
+      copy.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = mat; (o as THREE.Mesh).castShadow = false; }
+        if ((o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) o.visible = false;
+      });
+      // Level and at flying height, whatever the live model is doing (banking, a hit shake).
+      copy.position.set(0, FLY_HEIGHT + 4, 0);
+      copy.rotation.set(0, 0, 0);
+      const outline = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(s, 2, -s), new THREE.Vector3(-s, 2, -s), new THREE.Vector3(-s, 2, s), new THREE.Vector3(s, 2, s),
+        ]),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.45 * opacity }),
+      );
+      const g = new THREE.Group();
+      g.add(copy, outline);
+      g.userData.ghostModel = true;
+      if (arcs) g.add(buildArcs(size, arcs.arcs, arcs.color));
+      placeObject(g, final);
+      out.add(g);
+    } else {
     const sq = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(s, 3, -s), new THREE.Vector3(-s, 3, -s), new THREE.Vector3(-s, 3, s), new THREE.Vector3(s, 3, s),
@@ -1293,6 +1320,7 @@ export class BattleScene {
     if (arcs) g.add(buildArcs(size, arcs.arcs, arcs.color));
     placeObject(g, final);
     out.add(g);
+    }
     if (label) {
       const el = document.createElement('div');
       el.className = 'label ghost-label';
@@ -1318,15 +1346,15 @@ export class BattleScene {
     this.clearGhost();
     const v = arcsOf ? this.ships.get(arcsOf) : undefined;
     const arcs = v ? { arcs: SHIP_TYPES[v.typeId].primaries.map((p) => p.arc), color: COLORS[v.owner] ?? 0xffffff } : undefined;
-    this.ghost.add(this.ghostGroup(size, poses, color, 1, label, arcs));
+    this.ghost.add(this.ghostGroup(size, poses, color, 1, label, arcs, arcsOf));
   }
 
   clearGhost() { clearGroup(this.ghost); }
 
   /** Persistent, dimmer ghosts for maneuvers already chosen this planning phase. */
-  setPlanned(items: { size: number; poses: Pose[]; color: number }[]) {
+  setPlanned(items: { size: number; poses: Pose[]; color: number; shipId?: string }[]) {
     clearGroup(this.planned);
-    for (const it of items) this.planned.add(this.ghostGroup(it.size, it.poses, it.color, 0.45));
+    for (const it of items) this.planned.add(this.ghostGroup(it.size, it.poses, it.color, 0.45, undefined, undefined, it.shipId));
   }
 
   /** Small dots on the table showing every spot the selected ship can reach. */

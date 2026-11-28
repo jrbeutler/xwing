@@ -1894,7 +1894,7 @@ function refreshBoard() {
   scene.setPlanned(
     myShips()
       .filter((s) => plan[s.id] !== undefined && s.id !== selected)
-      .map((s) => ({ size: sizeOf(s), poses: ghostPoses(s, plan[s.id]), color: DIFF_COLOR[maneuverOf(s, plan[s.id]).difficulty] })),
+      .map((s) => ({ size: sizeOf(s), poses: ghostPoses(s, plan[s.id]), color: DIFF_COLOR[maneuverOf(s, plan[s.id]).difficulty], shipId: s.id })),
   );
   planningBar();
   const cand = document.getElementById('cand');
