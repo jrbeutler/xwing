@@ -9,7 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadShipModels } from './shipAsset';
-import { arcTime, bakeBoardTexture, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot } from './visuals';
+import { GHOST_BLUE, hologram, arcTime, bakeBoardTexture, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot } from './visuals';
 import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type ShotLook, type ShipState, RANGE_RULES } from '@xw/engine';
 
 const HALF = BOARD_SIZE / 2;
@@ -1281,12 +1281,7 @@ export class BattleScene {
     const s = size / 2;
     const view = shipId ? this.ships.get(shipId) : undefined;
     if (view) {
-      const copy = view.model.clone(true);
-      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.85), transparent: true, opacity: 0.3 * opacity, depthWrite: false });
-      copy.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) { (o as THREE.Mesh).material = mat; (o as THREE.Mesh).castShadow = false; }
-        if ((o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) o.visible = false;
-      });
+      const copy = hologram(view.model, opacity);
       // Level and at flying height, whatever the live model is doing (banking, a hit shake).
       copy.position.set(0, FLY_HEIGHT + 4, 0);
       copy.rotation.set(0, 0, 0);
@@ -1294,7 +1289,7 @@ export class BattleScene {
         new THREE.BufferGeometry().setFromPoints([
           new THREE.Vector3(s, 2, -s), new THREE.Vector3(-s, 2, -s), new THREE.Vector3(-s, 2, s), new THREE.Vector3(s, 2, s),
         ]),
-        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.45 * opacity }),
+        new THREE.LineBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.5 * opacity }),
       );
       const g = new THREE.Group();
       g.add(copy, outline);
@@ -1333,7 +1328,7 @@ export class BattleScene {
     if (poses.length > 1) {
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(poses.map((p) => toV3(p.x, p.y, 3))),
-        new THREE.LineDashedMaterial({ color, dashSize: 6, gapSize: 4, transparent: true, opacity }),
+        new THREE.LineDashedMaterial({ color: view ? GHOST_BLUE : color, dashSize: 6, gapSize: 4, transparent: true, opacity }),
       );
       line.computeLineDistances();
       out.add(line);

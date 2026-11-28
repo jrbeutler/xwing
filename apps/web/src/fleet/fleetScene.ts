@@ -14,7 +14,7 @@ import {
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
-import { bakeBoardTexture, buildShip, buildSky, glowTexture, hot } from '../visuals';
+import { GHOST_BLUE, bakeBoardTexture, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
 /** Set the table size before building a FleetScene (one battle at a time). */
@@ -458,10 +458,19 @@ export class FleetScene {
     edge.position.copy(toV3(q.pose.x, q.pose.y, 0.6));
     this.overlay.add(edge);
   }
-  showSquadronGhost(p: Vec2 | null, ok = true) {
+  showSquadronGhost(p: Vec2 | null, ok = true, q?: FleetSquadron) {
     this.clearGhost();
     if (!p) return;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(SQUADRON_RADIUS - 2, SQUADRON_RADIUS, 40), new THREE.MeshBasicMaterial({ color: hot(ok ? 0x7cf0c5 : 0xff5a5a, 1.6), side: THREE.DoubleSide }));
+    const v = q ? this.views.get(q.id) : undefined;
+    if (v && q && ok) {
+      const copy = hologram(v.model);
+      const holder = new THREE.Group();
+      holder.add(copy);
+      holder.position.copy(toV3(p.x, p.y));
+      holder.rotation.y = Math.hypot(p.x - q.pose.x, p.y - q.pose.y) > 1 ? Math.atan2(p.y - q.pose.y, p.x - q.pose.x) : q.pose.h;
+      this.ghost.add(holder);
+    }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(SQUADRON_RADIUS - 2, SQUADRON_RADIUS, 40), new THREE.MeshBasicMaterial({ color: ok ? GHOST_BLUE : 0xff5a5a, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(toV3(p.x, p.y, 2));
     this.ghost.add(ring);
@@ -582,26 +591,24 @@ export class FleetScene {
   }
 
   /** A see-through copy of the ship at where a move ends, its base outline, and the path it flies there. */
-  showGhost(s: FleetShip, pose: Pose, path: Pose[], bad = false) {
+  showGhost(s: FleetShip, pose: Pose, path: Pose[], _bad = false) {
     this.clearGhost();
-    const color = bad ? 0xff5a5a : TEAM[s.owner];
     const v = this.views.get(s.id);
     if (v) {
-      const copy = v.model.clone(true);
-      const ghostMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.8), transparent: true, opacity: 0.28, depthWrite: false });
-      copy.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = ghostMat; if ((o as THREE.Sprite).isSprite) o.visible = false; });
-      copy.position.y = v.lift;
+      const copy = hologram(v.model);
+      copy.position.set(0, v.lift, 0);
+      copy.rotation.set(0, 0, 0);
       const holder = new THREE.Group();
       holder.add(copy);
       holder.position.copy(toV3(pose.x, pose.y));
       holder.rotation.y = pose.h;
       this.ghost.add(holder);
     }
-    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, new THREE.Color(color).multiplyScalar(0.95).getHex()));
+    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, GHOST_BLUE, 0.7));
     const front = zonePolygon(s, pose, 'front');
-    if (front.length >= 3) this.ghost.add(flatShape(front, 1.4, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false })));
+    if (front.length >= 3) this.ghost.add(flatShape(front, 1.4, new THREE.MeshBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.18, depthWrite: false })));
     const g = new THREE.BufferGeometry().setFromPoints(path.map((p) => toV3(p.x, p.y, 3)));
-    this.ghost.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.9), transparent: true, opacity: 0.9 })));
+    this.ghost.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.85 })));
   }
   clearGhost() {
     for (const c of [...this.ghost.children]) {

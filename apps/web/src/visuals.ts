@@ -499,6 +499,33 @@ export function buildSky(): THREE.Group {
   return g;
 }
 
+// ---------------- ghosts ----------------
+/** The one colour every move preview uses: a tactical blue, kept below the bloom threshold so it never glows. */
+export const GHOST_BLUE = 0x4fb8ff;
+const edgeCache = new Map<string, THREE.EdgesGeometry>();
+/**
+ * A hologram copy of a model for move previews: its edges traced in tactical blue over a faint blue fill. Edges
+ * are worked out once per geometry and shared; glows and particles are left out.
+ */
+export function hologram(model: THREE.Object3D, opacity = 1): THREE.Object3D {
+  const copy = model.clone(true);
+  const fill = new THREE.MeshBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.1 * opacity, depthWrite: false });
+  const line = new THREE.LineBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.85 * opacity, depthWrite: false });
+  const meshes: THREE.Mesh[] = [];
+  copy.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    else if ((o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) o.visible = false;
+  });
+  for (const m of meshes) {
+    m.material = fill;
+    m.castShadow = false;
+    let edges = edgeCache.get(m.geometry.uuid);
+    if (!edges) { edges = new THREE.EdgesGeometry(m.geometry, 35); edgeCache.set(m.geometry.uuid, edges); }
+    m.add(new THREE.LineSegments(edges, line));
+  }
+  return copy;
+}
+
 // ---------------- firing arcs ----------------
 /** Shared clock for the arc sweep pulse; BattleScene advances it every frame. */
 export const arcTime = { value: 0 };

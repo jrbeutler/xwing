@@ -909,7 +909,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         scene.highlightTarget(t, o.zone, 0xff5a5a, 0.55);
         scene.showLine(q, null, t, o.zone);
       }
-      scene.showSquadronGhost(canMove ? spot : null);
+      scene.showSquadronGhost(canMove ? spot : null, true, q);
     };
     const draw = () => {
       const what = canMove && canAttack ? (both ? 'move and attack' : 'move or attack') : canMove ? 'move' : 'attack';
