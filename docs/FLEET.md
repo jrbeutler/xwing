@@ -362,9 +362,14 @@ so it gets a scale factor in content.
     for the rounds left (up to three), using the Navigate dials it has queued (`staysOnTable`,
     `futureNavs`). In the balance run no ship is lost off the table, and the factions stay even.
 - **Client**:
-  - **Command phase**: a panel per ship (the stack by round, three buttons for each new dial, the AI's
-    suggestion preset). With two players a hand-over screen comes before each player's dials.
-  - **Reveal**: spend or bank, with what each does.
+  - **Command phase**: player-facing text calls dials **orders**. The panel shows one ship at a time ("Orders
+    for Bastion Cruiser, ship 1 of 2"): the camera glides to it and rings it, a line says how many rounds it plans
+    ahead (and which orders it already has), and each new round gets three named buttons with the chosen order's
+    effect under them. Back, Next ship, Done: start the round, and Use suggestions for all. (The first design, all
+    ships and rounds on one screen with icon-only buttons, confused testers.) With two players a hand-over screen
+    comes before each player's orders.
+  - **Reveal**: "Bastion Cruiser's order: Concentrate Fire". Carry it out now, or save it as a token, with what
+    each does and why the suggestion picks it.
   - **Repair**: a points budget, the token toggle, buttons for each possible fix, the plan, and Suggested.
   - **Reroll**: tap a die.
   - **Attack**: a Concentrate Fire colour choice.

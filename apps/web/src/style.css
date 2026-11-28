@@ -746,3 +746,19 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-plan span { background: #0f2a26; border: 1px solid var(--accent); color: var(--accent); border-radius: 10px; padding: 2px 8px; }
 .fl-cf { font-size: 13px; }
 .fl-banner.cmd { color: #cfe3ff; }
+/* fleet: orders, one ship at a time */
+.fl-of { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.fl-already { display: flex; flex-direction: column; gap: 4px; font-size: 13px; margin: 6px 0 10px; color: var(--muted); }
+.fl-order { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.fl-order-round { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.fl-cmdrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.fl-cmdbtn { display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; padding: 8px 4px; border-radius: 10px; border: 1px solid var(--line); background: #0d1526; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.fl-cmdbtn .fl-cmd { margin: 0; }
+.fl-cmdhelp { color: var(--muted); font-size: 12px; }
+.fl-cmdbtn:hover { border-color: #3d5a8a; }
+.fl-cmdbtn.on.navigate { border-color: #3b7fc0; background: #10263f; box-shadow: inset 0 0 0 1px #3b7fc0; }
+.fl-cmdbtn.on.concentrate { border-color: #c0453b; background: #35141a; box-shadow: inset 0 0 0 1px #c0453b; }
+.fl-cmdbtn.on.repair { border-color: #3bb07a; background: #102e22; box-shadow: inset 0 0 0 1px #3bb07a; }
+.fl-cmdbtn:not(.on) { opacity: .7; }
+.fl-choice { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+.fl-choice span { color: var(--muted); } .fl-choice i { color: #ffb37a; font-style: normal; }
