@@ -341,7 +341,9 @@ export class BattleScene {
     this.resize();
     if (new URLSearchParams(location.search).get('quality') === 'low') this.setLowQuality();
     const loop = () => {
+      requestAnimationFrame(loop);
       const raw = this.clock.getDelta();
+      if (this.paused) return;
       const dt = Math.min(0.05, raw);
       this.watchFrameRate(raw);
       this.controls.update();
@@ -354,10 +356,12 @@ export class BattleScene {
       // The label renderer stacks everything by distance; the action ring and move buttons must sit above
       // the ships' name plates, or a nearby plate covers a button.
       for (const c of this.chips.children) (c as CSS2DObject).element.style.zIndex = '1000000';
-      requestAnimationFrame(loop);
     };
     loop();
   }
+
+  /** Stop drawing (another view, like a fleet battle, has the screen). */
+  paused = false;
 
   private tipEl: HTMLDivElement | null = null;
   private tipTimer = 0;

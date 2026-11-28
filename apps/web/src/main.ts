@@ -11,6 +11,7 @@ import { handoff, hideHandoff } from './handoff';
 import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, savedGuest, saveHost, savedHost, type Link, type Msg, type SavedHost } from './online';
 import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
+import { openFleet } from './fleet/fleetUi';
 import type { RadialItem } from './scene';
 
 const P1 = 'p1';
@@ -183,7 +184,15 @@ function showStart() {
   hideHandoff();
   hideRecap();
   document.getElementById('setup')?.remove();
-  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle });
+  scene.paused = false;
+  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle, fleet: showFleet });
+}
+
+/** A fleet battle: its own view over the squadron table, which stops drawing meanwhile. */
+function showFleet() {
+  leaveMission();
+  scene.paused = true;
+  openFleet(showStart);
 }
 
 /** Straight into a fight: the last squad flown (or a random one) against a fresh AI squad, deployed automatically. */

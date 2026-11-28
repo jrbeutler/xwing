@@ -1,0 +1,560 @@
+// Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
+// screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
+import {
+  ADJACENT, FLEET_SHIPS, ZONES, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
+  type DefenseKind, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
+  type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
+} from '@xw/fleet';
+import { FleetScene, loadFleetModels } from './fleetScene';
+import { ask } from '../dialog';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', right: 'right side', rear: 'rear' };
+const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Redirect', evade: 'Evade', contain: 'Contain' };
+const TOKEN_HELP: Record<DefenseKind, string> = {
+  brace: 'Halve the damage (rounded up).',
+  redirect: 'Move damage onto an adjacent zone\'s shields.',
+  evade: 'Long range: cancel a die. Medium: reroll a die. No use at close range.',
+  contain: 'Stops critical effects (with damage cards, later).',
+};
+const FACE_ICON: Record<Die['face'], string> = { blank: '', hit: '✹', crit: '✦', acc: '◎', hit2: '✹✹', hitcrit: '✹✦' };
+const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
+const KEY = 'xw-fleet-setup';
+
+interface FleetChoice { versus: 'ai' | 'human'; budget: number; fleets: Record<'p1' | 'p2', string[]> }
+
+function loadChoice(): FleetChoice {
+  try {
+    const c = JSON.parse(localStorage.getItem(KEY) ?? '') as FleetChoice;
+    if (c && c.fleets?.p1 && c.fleets?.p2) {
+      c.fleets.p1 = c.fleets.p1.filter((t) => FLEET_SHIPS[t]);
+      c.fleets.p2 = c.fleets.p2.filter((t) => FLEET_SHIPS[t]);
+      return c;
+    }
+  } catch { /* none saved */ }
+  return { versus: 'ai', budget: 200, fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] } };
+}
+const saveChoice = (c: FleetChoice) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } };
+const fleetPoints = (types: string[]) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0);
+
+/** A random fleet for a faction within a budget: two or three ships, the biggest first. */
+export function randomFleet(faction: Faction, budget: number): string[] {
+  const hulls = shipsOf(faction);
+  for (let tries = 0; tries < 40; tries++) {
+    const out: string[] = [];
+    let left = budget;
+    for (let i = 0; i < 4; i++) {
+      const fit = hulls.filter((h) => h.points <= left);
+      if (!fit.length) break;
+      const h = fit[Math.floor(Math.random() * fit.length)];
+      out.push(h.id);
+      left -= h.points;
+    }
+    if (out.length >= 2 && left < 45) return out.sort((a, b) => FLEET_SHIPS[b].points - FLEET_SHIPS[a].points);
+  }
+  return [hulls[0].id];
+}
+
+const diceHtml = (p: DicePool) => (['red', 'blue', 'black'] as DieColor[]).map((c) => `<i class="fl-die ${c}"></i>`.repeat(p[c] ?? 0)).join('');
+const dieChip = (d: Die, extra = '', attrs = '') => `<span class="fl-rolled ${d.color} ${d.face}${extra}" ${attrs}>${FACE_ICON[d.face] || '·'}</span>`;
+
+// ---------------------------------------------------------------------------
+// The fleet builder
+// ---------------------------------------------------------------------------
+
+export function openFleet(back: () => void) {
+  const choice = loadChoice();
+  document.getElementById('fleet-setup')?.remove();
+  const root = document.createElement('div');
+  root.id = 'fleet-setup';
+  root.className = 'menu-screen';
+  document.body.appendChild(root);
+
+  const side = (pid: 'p1' | 'p2', faction: Faction) => {
+    const list = choice.fleets[pid];
+    const pts = fleetPoints(list);
+    const who = pid === 'p1' ? (choice.versus === 'ai' ? 'You' : 'Player 1') : (choice.versus === 'ai' ? 'AI' : 'Player 2');
+    const rows = shipsOf(faction).map((d) => {
+      const n = list.filter((t) => t === d.id).length;
+      const speeds = `1–${topSpeed(d)}`;
+      return `<div class="fl-hullrow">
+        <div class="fl-hullinfo"><b>${esc(d.name)}</b> <span class="fl-pts">${d.points}</span>
+          <small>${esc(d.role)}</small>
+          <small class="fl-stats">Hull ${d.hull} · speed ${speeds} · ${d.defense.map((k) => TOKEN_NAME[k]).join(', ')}</small>
+          <small class="fl-stats">Front ${diceHtml(d.zones.front.dice)} Sides ${diceHtml(d.zones.left.dice)} Rear ${diceHtml(d.zones.rear.dice)}</small></div>
+        <div class="fl-count"><button class="opt mini" data-side="${pid}" data-del="${d.id}" ${n ? '' : 'disabled'} aria-label="Remove">−</button><span>${n}</span>
+          <button class="opt mini" data-side="${pid}" data-add="${d.id}" ${pts + d.points > choice.budget ? 'disabled' : ''} aria-label="Add">+</button></div>
+      </div>`;
+    }).join('');
+    return `<div class="fl-side ${pid}">
+      <h3><span class="${pid}c">${FACTION_NAME[faction]}</span> · ${who} <span class="fl-total ${pts > choice.budget ? 'over' : ''}">${pts} / ${choice.budget}</span></h3>
+      ${rows}
+      <button class="opt mini" data-random="${pid}">Random fleet</button>
+    </div>`;
+  };
+
+  const draw = () => {
+    const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && fleetPoints(choice.fleets[p]) <= choice.budget);
+    root.innerHTML = `<div class="menu-inner fl-setup">
+      <h1 class="menu-title">Fleet battle</h1>
+      <p class="hint menu-sub">Capital ships over six rounds. Each ship fires from two of its four hull zones, then flies on at its speed. Destroy the most fleet points to win.</p>
+      <div class="fl-row">
+        <div class="fl-seg"><button class="opt mini ${choice.versus === 'ai' ? 'confirm' : ''}" data-vs="ai">vs AI</button><button class="opt mini ${choice.versus === 'human' ? 'confirm' : ''}" data-vs="human">2 players</button></div>
+        <label>Fleet points <select id="fl-budget">${[150, 200, 250, 300].map((b) => `<option ${b === choice.budget ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+      </div>
+      <div class="fl-fleets">${side('p1', 'coalition')}${side('p2', 'syndicate')}</div>
+      <div class="fl-row"><button class="opt mini" id="fl-back">Back</button><button class="go" id="fl-start" ${ok ? '' : 'disabled'}>Start battle</button></div>
+    </div>`;
+    root.querySelectorAll<HTMLButtonElement>('[data-vs]').forEach((b) => b.onclick = () => { choice.versus = b.dataset.vs as FleetChoice['versus']; draw(); });
+    root.querySelector<HTMLSelectElement>('#fl-budget')!.onchange = (e) => { choice.budget = Number((e.target as HTMLSelectElement).value); draw(); };
+    root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => { choice.fleets[b.dataset.side as 'p1'].push(b.dataset.add!); draw(); });
+    root.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => b.onclick = () => {
+      const l = choice.fleets[b.dataset.side as 'p1'];
+      l.splice(l.lastIndexOf(b.dataset.del!), 1);
+      draw();
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-random]').forEach((b) => b.onclick = () => {
+      const pid = b.dataset.random as 'p1' | 'p2';
+      choice.fleets[pid] = randomFleet(pid === 'p1' ? 'coalition' : 'syndicate', choice.budget);
+      draw();
+    });
+    root.querySelector<HTMLButtonElement>('#fl-back')!.onclick = () => { root.remove(); back(); };
+    root.querySelector<HTMLButtonElement>('#fl-start')!.onclick = () => { saveChoice(choice); root.remove(); void startBattle(choice, back); };
+  };
+  draw();
+}
+
+// ---------------------------------------------------------------------------
+// The battle
+// ---------------------------------------------------------------------------
+
+async function startBattle(choice: FleetChoice, back: () => void) {
+  const root = document.createElement('div');
+  root.id = 'fleet';
+  root.innerHTML = `<div class="fl-view"></div>
+    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰</button><span class="fl-round"></span><span class="fl-turn"></span></header>
+    <aside class="fl-panel"><div class="fl-decision"></div><div class="fl-card"></div></aside>
+    <section class="fl-log"></section>
+    <div class="fl-banner"></div>
+    <div class="fl-menu" hidden>
+      <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
+      <button class="opt" data-m="view">Overview</button>
+      <button class="opt" data-m="leave">Leave battle</button>
+    </div>`;
+  document.body.appendChild(root);
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const scene = new FleetScene($('.fl-view'));
+  const decisionEl = $('.fl-decision'), cardEl = $('.fl-card'), logEl = $('.fl-log'), bannerEl = $('.fl-banner');
+  const roundEl = $('.fl-round'), turnEl = $('.fl-turn'), menuEl = $('.fl-menu');
+  decisionEl.innerHTML = '<p class="hint">Loading ships…</p>';
+  await loadFleetModels();
+
+  const players = [
+    { id: 'p1', name: choice.versus === 'ai' ? 'You' : 'Player 1', faction: 'coalition' as const },
+    { id: 'p2', name: choice.versus === 'ai' ? 'AI' : 'Player 2', faction: 'syndicate' as const },
+  ];
+  const isAi = (pid: PlayerId) => choice.versus === 'ai' && pid === 'p2';
+  let state: FleetState;
+  let shown = 0;
+  let busy = false;
+  let alive = true;
+  let cardShip: string | null = null;
+
+  const newGame = () => {
+    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets });
+    shown = 0;
+    scene.clearShips();
+    scene.clearOverlay();
+    scene.clearDots();
+    logEl.innerHTML = '';
+    scene.sync(state.ships);
+    scene.overview();
+    void step();
+  };
+
+  const leave = () => {
+    alive = false;
+    scene.dispose();
+    root.remove();
+    document.getElementById('fleet-over')?.remove();
+    back();
+  };
+  $('.fl-menubtn').onclick = (e) => { e.stopPropagation(); menuEl.hidden = !menuEl.hidden; };
+  root.addEventListener('pointerdown', (e) => { if (!menuEl.hidden && !menuEl.contains(e.target as Node) && !(e.target as HTMLElement).closest('.fl-menubtn')) menuEl.hidden = true; });
+  menuEl.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => b.onclick = async () => {
+    const m = b.dataset.m;
+    if (m === 'speed') { scene.speed = scene.speed === 1 ? 2 : 1; b.innerHTML = `Animation speed: <b>${scene.speed}×</b>`; return; }
+    menuEl.hidden = true;
+    if (m === 'view') scene.overview();
+    if (m === 'leave' && (state.phase === 'over' || await ask('Leave this battle?', 'Leave'))) leave();
+  });
+
+  const shipName = (id: string) => { const s = shipById(state, id); return `<span class="${s.owner}c">${esc(s.name)}</span>`; };
+  const log = (html: string, hl = false) => {
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    if (hl) d.className = 'hl';
+    logEl.appendChild(d);
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+  let bannerTimer = 0;
+  const banner = (html: string, cls = '', ms = 1400) => {
+    clearTimeout(bannerTimer);
+    bannerEl.innerHTML = html;
+    bannerEl.className = `fl-banner show ${cls}`;
+    bannerTimer = window.setTimeout(() => { bannerEl.className = 'fl-banner'; }, ms / scene.speed);
+  };
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms / scene.speed));
+
+  const hud = () => {
+    roundEl.textContent = `Round ${Math.min(state.round, state.maxRounds)} / ${state.maxRounds}`;
+    const p = state.pending;
+    turnEl.innerHTML = p ? `<span class="${p.player}c">${esc(players.find((x) => x.id === p.player)!.name)}</span>` : 'Battle over';
+  };
+
+  const syncScene = () => scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated });
+
+  // ---- presenting events ----
+  async function present(e: FleetEvent) {
+    switch (e.type) {
+      case 'round':
+        if (e.round > 1) { banner(`Round ${e.round}`, 'round'); log(`<b>Round ${e.round}</b>`, true); await pause(700); }
+        else log('<b>Round 1</b>', true);
+        break;
+      case 'activate': {
+        log(`${shipName(e.shipId)} activates.`);
+        cardShip = e.shipId;
+        break;
+      }
+      case 'attack': {
+        const a = shipById(state, e.attacker), d = shipById(state, e.defender);
+        scene.clearOverlay();
+        scene.highlightZone(a, e.from, 0xffffff, 0.35);
+        scene.highlightZone(d, e.zone, 0xff5a5a, 0.5);
+        await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color));
+        log(`${shipName(e.attacker)} fires from its ${ZONE_NAME[e.from]} at ${shipName(e.defender)}'s ${ZONE_NAME[e.zone]} (${e.range}${e.obstructed ? ', obstructed' : ''}): ${e.dice.map((x) => dieChip(x)).join('')}`);
+        break;
+      }
+      case 'locks': {
+        const d = shipById(state, e.defender);
+        log(`Accuracy locks ${e.tokens.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ')}.`);
+        break;
+      }
+      case 'damage': {
+        const d = shipById(state, e.defender);
+        const used = e.spent.map((sp) => sp.kind === 'redirect' ? `Redirect to ${ZONE_NAME[sp.zone!]}` : sp.kind === 'evade' ? (sp.reroll ? `Evade (reroll: ${FACE_ICON[sp.reroll] || 'blank'})` : 'Evade (cancel a die)') : TOKEN_NAME[sp.kind]);
+        const sh = Object.entries(e.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`);
+        const parts = [...sh, ...(e.hull ? [`<b class="fl-hulldmg">${e.hull} hull</b>`] : [])];
+        await Promise.all([
+          ...Object.keys(e.shields).map((z) => scene.impact(d, z as Zone, false)),
+          ...(e.hull ? [scene.impact(d, e.zone, true)] : []),
+        ]);
+        log(`${used.length ? `${used.join(', ')}. ` : ''}${e.total ? parts.join(', ') : 'No damage'}.`);
+        banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
+        syncScene();
+        scene.clearOverlay();
+        break;
+      }
+      case 'moved': {
+        await scene.animateMove(e.shipId, e.path);
+        const clicks = e.clicks.some((c) => c) ? ` (${clickText(e.clicks)})` : '';
+        log(`${shipName(e.shipId)} moves at speed ${e.speed}${clicks}${e.shortened ? `, stopped short by ${e.shortened}` : ''}${e.offTable ? ', <b>off the table</b>' : ''}.`);
+        syncScene();
+        break;
+      }
+      case 'collision': {
+        const a = shipById(state, e.shipId), b = shipById(state, e.other);
+        log(`${shipName(e.shipId)} collides with ${shipName(e.other)}: 1 damage each.`);
+        await Promise.all([scene.impact(a, 'front', true), scene.impact(b, 'front', true)]);
+        syncScene();
+        break;
+      }
+      case 'destroyed':
+        log(`<b>${shipName(e.shipId)} is destroyed.</b>`, true);
+        banner(`${esc(shipById(state, e.shipId).name)} DESTROYED`, 'destroyed', 1800);
+        await scene.explode(e.shipId);
+        break;
+      case 'over':
+        break;
+    }
+  }
+
+  // ---- the loop ----
+  async function step() {
+    if (busy || !alive) return;
+    busy = true;
+    while (shown < state.log.length && alive) await present(state.log[shown++]);
+    busy = false;
+    if (!alive) return;
+    syncScene();
+    hud();
+    if (state.phase === 'over') { decisionEl.innerHTML = ''; showCard(); return showOver(); }
+    const p = state.pending!;
+    if (isAi(p.player)) {
+      decisionEl.innerHTML = `<h2><span class="p2c">${esc(players[1].name)}</span> is thinking…</h2>`;
+      showCard();
+      await pause(350);
+      if (alive) act(fleetDecide(state));
+      return;
+    }
+    renderDecision();
+  }
+
+  function act(cmd: FleetCommand) {
+    try { state = apply(state, cmd); } catch (err) { console.error(err); }
+    scene.clearOverlay();
+    scene.clearDots();
+    scene.onDot = scene.onHoverDot = null;
+    void step();
+  }
+
+  // ---- decisions ----
+  function renderDecision() {
+    const p = state.pending!;
+    scene.clearOverlay();
+    scene.clearDots();
+    scene.onDot = scene.onHoverDot = null;
+    scene.onShip = (id) => { cardShip = id; showCard(); };
+    if (p.kind === 'activate') renderActivate(p.player);
+    else if (p.kind === 'attack') renderAttack(shipById(state, p.shipId));
+    else if (p.kind === 'locks') renderLocks(p.count);
+    else if (p.kind === 'defend') renderDefend();
+    else if (p.kind === 'maneuver') renderManeuver(shipById(state, p.shipId));
+    showCard();
+  }
+
+  function seatTag(pid: PlayerId) {
+    return choice.versus === 'human' ? `<span class="${pid}c">${esc(players.find((x) => x.id === pid)!.name)}</span>: ` : '';
+  }
+
+  function renderActivate(pid: PlayerId) {
+    const ready = state.ships.filter((s) => s.owner === pid && !s.destroyed && !s.activated);
+    scene.ringShips(ready);
+    decisionEl.innerHTML = `<h2>${seatTag(pid)}Activate a ship</h2>
+      <p class="hint">It fires (up to twice, from two different hull zones), then moves. Players take turns, one ship each.</p>
+      ${ready.map((s) => `<button class="opt" data-ship="${s.id}"><b class="${s.owner}c">${esc(s.name)}</b> <span class="odds">${shipSummary(s)}</span></button>`).join('')}`;
+    decisionEl.querySelectorAll<HTMLButtonElement>('[data-ship]').forEach((b) => {
+      b.onclick = () => act({ type: 'activate', player: pid, shipId: b.dataset.ship! });
+      b.onmouseenter = () => { cardShip = b.dataset.ship!; showCard(); };
+    });
+    scene.onShip = (id) => {
+      if (ready.some((s) => s.id === id)) act({ type: 'activate', player: pid, shipId: id });
+      else { cardShip = id; showCard(); }
+    };
+  }
+
+  function renderAttack(ship: FleetShip) {
+    const opts = attackOptions(state, ship);
+    const fired = state.active!.fired.length;
+    const suggested = fleetDecide(state);
+    let sel = suggested.type === 'attack' ? opts.findIndex((o) => o.from === suggested.from && o.target === suggested.target && o.zone === suggested.zone) : -1;
+    const preview = (i: number) => {
+      scene.clearOverlay();
+      if (i < 0) { for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.3); return; }
+      const o = opts[i], t = shipById(state, o.target);
+      scene.showArc(ship, o.from);
+      scene.highlightZone(t, o.zone, 0xff5a5a, 0.55);
+      scene.showLine(ship, o.from, t, o.zone);
+      cardShip = t.id;
+      showCard();
+    };
+    const draw = () => {
+      const byZone = ZONES.filter((z) => opts.some((o) => o.from === z));
+      decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
+        <p class="hint">Choose a hull zone to fire from and the enemy zone to hit. Each zone fires once. Red dice reach long range, blue medium, black only close.</p>
+        ${byZone.map((z) => `<div class="fl-group">From the ${ZONE_NAME[z]}</div>` + opts.map((o, i) => o.from !== z ? '' : `
+          <button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">${shipName(o.target)}'s ${ZONE_NAME[o.zone]} · ${o.range}${o.obstructed ? ' · obstructed' : ''}
+            <span class="odds">${diceHtml(o.pool)} ≈ ${expectedDamage(o.pool).toFixed(1)} dmg vs ${shipById(state, o.target).shields[o.zone]} shields</span></button>`).join('')).join('')}
+        <div class="fl-row">
+          <button class="opt mini" id="fl-hold">${fired ? 'Done firing' : 'Hold fire'}: move</button>
+          <button class="go" id="fl-fire" ${sel < 0 ? 'disabled' : ''}>Fire</button>
+        </div>`;
+      decisionEl.querySelectorAll<HTMLButtonElement>('.fl-atk').forEach((b) => {
+        const i = Number(b.dataset.i);
+        b.onclick = () => { sel = i; draw(); preview(i); };
+        b.ondblclick = () => fire(i);
+        b.onmouseenter = () => preview(i);
+        b.onmouseleave = () => preview(sel);
+      });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-hold')!.onclick = () => act({ type: 'endAttacks', player: ship.owner });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-fire')!.onclick = () => fire(sel);
+    };
+    const fire = (i: number) => { if (i >= 0) act({ type: 'attack', player: ship.owner, from: opts[i].from, target: opts[i].target, zone: opts[i].zone }); };
+    draw();
+    preview(sel);
+  }
+
+  function attackHeader() {
+    const atk = state.attack!;
+    return `<div class="fl-tray">${shipName(atk.attacker)} → ${shipName(atk.defender)}'s ${ZONE_NAME[atk.zone]} · ${atk.range}<div>${atk.dice.map((d, i) => dieChip(d, '', `data-die="${i}"`)).join('')}</div></div>`;
+  }
+
+  function tokenChip(s: FleetShip, i: number, on: boolean, disabled = false, note = '') {
+    const t = s.tokens[i];
+    return `<button class="fl-token ${t.state} ${on ? 'on' : ''}" data-t="${i}" ${disabled ? 'disabled' : ''} title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}<small>${note || (t.state === 'exhausted' ? 'exhausted: spending discards it' : 'ready')}</small></button>`;
+  }
+
+  function renderLocks(count: number) {
+    const atk = state.attack!;
+    const d = shipById(state, atk.defender);
+    const lockable = d.tokens.map((_, i) => i).filter((i) => d.tokens[i].state !== 'discarded');
+    let sel = suggestLocks(state, d, atk, count);
+    const a = shipById(state, atk.attacker);
+    scene.highlightZone(d, atk.zone, 0xff5a5a, 0.5);
+    const draw = () => {
+      decisionEl.innerHTML = `<h2>${seatTag(a.owner)}Accuracy: lock ${count === 1 ? 'a defense token' : `${count} defense tokens`}</h2>
+        ${attackHeader()}
+        <p class="hint">Each accuracy (◎) locks one of ${shipName(d.id)}'s defense tokens: it can't be spent against this attack.</p>
+        <div class="fl-tokens">${lockable.map((i) => tokenChip(d, i, sel.includes(i))).join('')}</div>
+        <button class="go" id="fl-ok">Lock ${sel.length ? sel.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ') : 'nothing'}</button>`;
+      decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
+        const i = Number(b.dataset.t);
+        sel = sel.includes(i) ? sel.filter((x) => x !== i) : [...sel, i].slice(-count);
+        draw();
+      });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'lock', player: a.owner, tokens: sel });
+    };
+    draw();
+  }
+
+  function renderDefend() {
+    const atk = state.attack!;
+    const d = shipById(state, atk.defender);
+    const usable = spendableTokens(d, atk);
+    const best = () => suggestDefense(state, d, atk);
+    let spend: Spend[] = best();
+    scene.highlightZone(d, atk.zone, 0xff5a5a, 0.5);
+    cardShip = d.id;
+    const draw = () => {
+      const r = resolveDefense(d, atk, spend, () => 'blank');
+      const evade = spend.find((sp) => d.tokens[sp.token].kind === 'evade');
+      const redirect = spend.find((sp) => d.tokens[sp.token].kind === 'redirect');
+      const preview = r.total === 0 ? 'No damage' : [
+        ...Object.entries(r.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`),
+        ...(r.hull ? [`<b class="fl-hulldmg">${r.hull} hull</b>`] : []),
+      ].join(', ');
+      decisionEl.innerHTML = `<h2>${seatTag(d.owner)}Defend <span class="${d.owner}c">${esc(d.name)}</span></h2>
+        ${attackHeader()}
+        <p class="hint">Spend defense tokens, at most one of each kind. A ready token becomes exhausted; an exhausted one is discarded. Exhausted tokens are readied at the end of the round.</p>
+        <div class="fl-tokens">${d.tokens.map((t, i) => t.state === 'discarded' ? '' : tokenChip(d, i, spend.some((sp) => sp.token === i), !usable.includes(i),
+          atk.locked.includes(i) ? 'locked by an accuracy' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
+        ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'cancels' : 'rerolls'} a die: tap a die above to choose it.</p>` : ''}
+        ${redirect ? `<div class="fl-row">Redirect to: ${ADJACENT[atk.zone].map((z) => `<button class="opt mini ${redirect.zone === z ? 'confirm' : ''}" data-z="${z}">${ZONE_NAME[z]} (${d.shields[z]})</button>`).join('')}</div>` : ''}
+        <p class="fl-preview">Damage: ${preview}${evade && atk.range === 'medium' ? ' <small>(the rerolled die counted as blank)</small>' : ''}</p>
+        <div class="fl-row"><button class="opt mini" id="fl-best">Best defense</button><button class="go" id="fl-ok">Take it</button></div>`;
+      if (evade) decisionEl.querySelector(`[data-die="${evade.die}"]`)?.classList.add('picked');
+      decisionEl.querySelectorAll<HTMLElement>('[data-die]').forEach((el) => el.onclick = () => {
+        if (!evade) return;
+        evade.die = Number(el.dataset.die);
+        draw();
+      });
+      decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
+        const i = Number(b.dataset.t), kind = d.tokens[i].kind;
+        const had = spend.some((sp) => sp.token === i);
+        spend = spend.filter((sp) => d.tokens[sp.token].kind !== kind);
+        if (!had) {
+          const sp: Spend = { token: i };
+          if (kind === 'evade') sp.die = atk.dice.reduce((bi, x, k) => (dmg(x) > dmg(atk.dice[bi]) ? k : bi), 0);
+          if (kind === 'redirect') sp.zone = [...ADJACENT[atk.zone]].sort((a, b) => d.shields[b] - d.shields[a])[0];
+          spend.push(sp);
+        }
+        draw();
+      });
+      decisionEl.querySelectorAll<HTMLButtonElement>('[data-z]').forEach((b) => b.onclick = () => { redirect!.zone = b.dataset.z as Zone; draw(); });
+      decisionEl.querySelector<HTMLButtonElement>('#fl-best')!.onclick = () => { spend = best(); draw(); };
+      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'defend', player: d.owner, spend });
+    };
+    draw();
+  }
+  const dmg = (d: Die) => ({ blank: 0, acc: 0, hit: 1, crit: 1, hit2: 2, hitcrit: 2 })[d.face];
+
+  function clickText(clicks: number[]) {
+    return clicks.map((c) => (c === 0 ? '·' : c > 0 ? `↰${c}` : `↱${-c}`)).join(' ');
+  }
+
+  function renderManeuver(ship: FleetShip) {
+    // One dot per distinct end position (fewest clicks kept), coloured by speed.
+    const all = maneuverOptions(ship).map((m) => ({ ...m, mv: resolveManeuver(state, ship, m.clicks), full: toolPath(ship, ship.pose, m.clicks) }));
+    all.sort((a, b) => a.clicks.reduce((x, c) => x + Math.abs(c), 0) - b.clicks.reduce((x, c) => x + Math.abs(c), 0));
+    const opts: typeof all = [];
+    for (const o of all) if (!opts.some((q) => Math.hypot(q.full.final.x - o.full.final.x, q.full.final.y - o.full.final.y) < 3 && Math.abs(q.full.final.h - o.full.final.h) < 0.05)) opts.push(o);
+    const color = (o: typeof all[number]) => (o.mv.offTable ? 0xff5a5a : o.speed < ship.speed ? 0x4aa3ff : o.speed > ship.speed ? 0xffd166 : 0xf2f5fa);
+    scene.setDots(opts.map((o) => ({ pose: o.full.final, color: color(o) })));
+    const sug = chooseManeuver(state, ship);
+    let sel = opts.findIndex((o) => o.speed === sug.speed && o.clicks.join() === sug.clicks.join());
+    if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
+    const show = (i: number | null) => {
+      const k = i ?? sel;
+      scene.markDot(k);
+      if (k < 0) { scene.clearGhost(); return; }
+      const o = opts[k];
+      scene.showGhost(ship, o.mv.final, o.mv.path, o.mv.offTable);
+    };
+    const draw = () => {
+      const o = opts[sel];
+      const notes = !o ? '' : [
+        o.mv.offTable ? '<b class="fl-warn">Ends off the table: the ship is lost.</b>' : '',
+        o.mv.collided ? `<b class="fl-warn">Ends on ${shipName(o.mv.collided)}: stops ${o.mv.shortened} short, and both ships take 1 damage.</b>` : '',
+      ].filter(Boolean).join('<br>');
+      decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
+        <p class="hint">Ships must fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). You may change it by 1 as you move. Tap a dot:
+          <span class="fl-key slow">slower</span> <span class="fl-key same">same speed</span> <span class="fl-key fast">faster</span>.</p>
+        ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${sel === opts.findIndex((q) => q.speed === sug.speed && q.clicks.join() === sug.clicks.join()) ? ' <small>suggested</small>' : ''}</div>` : ''}
+        ${notes ? `<p>${notes}</p>` : ''}
+        <button class="go" id="fl-go" ${o ? '' : 'disabled'}>Execute move</button>`;
+      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = () => { if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks }); };
+    };
+    scene.onDot = (i) => { sel = i; draw(); show(null); };
+    scene.onHoverDot = (i) => show(i);
+    draw();
+    show(null);
+  }
+
+  // ---- ship card ----
+  function shipSummary(s: FleetShip) {
+    const def = defOf(s);
+    return `hull ${def.hull - s.damage}/${def.hull} · speed ${s.speed} · shields ${ZONES.map((z) => s.shields[z]).join('/')}`;
+  }
+  function showCard() {
+    const id = cardShip ?? state.active?.shipId ?? null;
+    const s = id ? state.ships.find((x) => x.id === id) : null;
+    if (!s) { cardEl.innerHTML = ''; return; }
+    const def = defOf(s);
+    const zone = (z: Zone) => `<div class="fl-z ${z} ${s.shields[z] ? '' : 'down'}"><b>${s.shields[z]}</b><span>${diceHtml(def.zones[z].dice)}</span></div>`;
+    cardEl.innerHTML = `<div class="fl-shipcard ${s.destroyed ? 'gone' : ''}">
+      <h3><span class="${s.owner}c">${esc(s.name)}</span>${s.destroyed ? ' · destroyed' : s.activated ? ' · done this round' : ''}</h3>
+      <small class="hint">${esc(def.role)} · ${def.points} pts</small>
+      <div class="fl-zones">${zone('front')}${zone('left')}<div class="fl-zc">Hull<br><b>${def.hull - s.damage}/${def.hull}</b><br>Speed ${s.speed}</div>${zone('right')}${zone('rear')}</div>
+      <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
+    </div>`;
+  }
+
+  // ---- the end ----
+  function showOver() {
+    const r = state.result!;
+    const name = (pid: PlayerId) => players.find((p) => p.id === pid)!.name;
+    const title = !r.winner ? 'Draw' : choice.versus === 'ai' ? (r.winner === 'p1' ? 'Victory' : 'Defeat') : `${FACTION_NAME[players.find((p) => p.id === r.winner)!.faction]} wins`;
+    const el = document.createElement('div');
+    el.id = 'fleet-over';
+    el.className = 'menu-screen';
+    el.innerHTML = `<div class="menu-inner">
+      <h1 class="menu-title">${title}</h1>
+      <p class="hint menu-sub">Fleet points scored (destroyed ships, and half for ships down to half their hull):</p>
+      <div class="fl-score">${players.map((p) => `<div><span class="${p.id}c">${esc(name(p.id))}</span><b>${r.score[p.id]}</b></div>`).join('')}</div>
+      <div class="fl-row"><button class="opt mini" id="fo-board">Look at the table</button><button class="opt mini" id="fo-new">New fleets</button><button class="opt mini" id="fo-menu">Main menu</button><button class="go" id="fo-again">Rematch</button></div>
+    </div>`;
+    document.body.appendChild(el);
+    el.querySelector<HTMLButtonElement>('#fo-again')!.onclick = () => { el.remove(); newGame(); };
+    el.querySelector<HTMLButtonElement>('#fo-board')!.onclick = () => {
+      el.remove();
+      decisionEl.innerHTML = `<h2>${title}</h2><div class="fl-row"><button class="go" id="fl-again">Rematch</button><button class="opt mini" id="fl-leave">Leave</button></div>`;
+      decisionEl.querySelector<HTMLButtonElement>('#fl-again')!.onclick = newGame;
+      decisionEl.querySelector<HTMLButtonElement>('#fl-leave')!.onclick = leave;
+    };
+    el.querySelector<HTMLButtonElement>('#fo-new')!.onclick = () => { el.remove(); alive = false; scene.dispose(); root.remove(); openFleet(back); };
+    el.querySelector<HTMLButtonElement>('#fo-menu')!.onclick = () => { el.remove(); leave(); };
+  }
+
+  newGame();
+}

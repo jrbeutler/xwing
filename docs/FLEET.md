@@ -1,6 +1,7 @@
 # Fleet battles: plan
 
-Status: planning. Nothing is built yet. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
+Status: steps 0 and 1 are built (see **As built**): the shared core package, and a playable ships-only fleet
+battle on the start menu against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
 battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
 the rules and the feel. After that it gets combined with the squadron game in missions and the campaign
 (`docs/MISSIONS.md`, **Layers**).
@@ -49,10 +50,13 @@ conventions**), with the board 1829 mm wide.
    3. **Maneuver**: move at its current speed (dots).
 3. **Squadron** (build step 3): players alternate, activating two squadrons at a time; each squadron moves *or*
    attacks. Squadrons activated earlier by a Squadron command sit this phase out.
-4. **Status**: exhausted defense tokens are readied, and initiative passes to the other player.
+4. **Status**: exhausted defense tokens are readied. The first player keeps the initiative all battle.
 
 After round 6, or when one fleet has no ships left, the battle ends: **fleet points destroyed**, plus objective
-points once objectives exist (step 4). Ties go to the player who had the second initiative.
+points once objectives exist (step 4). House rule: a ship that has lost at least half its hull gives up half its
+points (rounded down), as the squadron game scores damaged ships. Equal scores are a draw. (With only
+destroyed ships counting, most AI-vs-AI test battles ended level, and "the second player wins ties" decided
+nearly all of them.)
 
 ## Ships
 
@@ -291,11 +295,52 @@ It reuses the fleet definition's identity, zone layout and model, scaled up. Fle
 not used. Its scale on the fighter table is an open question (true to scale may be too big to play around),
 so it gets a scale factor in content.
 
+## As built (steps 0 and 1)
+
+- **`packages/core`**: `rng.ts`, `geometry.ts` (moved from the squadron engine, which re-exports them) and
+  `dice.ts` (`roll(state, faces, n)`). Obstacles stay in the squadron engine until the fleet game uses them
+  (step 4).
+- **`packages/fleet`**:
+  - `content.ts`: the table, rulers, bases, dice faces and six hulls. Coalition: Lancer Corvette, Warden
+    Frigate, Bastion Cruiser (long-range, shielded). Syndicate: Cutter Raider, Marauder Gunship, Tyrant
+    Dreadnought (tough brawlers with black dice).
+  - `geometry.ts`: base and zone polygons (the base split by the arc lines through its centre), arcs as
+    wedges from the centre, zone-to-zone measuring, line of sight (blocked by the defender's other zones,
+    obstructed by third ships), and the maneuver tool (`toolPath`).
+  - `combat.ts`: attack options, rolling, accuracies, `resolveDefense` (Evade, then Brace, then Redirect), and
+    `suggestDefense` / `suggestLocks`.
+  - `game.ts`: setup and deployment, alternating activation, `maneuverOptions` (speed ±1 free, the step 1
+    stand-in for Navigate), overlaps and leaving the table, the status phase, scoring, `apply` and `viewFor`.
+  - `ai.ts`: activates the ship with the best shots, fires the best pair of attacks, and scores each move by its
+    guns on targets next round, enemy guns on its weak zones, edge room and closing the distance.
+- **Rules settled while building**: obstruction removes the least valuable die (red, then blue, then
+  black); Redirect puts as much damage as it can on the adjacent zone's shields; Contain is left out until
+  damage cards exist; colliding ships each take 1 hull damage (a face-down card).
+- **Balance**: `npx vite-node packages/fleet/scripts/balance.ts -- 12` plays AI against AI across faction
+  matchups from both seats. After tuning firepower, the Lancer's hull, the Tyrant's tokens and the Marauder's
+  cost, the factions win about equally, and small ships are destroyed in about half of their battles, big
+  ones in about one in six.
+- **Client** (`apps/web/src/fleet/`):
+  - `fleetUi.ts`: the fleet builder (points budget, hulls per side, random fleet; remembered), and the battle.
+    The battle's panel has activate, attack (zones grouped, dice and expected damage shown, the AI's choice
+    preselected, Fire to confirm), accuracy locks, defend (tokens, the Evade die, the Redirect zone, a damage
+    preview, Best defense), and move (dots, the suggested move preselected, warnings for collisions and
+    leaving the table). It also has a ship card (shields and dice per zone, hull, speed, tokens), a log,
+    banners and the end screen.
+  - `fleetScene.ts`: its own Three.js view of the 6'×3' table. It draws the library models on bases with zone
+    lines, shield badges per zone, name plates with hull pips and speed, arcs banded by range, target zones,
+    lines of sight, move dots with a ghost and its path, bolts coloured by die, impacts and explosions.
+    The squadron `BattleScene` pauses while a fleet battle is open.
+- **Tests** (`packages/fleet/test/fleet.test.ts`): zones split the base and the targeting points lie inside them,
+  arcs and line of sight, range dice, obstruction, die faces, the tool, maneuver options, overlaps, leaving the
+  table, each defense token and the suggestion, token states and locks, alternating activation, AI battles to
+  a result, and seeded replays.
+
 ## Build steps
 
-0. **Core split**: `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
+0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
    engine re-exports them and its tests pass unchanged.
-1. **Ships only, playable**:
+1. **Ships only, playable** (built):
    - hulls, zones and shields; the three dice; Brace, Redirect and Evade;
    - speed and clicks with dots, overlaps;
    - two attacks per activation, alternating activation, 6 rounds, points win;

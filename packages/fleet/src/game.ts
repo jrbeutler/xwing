@@ -18,7 +18,7 @@ export const shipById = (s: FleetState, id: string) => {
 
 /** Where a player's ships start: spread along their home edge, facing the enemy. */
 export function deployPoses(count: number, home: 'near' | 'far') {
-  const gap = 260;
+  const gap = 340;
   return Array.from({ length: count }, (_, i) => {
     const x = TABLE.w / 2 + (i - (count - 1) / 2) * gap;
     return home === 'near' ? { x, y: DEPLOY_DEPTH, h: Math.PI / 2 } : { x: TABLE.w - x, y: TABLE.h - DEPLOY_DEPTH, h: -Math.PI / 2 };

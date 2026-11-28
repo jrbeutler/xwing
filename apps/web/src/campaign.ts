@@ -78,7 +78,7 @@ function campaignStatus(p: Progress) {
 }
 
 /** The start menu: the campaign or a skirmish (the squad builder). */
-export function openStart(go: { campaign(): void; skirmish(): void; quick(): void }) {
+export function openStart(go: { campaign(): void; skirmish(): void; quick(): void; fleet(): void }) {
   const p = loadProgress();
   const { root, close } = overlay('start', `
     <h1 class="menu-title">Squadron Tactics</h1>
@@ -96,10 +96,15 @@ export function openStart(go: { campaign(): void; skirmish(): void; quick(): voi
         <b>Skirmish</b>
         <span>Build a squad and fight the AI, a friend on this device, or online.</span>
       </button>
+      <button class="menu-choice" id="st-fleet">
+        <b>Fleet battle <small class="menu-new">prototype</small></b>
+        <span>Capital ships: hull zones, shields and defense tokens. Against the AI or a friend on this device.</span>
+      </button>
     </div>`);
   root.querySelector<HTMLButtonElement>('#st-campaign')!.onclick = () => { close(); go.campaign(); };
   root.querySelector<HTMLButtonElement>('#st-skirmish')!.onclick = () => { close(); go.skirmish(); };
   root.querySelector<HTMLButtonElement>('#st-quick')!.onclick = () => { close(); go.quick(); };
+  root.querySelector<HTMLButtonElement>('#st-fleet')!.onclick = () => { close(); go.fleet(); };
   root.querySelector<HTMLButtonElement>('#st-campaign')!.focus();
 }
 

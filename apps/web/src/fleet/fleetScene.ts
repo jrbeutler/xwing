@@ -1,0 +1,506 @@
+// Three.js view of a fleet battle: the 6'×3' table, capital ships on their bases with hull zones and shields,
+// arcs, maneuver dots, and the animations for moves and shots. No rules: it draws what the engine says.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  type DieColor, type FleetShip, type Zone,
+} from '@xw/fleet';
+import type { Pose, Vec2 } from '@xw/core';
+import { useLibraryModel } from '../shipAsset';
+import { bakeBoardTexture, buildShip, buildSky, glowTexture, hot } from '../visuals';
+
+const W = TABLE.w, H = TABLE.h;
+export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
+export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
+const DIE_HEX: Record<DieColor, number> = { red: 0xff4d4d, blue: 0x4aa3ff, black: 0xd8dde8 };
+const SHIP_HEIGHT = 14;
+
+/** Register the fleet hulls' library models, sized to their bases (a little longer, as tabletop models overhang). */
+let modelsReady: Promise<unknown> | null = null;
+export function loadFleetModels() {
+  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, BASES[d.size].l * 1.25)));
+  return modelsReady;
+}
+
+interface ShipView {
+  root: THREE.Group;
+  model: THREE.Group;
+  base: THREE.Group;
+  label: CSS2DObject;
+  shields: Record<Zone, CSS2DObject>;
+  phase: number;
+}
+
+const flatShape = (pts: Vec2[], y: number, mat: THREE.Material) => {
+  const shape = new THREE.Shape(pts.map((p) => new THREE.Vector2(p.x - W / 2, p.y - H / 2)));
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = y;
+  return m;
+};
+const lineLoop = (pts: Vec2[], y: number, color: number, opacity = 1) => {
+  const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => toV3(p.x, p.y, y)));
+  return new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+};
+const label = (cls: string, html = '') => {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.innerHTML = html;
+  return new CSS2DObject(el);
+};
+
+export class FleetScene {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  labels = new CSS2DRenderer();
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(42, 1, 10, 9000);
+  controls: OrbitControls;
+  private composer: EffectComposer;
+  private sky = buildSky();
+  private clock = new THREE.Clock();
+  private views = new Map<string, ShipView>();
+  private overlay = new THREE.Group();
+  private dotsGroup = new THREE.Group();
+  private ghost = new THREE.Group();
+  private fx = new THREE.Group();
+  private running = true;
+  speed = 1;
+  private dots: { pos: THREE.Vector3; index: number; mesh: THREE.Mesh }[] = [];
+  onDot: ((index: number) => void) | null = null;
+  onHoverDot: ((index: number | null) => void) | null = null;
+  onShip: ((id: string) => void) | null = null;
+  private shipsForPick: FleetShip[] = [];
+
+  constructor(private host: HTMLElement) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    host.appendChild(this.renderer.domElement);
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 1.0));
+    this.composer.addPass(new OutputPass());
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.5;
+    pmrem.dispose();
+    Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+    host.appendChild(this.labels.domElement);
+
+    this.scene.background = new THREE.Color(0x03050a);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = 1.3;
+    this.controls.minDistance = 250;
+    this.controls.maxDistance = 3200;
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.screenSpacePanning = false;
+
+    this.scene.add(new THREE.HemisphereLight(0x9bb7ff, 0x0b0b18, 0.8));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    sun.position.set(-500, 900, 300);
+    this.scene.add(sun);
+    const rim = new THREE.DirectionalLight(0x6f8cff, 0.9);
+    rim.position.set(600, 300, -700);
+    this.scene.add(rim);
+    this.buildTable();
+    this.scene.add(this.sky, this.overlay, this.dotsGroup, this.ghost, this.fx);
+
+    this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
+    this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
+    this.renderer.domElement.addEventListener('pointermove', (e) => this.move(e));
+    addEventListener('resize', this.resize);
+    this.resize();
+    this.overview();
+    const loop = () => {
+      if (!this.running) return;
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.05, this.clock.getDelta());
+      const t = this.clock.elapsedTime;
+      this.sky.rotation.y += dt * 0.004;
+      for (const v of this.views.values()) v.model.position.y = SHIP_HEIGHT + Math.sin(t * 1.1 + v.phase) * 1.5;
+      for (const d of this.dots) d.mesh.scale.setScalar(d.mesh.userData.hot ? 1.6 : 1);
+      this.controls.update();
+      this.composer.render();
+      this.labels.render(this.scene, this.camera);
+    };
+    loop();
+  }
+
+  dispose() {
+    this.running = false;
+    removeEventListener('resize', this.resize);
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+    this.labels.domElement.remove();
+  }
+
+  resize = () => {
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    this.labels.setSize(w, h);
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.updateProjectionMatrix();
+  };
+
+  /** The whole table in view, from the near edge (player 1's side). */
+  overview() {
+    const aspect = this.camera.aspect || 1.6;
+    const fov = (this.camera.fov * Math.PI) / 180;
+    // Fit the table's width (and depth) with some margin.
+    const distW = (W * 0.62) / (Math.tan(fov / 2) * aspect);
+    const distH = (H * 0.75) / Math.tan(fov / 2);
+    // A wide screen keeps a panel on the right: shift the table left of it.
+    const wide = this.host.clientWidth > 900;
+    const d = Math.max(distW, distH) * (wide ? 1.12 : 1);
+    const shift = wide ? W * 0.12 : 0;
+    this.controls.target.set(shift, 0, 40);
+    this.camera.position.set(shift, d * 0.86, d * 0.5);
+    this.controls.update();
+  }
+
+  private buildTable() {
+    const map = bakeBoardTexture(this.renderer, 3, 1024, W / H);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0.1, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.6 }));
+    board.rotation.x = -Math.PI / 2;
+    this.scene.add(board);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 50, 14, H + 50), new THREE.MeshStandardMaterial({ color: 0x0b111d, metalness: 0.6, roughness: 0.5 }));
+    slab.position.y = -10;
+    this.scene.add(slab);
+    this.scene.add(lineLoop([{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }], 0.6, 0x3d5a8a, 0.9));
+    // Deployment edges in the team colours.
+    for (const [y0, y1, c] of [[0, 4, TEAM.p1], [H - 4, H, TEAM.p2]] as const) {
+      this.scene.add(flatShape([{ x: 0, y: y0 }, { x: W, y: y0 }, { x: W, y: y1 }, { x: 0, y: y1 }], 0.5, new THREE.MeshBasicMaterial({ color: hot(c, 1.4) })));
+    }
+  }
+
+  // ---------------- ships ----------------
+
+  /** Build or update every ship's view from the state. */
+  sync(ships: FleetShip[], opts: { active?: string | null; activated?: (s: FleetShip) => boolean } = {}) {
+    this.shipsForPick = ships.filter((s) => !s.destroyed);
+    for (const s of ships) {
+      let v = this.views.get(s.id);
+      if (s.destroyed) {
+        if (v && !v.root.userData.dying) this.removeView(s.id);
+        continue;
+      }
+      if (!v) v = this.addView(s);
+      this.placeView(v, s.pose);
+      this.updateLabels(v, s, opts.active === s.id, opts.activated?.(s) ?? false);
+    }
+  }
+
+  private addView(s: FleetShip): ShipView {
+    const root = new THREE.Group();
+    const color = TEAM[s.owner] ?? 0xffffff;
+    const { model } = buildShip(`fleet-${s.typeId}`, color, s.owner === 'p1' ? 'blue' : 'red');
+    model.position.y = SHIP_HEIGHT;
+    root.add(model);
+    const base = new THREE.Group();
+    root.add(base);
+    const { w, l } = baseOf(s);
+    // The base: a dark plate, the zone lines, the team outline.
+    const local = (pts: Vec2[]) => pts.map((p) => new THREE.Vector2(p.x, p.y));
+    const plate = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(local([{ x: l / 2, y: w / 2 }, { x: -l / 2, y: w / 2 }, { x: -l / 2, y: -w / 2 }, { x: l / 2, y: -w / 2 }]))),
+      new THREE.MeshBasicMaterial({ color: 0x0a1222, transparent: true, opacity: 0.85, depthWrite: false }));
+    plate.rotation.x = -Math.PI / 2;
+    plate.position.y = 0.8;
+    base.add(plate);
+    const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[l / 2, w / 2], [-l / 2, w / 2], [-l / 2, -w / 2], [l / 2, -w / 2]].map(([x, y]) => new THREE.Vector3(x, 1.2, -y))),
+      new THREE.LineBasicMaterial({ color: hot(color, 1.6) }));
+    base.add(outline);
+    const def = defOf(s);
+    for (const a of [def.arcs.front, -def.arcs.front, Math.PI - def.arcs.rear, -(Math.PI - def.arcs.rear)]) {
+      // From the centre to where the arc line leaves the base.
+      const dx = Math.cos(a), dy = Math.sin(a);
+      const t = Math.min(Math.abs((l / 2) / (dx || 1e-9)), Math.abs((w / 2) / (dy || 1e-9)));
+      const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(dx * t, 1.2, -dy * t)]);
+      base.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x6f86b0, transparent: true, opacity: 0.8 })));
+    }
+    const lbl = label('fl-label');
+    lbl.position.set(0, SHIP_HEIGHT, 0);
+    root.add(lbl);
+    const shields = Object.fromEntries(ZONES.map((z) => {
+      const o = label('fl-shield');
+      const p = { front: [l / 2 + 7, 0], rear: [-l / 2 - 7, 0], left: [0, w / 2 + 7], right: [0, -w / 2 - 7] }[z];
+      o.position.set(p[0], 2, -p[1]);
+      root.add(o);
+      return [z, o];
+    })) as Record<Zone, CSS2DObject>;
+    this.scene.add(root);
+    const v: ShipView = { root, model, base, label: lbl, shields, phase: Math.random() * 6 };
+    this.views.set(s.id, v);
+    return v;
+  }
+
+  private placeView(v: ShipView, p: Pose) {
+    v.root.position.copy(toV3(p.x, p.y));
+    v.root.rotation.y = p.h;
+  }
+
+  private updateLabels(v: ShipView, s: FleetShip, active: boolean, done: boolean) {
+    const def = defOf(s);
+    const left = def.hull - s.damage;
+    const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
+    v.label.element.className = 'fl-anchor';
+    v.label.element.innerHTML = `<div class="fl-label ${s.owner}${active ? ' active' : ''}${done ? ' done' : ''}"><b>${s.name.replace(/ (Corvette|Frigate|Cruiser|Raider|Gunship|Dreadnought)/, '')}</b><span class="fl-hull">${pips}</span><span class="fl-speed" title="Speed">⏵${s.speed}</span></div>`;
+    for (const z of ZONES) {
+      const n = s.shields[z];
+      v.shields[z].element.className = `fl-shield${n ? '' : ' down'}`;
+      v.shields[z].element.textContent = String(n);
+    }
+  }
+
+  private removeView(id: string) {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.root.traverse((o) => { if (o instanceof CSS2DObject) o.element.remove(); });
+    v.root.removeFromParent();
+    this.views.delete(id);
+  }
+
+  clearShips() {
+    for (const id of [...this.views.keys()]) this.removeView(id);
+  }
+
+  // ---------------- overlays ----------------
+
+  clearOverlay() {
+    for (const c of [...this.overlay.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
+  }
+
+  /** A zone's arc fanned out to long range, banded close / medium / long. */
+  showArc(s: FleetShip, zone: Zone) {
+    const [a1, a2] = arcAngles(defOf(s), zone);
+    const { l } = baseOf(s);
+    const bands: [number, number, number][] = [[0, RANGE.close, 0.16], [RANGE.close, RANGE.medium, 0.1], [RANGE.medium, RANGE.long, 0.06]];
+    for (const [r0, r1, op] of bands) {
+      const geo = new THREE.RingGeometry(r0 + l / 3, r1 + l / 3, 48, 1, a1, a2 - a1);
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: TEAM[s.owner], transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = s.pose.h;
+      m.position.copy(toV3(s.pose.x, s.pose.y, 0.4));
+      this.overlay.add(m);
+    }
+    this.highlightZone(s, zone, TEAM[s.owner], 0.45);
+  }
+
+  /** Fill one hull zone of a ship. */
+  highlightZone(s: FleetShip, zone: Zone, color: number, opacity = 0.5) {
+    const poly = zonePolygon(s, s.pose, zone);
+    if (poly.length >= 3) this.overlay.add(flatShape(poly, 1.6, new THREE.MeshBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity, depthWrite: false })));
+  }
+
+  /** A dashed line of sight between two zones. */
+  showLine(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, color = 0xffffff) {
+    const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
+    const g = new THREE.BufferGeometry().setFromPoints([toV3(p.x, p.y, 6), toV3(q.x, q.y, 6)]);
+    const line = new THREE.Line(g, new THREE.LineDashedMaterial({ color, dashSize: 8, gapSize: 6, transparent: true, opacity: 0.9 }));
+    line.computeLineDistances();
+    this.overlay.add(line);
+  }
+
+  /** Ring the ships that can be chosen. */
+  ringShips(ships: FleetShip[], color = 0x7cf0c5) {
+    for (const s of ships) this.overlay.add(lineLoop(shipPolygon(s, s.pose).map((p, i, arr) => {
+      // Push each corner out a little.
+      const c = arr.reduce((a, q) => ({ x: a.x + q.x / 4, y: a.y + q.y / 4 }), { x: 0, y: 0 });
+      return { x: p.x + (p.x - c.x) * 0.12 + Math.sign(p.x - c.x) * 4, y: p.y + (p.y - c.y) * 0.12 + Math.sign(p.y - c.y) * 4 };
+    }), 2, hot(color, 1.5).getHex()));
+  }
+
+  // ---------------- maneuver dots ----------------
+
+  /** Dots at each end position; `colors` per dot. */
+  setDots(points: { pose: Pose; color: number }[]) {
+    this.clearDots();
+    points.forEach((p, index) => {
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(7, 20), new THREE.MeshBasicMaterial({ color: hot(p.color, 1.6), transparent: true, opacity: 0.95, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      const pos = toV3(p.pose.x, p.pose.y, 2.5);
+      mesh.position.copy(pos);
+      this.dotsGroup.add(mesh);
+      this.dots.push({ pos, index, mesh });
+    });
+  }
+  clearDots() {
+    for (const d of this.dots) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); }
+    this.dots = [];
+    this.clearGhost();
+  }
+  markDot(index: number | null) {
+    for (const d of this.dots) d.mesh.userData.hot = d.index === index;
+  }
+
+  /** A see-through copy of the ship at a pose, with the path it flies there. */
+  showGhost(s: FleetShip, pose: Pose, path: Pose[], bad = false) {
+    this.clearGhost();
+    const color = bad ? 0xff5a5a : TEAM[s.owner];
+    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, hot(color, 1.6).getHex()));
+    for (const z of ZONES) {
+      const poly = zonePolygon(s, pose, z);
+      if (poly.length >= 3) this.ghost.add(flatShape(poly, 1.4, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: z === 'front' ? 0.35 : 0.16, depthWrite: false })));
+    }
+    const g = new THREE.BufferGeometry().setFromPoints(path.map((p) => toV3(p.x, p.y, 3)));
+    this.ghost.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity: 0.8 })));
+  }
+  clearGhost() {
+    for (const c of [...this.ghost.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
+  }
+
+  // ---------------- input ----------------
+
+  private downAt: { x: number; y: number } | null = null;
+  private down(e: PointerEvent) { this.downAt = { x: e.clientX, y: e.clientY }; }
+  private up(e: PointerEvent) {
+    if (!this.downAt || Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) { this.downAt = null; return; }
+    this.downAt = null;
+    const dot = this.dotAt(e.clientX, e.clientY);
+    if (dot !== null) { this.onDot?.(dot); return; }
+    const ship = this.shipAt(e.clientX, e.clientY);
+    if (ship) this.onShip?.(ship);
+  }
+  private move(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || this.downAt) return;
+    this.onHoverDot?.(this.dotAt(e.clientX, e.clientY));
+  }
+  private screen(v: THREE.Vector3) {
+    const p = v.clone().project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  }
+  private dotAt(x: number, y: number): number | null {
+    let best: number | null = null, bd = 22;
+    for (const d of this.dots) {
+      const s = this.screen(d.pos);
+      const dd = Math.hypot(s.x - x, s.y - y);
+      if (dd < bd) { bd = dd; best = d.index; }
+    }
+    return best;
+  }
+  private boardPoint(x: number, y: number): Vec2 | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -SHIP_HEIGHT / 2), hit)) return null;
+    return { x: hit.x + W / 2, y: -hit.z + H / 2 };
+  }
+  private shipAt(x: number, y: number): string | null {
+    const p = this.boardPoint(x, y);
+    if (!p) return null;
+    let best: string | null = null, bd = 40;
+    for (const s of this.shipsForPick) {
+      const d = Math.hypot(s.pose.x - p.x, s.pose.y - p.y);
+      const reach = Math.max(BASES[defOf(s).size].l * 0.6, 30);
+      if (d < reach && d < bd + reach) { bd = d; best = s.id; }
+    }
+    return best;
+  }
+
+  // ---------------- animation ----------------
+
+  private wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms / this.speed));
+  private frames(ms: number, step: (t: number) => void) {
+    return new Promise<void>((resolve) => {
+      const start = performance.now(), dur = ms / this.speed;
+      const tick = () => {
+        const t = Math.min(1, (performance.now() - start) / dur);
+        step(t);
+        if (t < 1) requestAnimationFrame(tick); else resolve();
+      };
+      tick();
+    });
+  }
+
+  /** Fly a ship along its path. */
+  async animateMove(id: string, path: Pose[]) {
+    const v = this.views.get(id);
+    if (!v || path.length < 2) return;
+    const lens = [0];
+    for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+    const total = lens[lens.length - 1] || 1;
+    await this.frames(500 + total * 3.2, (t) => {
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const d = e * total;
+      let i = 1;
+      while (i < path.length - 1 && lens[i] < d) i++;
+      const a = path[i - 1], b = path[i], k = (d - lens[i - 1]) / Math.max(1e-6, lens[i] - lens[i - 1]);
+      let dh = b.h - a.h;
+      if (dh > Math.PI) dh -= 2 * Math.PI;
+      if (dh < -Math.PI) dh += 2 * Math.PI;
+      this.placeView(v, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h: a.h + dh * k });
+    });
+  }
+
+  /** Bolts from one zone to another, coloured by the dice; a flash on shields or sparks on the hull. */
+  async animateShots(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, colors: DieColor[]) {
+    const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
+    const from = toV3(p.x, p.y, SHIP_HEIGHT), to = toV3(q.x, q.y, SHIP_HEIGHT);
+    const shots = colors.map((c, i) => ({ c, delay: i * 120 }));
+    await Promise.all(shots.map(async ({ c, delay }) => {
+      await this.wait(delay);
+      const bolt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(DIE_HEX[c], 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      bolt.scale.set(16, 16, 1);
+      this.fx.add(bolt);
+      const jitter = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 14);
+      await this.frames(260, (t) => bolt.position.lerpVectors(from, to.clone().add(jitter), t));
+      bolt.removeFromParent();
+      bolt.material.dispose();
+    }));
+  }
+
+  /** A flash where damage landed: blue on shields, orange on the hull. */
+  async impact(s: FleetShip, zone: Zone, hull: boolean) {
+    const q = targetPoint(s, s.pose, zone);
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(hull ? 0xff8a3d : 0x6fb8ff, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flash.position.copy(toV3(q.x, q.y, SHIP_HEIGHT));
+    this.fx.add(flash);
+    await this.frames(420, (t) => { flash.scale.setScalar(20 + t * 60); flash.material.opacity = 1 - t; });
+    flash.removeFromParent();
+    flash.material.dispose();
+  }
+
+  /** A ship blows up and is gone. */
+  async explode(id: string) {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.root.userData.dying = true;
+    const at = v.root.position.clone().setY(SHIP_HEIGHT);
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(0xffb35c, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flash.position.copy(at);
+    this.fx.add(flash);
+    await this.frames(900, (t) => {
+      flash.scale.setScalar(40 + t * 220);
+      flash.material.opacity = 1 - t;
+      v.model.scale.setScalar(Math.max(0.01, 1 - t));
+      v.model.rotation.z = t * 0.6;
+    });
+    flash.removeFromParent();
+    flash.material.dispose();
+    this.removeView(id);
+  }
+
+  /** Glide the camera to look at a point on the table (keeps the current angle and distance). */
+  async focus(x: number, y: number) {
+    const target = toV3(x, y);
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const t0 = this.controls.target.clone();
+    await this.frames(450, (t) => {
+      const e = t * (2 - t);
+      this.controls.target.lerpVectors(t0, target, e);
+      this.camera.position.copy(this.controls.target).add(offset);
+    });
+  }
+}
