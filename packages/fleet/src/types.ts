@@ -34,6 +34,8 @@ export interface FleetShipDef {
   role: string;
   faction: Faction;
   size: BaseSize;
+  /** Story length in metres: the hull's true size, shared with the squadron game. Models are drawn from it. */
+  lengthM: number;
   points: number;
   hull: number;
   command: number;

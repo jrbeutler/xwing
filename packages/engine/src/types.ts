@@ -186,6 +186,8 @@ export interface ShipType {
   class: ShipClass;
   /** Squad points for the hull; the pilot's own cost is added on top. */
   cost: number;
+  /** Story length in metres: the hull's true size, shared with the fleet game (models and bases are scaled for play). */
+  lengthM: number;
   primaries: PrimaryWeapon[];
   agility: number;
   hull: number;

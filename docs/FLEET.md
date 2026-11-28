@@ -374,8 +374,16 @@ so it gets a scale factor in content.
 
 ## As built: bigger ships, camera and table sizes
 
-- **Models overhang their bases**, like tabletop miniatures, and big ships are exaggerated: small 2.0×, medium
-  2.3× and large 2.8× base length (`MODEL_SCALE` in `fleetScene.ts`). The rules still measure from the bases,
+- **Story lengths**: every hull carries `lengthM`, its true length in metres (`FleetShipDef.lengthM`, and
+  `ShipType.lengthM` in the squadron engine): fighters 9–16 m, freighters 30–60 m, corvettes 140–150 m,
+  frigates 280–300 m, the Bastion 650 m and the Tyrant 800 m. This story scale is the reference for how the two
+  games relate (for a capital ship set piece in a squadron battle, a corvette at true scale is about 70 cm on the
+  squadron table; frigates and up only fit in part). `apps/web/lineup.html?mode=table|story` shows every hull side
+  by side.
+- **Models overhang their bases**, like tabletop miniatures, with sizes drawn from the story lengths and squeezed
+  to fit the table (`modelLength` in `fleetScene.ts`: 142 mm × (length / 150 m)^0.7). A corvette is about 2× its
+  base, the Bastion about 3.5× and the Tyrant about 4×. The Tyrant is about 3.2 corvettes long, where the true
+  ratio is 5.3. The rules still measure from the bases,
   drawn underneath with their zone lines and shield badges. Models float clear of the table, and shots,
   impacts, explosions and tapping follow the bigger models. The engine glow is toned down on capital ships.
 - **Camera**: a low default angle. Follow mode (the default, remembered) glides close to each ship as it

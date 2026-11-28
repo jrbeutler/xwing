@@ -24,14 +24,14 @@ export const OBSTACLE_RULES: Record<ObstacleKind, ObstacleRule> = {
 
 export const SHIP_TYPES: Record<string, ShipType> = {
   kestrel: {
-    id: 'kestrel', name: 'Kestrel Fighter', size: 'small', class: 'fighter', cost: 19,
+    id: 'kestrel', name: 'Kestrel Fighter', size: 'small', class: 'fighter', cost: 19, lengthM: 12,
     primaries: [{ arc: 'front', attack: 3 }], agility: 2, hull: 4, shields: 2,
     actions: [{ type: 'focus' }, { type: 'lock' }, { type: 'barrelRoll' }],
     dial: parseDial('1BL:b 1S:b 1BR:b 2TL:w 2BL:b 2S:b 2BR:b 2TR:w 3TL:w 3BL:w 3S:b 3BR:w 3TR:w 4S:w 4K:r'),
     slots: ['cannon', 'torpedo', 'droid', 'modification'],
   },
   wasp: {
-    id: 'wasp', name: 'Wasp Interceptor', size: 'small', class: 'fighter', cost: 17,
+    id: 'wasp', name: 'Wasp Interceptor', size: 'small', class: 'fighter', cost: 17, lengthM: 9,
     primaries: [{ arc: 'front', attack: 3 }], agility: 3, hull: 3, shields: 0,
     // Barrel roll → red Evade: dodge, then brace.
     actions: [{ type: 'focus' }, { type: 'evade' }, { type: 'lock' }, { type: 'barrelRoll', linked: { type: 'evade', red: true } }, { type: 'boost' }],
@@ -39,7 +39,7 @@ export const SHIP_TYPES: Record<string, ShipType> = {
     slots: ['sensor', 'modification'],
   },
   bulwark: {
-    id: 'bulwark', name: 'Bulwark Gunship', size: 'medium', class: 'freighter', cost: 28,
+    id: 'bulwark', name: 'Bulwark Gunship', size: 'medium', class: 'freighter', cost: 28, lengthM: 38,
     primaries: [{ arc: 'front', attack: 3 }, { arc: 'rear', attack: 2 }], agility: 1, hull: 7, shields: 3,
     // Reinforce: brace the front or rear half against attacks from that side. Coordinate: the command ship
     // lets a nearby friend act at once.
@@ -51,7 +51,7 @@ export const SHIP_TYPES: Record<string, ShipType> = {
   // It picks up pilots who ejected (Recover) and braces against fire (Reinforce). It doesn't count as one of the
   // squadron's ships: when the last fighter is gone, the mission is lost.
   medic: {
-    id: 'medic', name: 'Medevac Tender', size: 'medium', class: 'freighter', cost: 0, campaignOnly: true,
+    id: 'medic', name: 'Medevac Tender', size: 'medium', class: 'freighter', cost: 0, lengthM: 60, campaignOnly: true,
     primaries: [], agility: 1, hull: 10, shields: 6,
     actions: [{ type: 'recover' }, { type: 'reinforce' }, { type: 'evade' }],
     // Slow, but it can turn tight and come about (a red K-turn) to reach a pod behind it.
@@ -62,7 +62,7 @@ export const SHIP_TYPES: Record<string, ShipType> = {
   // 2 shields) but slow to turn, with a red barrel roll and Reload (recover an ordnance or bomb charge,
   // and hold fire that round).
   anvil: {
-    id: 'anvil', name: 'Anvil Bomber', size: 'small', class: 'bomber', cost: 16,
+    id: 'anvil', name: 'Anvil Bomber', size: 'small', class: 'bomber', cost: 16, lengthM: 16,
     primaries: [{ arc: 'front', attack: 2 }], agility: 1, hull: 6, shields: 2,
     actions: [{ type: 'focus' }, { type: 'lock' }, { type: 'barrelRoll', red: true }, { type: 'reload' }],
     dial: parseDial('1BL:b 1S:b 1BR:b 2TL:w 2BL:w 2S:b 2BR:w 2TR:w 3TL:r 3BL:w 3S:w 3BR:w 3TR:r 4S:r 4K:r'),
@@ -74,7 +74,7 @@ export const SHIP_TYPES: Record<string, ShipType> = {
   // enemy at range 1-2 in that arc, and it carries missiles, torpedoes, a turret and devices. Focus and Lock
   // link to Rotate, and its sensors give it Calculate.
   wayfarer: {
-    id: 'wayfarer', name: 'Wayfarer Light Freighter', size: 'medium', class: 'freighter', cost: 17,
+    id: 'wayfarer', name: 'Wayfarer Light Freighter', size: 'medium', class: 'freighter', cost: 17, lengthM: 30,
     primaries: [{ arc: 'turret', attack: 2 }], agility: 2, hull: 3, shields: 2,
     actions: [
       { type: 'focus', linked: { type: 'rotateArc' } }, { type: 'lock', linked: { type: 'rotateArc' } },
@@ -87,7 +87,7 @@ export const SHIP_TYPES: Record<string, ShipType> = {
   // agile (agility 3), white focus/evade/lock/barrel roll/boost, a blue-heavy dial with 5-straight and red loops.
   // Boost → red Focus: dive in and line up the shot.
   javelin: {
-    id: 'javelin', name: 'Javelin Interceptor', size: 'small', class: 'fighter', cost: 16,
+    id: 'javelin', name: 'Javelin Interceptor', size: 'small', class: 'fighter', cost: 16, lengthM: 10,
     primaries: [{ arc: 'front', attack: 2 }], agility: 3, hull: 2, shields: 2,
     actions: [{ type: 'focus' }, { type: 'evade' }, { type: 'lock' }, { type: 'barrelRoll' }, { type: 'boost', linked: { type: 'focus', red: true } }],
     dial: parseDial('1TL:w 1TR:w 2TL:b 2BL:b 2S:b 2BR:b 2TR:b 3SL:r 3TL:w 3BL:w 3S:b 3BR:w 3TR:w 3SR:r 4S:b 5S:b 5K:r'),

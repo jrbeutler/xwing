@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, type BaseSize, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, type FleetShipDef, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
@@ -24,16 +24,17 @@ export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 const DIE_HEX: Record<DieColor, number> = { red: 0xff4d4d, blue: 0x4aa3ff, black: 0xd8dde8 };
 const SHIP_HEIGHT = 14;
 /**
- * Model length as a multiple of base length. Like tabletop miniatures the models overhang their bases (the rules
- * still measure from the bases, drawn underneath), and big ships are exaggerated so a flagship towers over its
- * escorts.
+ * How long a hull's model is drawn, in mm, from its story length. Like tabletop miniatures the models overhang their
+ * bases (the rules still measure from the bases, drawn underneath). Sizes follow the story lengths, squeezed (power
+ * 0.7) so they fit the table: a 150 m corvette is 142 mm (2× its base) and an 800 m dreadnought about 3.2 times
+ * that, where the true ratio is 5.3.
  */
-export const MODEL_SCALE: Record<BaseSize, number> = { small: 2.0, medium: 2.3, large: 2.8 };
+export const modelLength = (d: FleetShipDef) => 142 * (d.lengthM / 150) ** 0.7;
 
 /** Register the fleet hulls' library models, sized to their bases. */
 let modelsReady: Promise<unknown> | null = null;
 export function loadFleetModels() {
-  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, BASES[d.size].l * MODEL_SCALE[d.size])));
+  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, modelLength(d))));
   return modelsReady;
 }
 
@@ -272,7 +273,7 @@ export class FleetScene {
     for (const e of engines) { e.userData.base *= 0.4; e.scale.setScalar(e.userData.base); }
     // Float the model clear of the table: its underside a little above the board.
     const box = new THREE.Box3().setFromObject(model);
-    const lift = -box.min.y + 6 + (BASES[defOf(s).size].l * MODEL_SCALE[defOf(s).size]) * 0.04;
+    const lift = -box.min.y + 6 + modelLength(defOf(s)) * 0.04;
     model.position.y = lift;
     root.add(model);
     const base = new THREE.Group();

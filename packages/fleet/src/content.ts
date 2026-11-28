@@ -43,7 +43,7 @@ const deg = (d: number) => (d * Math.PI) / 180;
 export const FLEET_SHIPS: Record<string, FleetShipDef> = {
   // ---- Coalition: fast, shielded, long-range ----
   lancer: {
-    id: 'lancer', name: 'Lancer Corvette', role: 'Fast escort, guns on the sides', faction: 'coalition', size: 'small',
+    id: 'lancer', name: 'Lancer Corvette', role: 'Fast escort, guns on the sides', faction: 'coalition', size: 'small', lengthM: 150,
     points: 44, hull: 5, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 2], [0, 1, 2], [0, 1, 1, 2]],
     zones: {
@@ -55,7 +55,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['evade', 'evade', 'redirect'], arcs: { front: deg(42), rear: deg(48) }, model: 'cruiser-1',
   },
   warden: {
-    id: 'warden', name: 'Warden Frigate', role: 'Steady line ship, strong broadsides', faction: 'coalition', size: 'medium',
+    id: 'warden', name: 'Warden Frigate', role: 'Steady line ship, strong broadsides', faction: 'coalition', size: 'medium', lengthM: 300,
     points: 66, hull: 6, command: 2, squadron: 2, engineering: 4,
     speedChart: [[2], [1, 1], [0, 1, 1]],
     zones: {
@@ -67,7 +67,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['brace', 'redirect', 'evade'], arcs: { front: deg(48), rear: deg(46) }, model: 'cruiser-3',
   },
   bastion: {
-    id: 'bastion', name: 'Bastion Cruiser', role: 'Flagship, heavy shields and long guns', faction: 'coalition', size: 'large',
+    id: 'bastion', name: 'Bastion Cruiser', role: 'Flagship, heavy shields and long guns', faction: 'coalition', size: 'large', lengthM: 650,
     points: 104, hull: 10, command: 3, squadron: 3, engineering: 6,
     speedChart: [[1], [0, 1], [0, 1, 1]],
     zones: {
@@ -80,7 +80,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
   },
   // ---- Syndicate: tough hulls, brawlers that want close range ----
   cutter: {
-    id: 'cutter', name: 'Cutter Raider', role: 'Fast brawler, hits hard up close', faction: 'syndicate', size: 'small',
+    id: 'cutter', name: 'Cutter Raider', role: 'Fast brawler, hits hard up close', faction: 'syndicate', size: 'small', lengthM: 140,
     points: 40, hull: 5, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 1], [0, 1, 2], [0, 1, 1, 1]],
     zones: {
@@ -92,7 +92,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['evade', 'brace'], arcs: { front: deg(45), rear: deg(45) }, model: 'destroyer-1',
   },
   marauder: {
-    id: 'marauder', name: 'Marauder Gunship', role: 'Armoured gunship, a heavy bow', faction: 'syndicate', size: 'medium',
+    id: 'marauder', name: 'Marauder Gunship', role: 'Armoured gunship, a heavy bow', faction: 'syndicate', size: 'medium', lengthM: 280,
     points: 58, hull: 7, command: 2, squadron: 1, engineering: 3,
     speedChart: [[2], [1, 1], [0, 1, 1]],
     zones: {
@@ -104,7 +104,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['brace', 'redirect'], arcs: { front: deg(50), rear: deg(45) }, model: 'destroyer-2',
   },
   tyrant: {
-    id: 'tyrant', name: 'Tyrant Dreadnought', role: 'Flagship, a wall of guns at the bow', faction: 'syndicate', size: 'large',
+    id: 'tyrant', name: 'Tyrant Dreadnought', role: 'Flagship, a wall of guns at the bow', faction: 'syndicate', size: 'large', lengthM: 800,
     points: 112, hull: 10, command: 3, squadron: 2, engineering: 4,
     speedChart: [[1], [0, 1], [0, 1, 1]],
     zones: {

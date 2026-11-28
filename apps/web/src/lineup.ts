@@ -7,25 +7,22 @@ import { loadShipModels } from './shipAsset';
 import { buildShip } from './visuals';
 import { MODEL_SCALE } from './scene';
 import { loadFleetModels } from './fleet/fleetScene';
+import { SHIP_TYPES } from '@xw/engine';
+import { FLEET_SHIPS } from '@xw/fleet';
 
 const mode = new URLSearchParams(location.search).get('mode') ?? 'table';
 const focus = new URLSearchParams(location.search).get('focus');
-// [type id, label, group, story length in metres]
-const SHIPS: [string, string, string, number][] = [
-  ['javelin', 'Javelin Interceptor', 'Fighter', 10],
-  ['wasp', 'Wasp Interceptor', 'Fighter', 9],
-  ['kestrel', 'Kestrel Fighter', 'Fighter', 12],
-  ['anvil', 'Anvil Bomber', 'Bomber', 16],
-  ['wayfarer', 'Wayfarer Light Freighter', 'Freighter', 30],
-  ['bulwark', 'Bulwark Gunship', 'Freighter', 38],
-  ['medic', 'Medevac Tender', 'Freighter', 60],
-  ['fleet-cutter', 'Cutter Raider', 'Corvette', 140],
-  ['fleet-lancer', 'Lancer Corvette', 'Corvette', 150],
-  ['fleet-marauder', 'Marauder Gunship', 'Frigate', 280],
-  ['fleet-warden', 'Warden Frigate', 'Frigate', 300],
-  ['fleet-bastion', 'Bastion Cruiser', 'Capital ship', 650],
-  ['fleet-tyrant', 'Tyrant Dreadnought', 'Capital ship', 800],
+// [type id, group]; names and story lengths come from the content (ShipType.lengthM, FleetShipDef.lengthM).
+const GROUPS: [string, string][] = [
+  ['javelin', 'Fighter'], ['wasp', 'Fighter'], ['kestrel', 'Fighter'], ['anvil', 'Bomber'],
+  ['wayfarer', 'Freighter'], ['bulwark', 'Freighter'], ['medic', 'Freighter'],
+  ['fleet-cutter', 'Corvette'], ['fleet-lancer', 'Corvette'], ['fleet-marauder', 'Frigate'], ['fleet-warden', 'Frigate'],
+  ['fleet-bastion', 'Capital ship'], ['fleet-tyrant', 'Capital ship'],
 ];
+const SHIPS: [string, string, string, number][] = GROUPS.map(([id, group]) => {
+  const d = id.startsWith('fleet-') ? FLEET_SHIPS[id.slice(6)] : SHIP_TYPES[id];
+  return [id, d.name, group, d.lengthM];
+});
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(devicePixelRatio);
