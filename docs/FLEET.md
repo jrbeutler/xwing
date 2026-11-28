@@ -1,0 +1,325 @@
+# Fleet battles: plan
+
+Status: planning. Nothing is built yet. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
+battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
+the rules and the feel. After that it gets combined with the squadron game in missions and the campaign
+(`docs/MISSIONS.md`, **Layers**).
+
+Decisions so far:
+- **Built for a screen, not a tabletop port.** Keep the rules that make fleet battles distinct: hull zones, the
+  command dial stack, slow ships committed to a speed, defense tokens, alternating activations. The screen does
+  the measuring, bookkeeping and suggestions; rules that only exist because of physical components are dropped.
+- **Armada scale on the fleet table**: a 3'×6' table, Armada-sized bases, its range and distance rulers.
+  Fighters are tokens at the same exaggerated scale, as in Armada.
+- **A capital ship in a squadron battle is to scale with the fighters**: huge, a moving piece of terrain
+  hundreds of mm long on the 3'×3' table (see **Capital ships in squadron battles**). It's the same ship
+  definition with a different geometry scale; it isn't the fleet-table token.
+- **Movement uses dots to start**: the fighter game's "dots where you can end up" picker. The engine models
+  speed and yaw clicks underneath, so a jointed-tool UI can come later without engine changes.
+- **Shared code**: the seeded RNG, geometry, obstacles and the engine contract move into `packages/core`; dice
+  faces, combat, movement and phases are the fleet engine's own.
+- **Original content**: our own factions (Coalition, Syndicate), ship classes, upgrades and names, with the
+  rules adapted, the same way the squadron game treats X-Wing.
+
+## Scale and table
+
+| | Value |
+|---|---|
+| Table | 1829 × 914 mm (6'×3'), the long edges are the players' home edges |
+| Small / medium / large base | 43 × 71 / 63 × 102 / 77 × 129 mm |
+| Squadron token | 35 mm round base |
+| Range (attacks) | Close 0–123 mm, medium 123–187 mm, long 187–305 mm |
+| Distance (squadrons) | Bands 1–5 at 83, 122, 186, 236, 305 mm |
+| Speed segment | 70 mm per speed (the tool's joint length) |
+| Yaw click | 22.5° |
+| Rounds | 6 |
+
+All lengths are starting values from the physical rulers, kept in one table in `content.ts` and tuned in play
+(as the squadron game did with its range bands). Coordinates follow `docs/DESIGN.md` (**Coordinate
+conventions**), with the board 1829 mm wide.
+
+## Round structure
+
+1. **Command**: each ship secretly sets a command dial (see **Commands**). Simultaneous; hidden from the
+   opponent by `viewFor`.
+2. **Ship**: players alternate, one ship each, starting with the player who has initiative. Once one player
+   has no ships left to activate, the other activates the rest. A ship's activation:
+   1. **Reveal** the top dial: spend it now, or bank it as a token.
+   2. **Attack**: up to two attacks, each from a different hull zone.
+   3. **Maneuver**: move at its current speed (dots).
+3. **Squadron** (build step 3): players alternate, activating two squadrons at a time; each squadron moves *or*
+   attacks. Squadrons activated earlier by a Squadron command sit this phase out.
+4. **Status**: exhausted defense tokens are readied, and initiative passes to the other player.
+
+After round 6, or when one fleet has no ships left, the battle ends: **fleet points destroyed**, plus objective
+points once objectives exist (step 4). Ties go to the player who had the second initiative.
+
+## Ships
+
+```ts
+interface FleetShipDef {
+  id: string; name: string; faction: Faction; size: 'small' | 'medium' | 'large';
+  points: number;
+  hull: number;
+  command: number;          // dial stack depth (1-4)
+  squadron: number;         // squadrons a Squadron command activates
+  engineering: number;      // repair points
+  speedChart: number[][];   // speedChart[speed - 1][joint] = max yaw clicks at that joint; length = max speed
+  zones: Record<Zone, { shields: number; dice: DicePool }>;   // Zone = 'front' | 'left' | 'right' | 'rear'
+  antiSquadron: DicePool;   // e.g. { blue: 1 }
+  defense: DefenseToken[];  // e.g. ['brace', 'redirect', 'evade']
+  arcs: ArcLines;           // where the zone boundaries cross the base (per ship class)
+  model: string;            // library model id, e.g. 'cruiser-2'
+}
+type DicePool = { red?: number; blue?: number; black?: number };
+```
+
+First content: three hulls per faction (a small fast corvette, a medium frigate, a large cruiser) using
+the ten library models. Stats are placeholders for a balance pass, done by simulation as for upgrades.
+
+## Movement
+
+- A ship has a **speed** from 0 to its chart's maximum, and must move its full speed each activation. Speed
+  changes only through Navigate.
+- A move at speed *s* is a path of *s* segments joined end to end. At each joint the ship may turn up to the
+  chart's clicks (`speedChart[s-1][j]`), left or right, each joint on its own (S-curves are legal). The ship ends
+  at the end of the last segment, facing along it, so the swept path is well defined.
+- **Dots**: every legal combination of speed (current, or ±1 with Navigate) and clicks per joint is an end pose.
+  Each one gets a dot, coloured by speed, with the swept path shown while it's highlighted. Poses that land
+  within a few mm of each other are merged, and a ringed dot hides the alternative, as in the fighter game.
+  Navigate's extra click is folded in: the dots already include it when the ship spends Navigate.
+- **Overlaps**: if the final position overlaps another ship, the move is shortened a speed at a time until it
+  doesn't. The ship and the ship it hit each take 1 face-down damage. Squadrons in the way are moved aside
+  automatically (the engine picks the nearest free spot; the tabletop has the opponent place them).
+- **Off the table**: a ship that would end even partly off the table is destroyed. The planning dots mark those
+  moves, as the fighter game does for retreats.
+- **Obstacles** (step 4): asteroids deal a face-down damage card, debris 2 damage to shields or hull, and a
+  station repairs. Same obstacle shapes and code as the squadron game, at fleet size.
+
+## Attacks
+
+**Hull zones and arcs**: each ship's base is split into four zones by two lines across it (per class). A zone
+attacks into its own arc and is attacked through it.
+
+**Measuring** (the screen does all of it):
+- A zone can target an enemy zone that is inside its arc and in range. Range is measured between the closest
+  points of the two zones, inside the attacker's arc.
+- Line of sight runs between the zones' targeting points. If it crosses an obstacle or another ship, the attack
+  is **obstructed**: one fewer die.
+- The range sets which dice roll:
+  - **long**: red only;
+  - **medium**: red and blue;
+  - **close**: red, blue and black.
+
+**Dice** (eight faces each, a face table passed to the shared roller):
+
+| Die | Faces |
+|---|---|
+| Red | blank ×2, hit ×2, crit ×2, accuracy, double hit |
+| Blue | hit ×4, crit ×2, accuracy ×2 |
+| Black | blank ×2, hit ×4, hit + crit ×2 |
+
+**Sequence**:
+1. **Declare**: the attacking zone, the target ship and its zone, with the odds shown, as in the fighter game.
+2. **Roll** the pool.
+3. **Modify**: Concentrate Fire (add a die from the pool by dial, or reroll one by token), then upgrades
+   (step 4).
+4. **Accuracies**: each accuracy result locks one of the defender's defense tokens for this attack. The
+   attacker picks; the default suggestion is the token that would save the most damage.
+5. **Defend**: the defender spends any ready or exhausted tokens that aren't locked, at most one of each type:
+   - **Brace**: the total damage is halved, rounded up.
+   - **Redirect**: choose an adjacent zone. Damage can go to its shields instead, up to all of them.
+   - **Evade**: at long range cancel a die, at medium reroll a die, at close no effect.
+   - **Scatter** (squadrons, step 3): cancel every die.
+   - **Contain**: the critical effect doesn't apply.
+
+   A ready token becomes exhausted; spending an exhausted token discards it. The defender gets a prompt with a
+   suggested set and **Best defense** (the AI side and auto-defend use the same suggestion).
+6. **Damage**: hits and crits each deal 1, a double hit 2. Damage goes to the target zone's shields first, then
+   the hull (redirected damage goes to the chosen zone's shields). A ship is destroyed when its damage reaches
+   its hull value.
+7. **Critical**: with at least one crit and hull damage, the first damage card is dealt face up. Until damage
+   cards exist (step 4), all hull damage is plain damage.
+
+**Against squadrons** (step 3): a ship zone rolls its anti-squadron pool at close range only. After the
+attack, it may attack another squadron in the same arc and range, each squadron once.
+
+## Commands
+
+Four commands: **Navigate**, **Squadron**, **Concentrate Fire**, **Repair**.
+
+- **The stack**: a ship holds as many face-down dials as its command value. Round 1 sets the whole stack.
+  After that, each round adds one dial at the bottom, and the top one is revealed when the ship activates. A
+  big ship (command 3–4) commits rounds ahead; a corvette (command 1) decides every round.
+- **Dial or token**: at reveal, the dial can be **spent** (full effect, now) or **banked** as a token (weaker,
+  usable later). A ship holds at most as many tokens as its command value, one of each type. Spending a dial
+  and a matching token together gives both effects.
+
+| Command | Dial | Token |
+|---|---|---|
+| Navigate | Change speed by 1, and +1 yaw click at one joint, this activation | Change speed by 1 |
+| Squadron | Activate up to *squadron value* squadrons now: each moves and attacks (step 3) | Activate 1 |
+| Concentrate Fire | +1 die of a colour already in range, on one attack | Reroll 1 die |
+| Repair | Engineering points equal to the engineering value | Half, rounded up |
+
+Repair points:
+
+| Cost | Effect |
+|---|---|
+| 1 point | Move 1 shield to an adjacent zone (not above its maximum) |
+| 2 points | Recover 1 shield in any zone |
+| 3 points | Repair 1 hull damage (or discard a damage card, step 4) |
+
+Repair is spent in a small panel with a suggested plan (recover the most damaged zone facing the enemy first).
+
+**Screen help for the stack**: the ship card shows the stack as a queue (only to its owner). Round 2 onward
+asks only for the new bottom dial, defaulting to the last one set. A one-tap **Same for all** covers the common
+case. Simultaneous planning, the hot-seat hand-over screen and online play reuse the squadron game's
+`planning` decision.
+
+## Squadrons (build step 3)
+
+- **Tokens**, not fighters: speed, hull, defense tokens, an anti-squadron pool (vs squadrons) and a battery pool
+  (vs ships), plus keywords. Later, the campaign builds squadron tokens from roster fighters.
+- **Move**: anywhere within distance = speed. The screen shows the reachable disc; tap or drag to place.
+- **Engaged**: an enemy squadron at distance 1 engages it. An engaged squadron can't move, and can attack only
+  squadrons engaging it (not ships). **Heavy** squadrons don't engage.
+- **Attack**: at distance 1, against a squadron (anti-squadron pool) or a ship zone (battery pool). Hits on
+  ships count; crits only with **Bomber**.
+- **Keywords, first set**:
+
+| Keyword | Effect |
+|---|---|
+| Bomber | Crits count against ships, and the critical effect applies |
+| Escort | Engaged enemies must attack an Escort first |
+| Swarm | Reroll 1 die when another friendly squadron is engaged with the target |
+| Counter N | After being attacked by a squadron, attack it back with N blue dice |
+| Rogue | Moves and attacks in the same Squadron-phase activation |
+| Heavy | Doesn't engage |
+
+## What changes for the screen
+
+| Tabletop | Here |
+|---|---|
+| Rulers, maneuver tool, arc lines on bases | Measured by the engine; arcs, ranges and targetable zones drawn on demand; dots for moves |
+| Choosing tool clicks by hand | Dots for every legal end pose; Navigate's extra options folded in |
+| Physical dials and tokens | Stack queue on the ship card, "same as last" default |
+| Defender decides tokens with dice on the table | A prompt with a suggested set and **Best defense**; the AI and auto-defend use the same function |
+| Engineering-point bookkeeping | A repair panel with a suggested plan |
+| Opponent places overlapped squadrons | The engine places them at the nearest free spot |
+| Remembering exhausted / locked tokens | Shown on the ship card and in the attack prompt |
+
+Kept on purpose: hidden simultaneous command dials, alternating activation, a ship's committed speed, and the
+attacker's and defender's real choices (zone, target, accuracy locks, tokens), each with a suggestion that a
+player can override.
+
+## Engine
+
+### `packages/core` (refactor, step 0)
+Moved out of `packages/engine` unchanged, and re-exported from it so nothing else changes:
+- `rng.ts`;
+- `geometry.ts`;
+- obstacle shapes and placement;
+- a generic `roll(state, faces, n)` dice roller;
+- the engine-contract types (`Decision` shape, the log and `viewFor` conventions).
+
+The squadron engine keeps its own dice faces, combat and maneuvers.
+
+### `packages/fleet`
+Same contract as the squadron engine:
+
+```ts
+createFleetGame(setup) -> FleetState        // JSON, RNG as one integer
+apply(state, command) -> FleetState         // pure; throws on illegal commands
+state.pending: FleetDecision                // commandDials | activate | reveal | attack | defend | repair | maneuver | squadron
+state.log: FleetEvent[]                     // moved (swept path), attack (dice by colour, locks, tokens spent, damage per zone), destroyed, ...
+viewFor(state, player)                      // hides the opponent's dial stacks and the RNG
+```
+
+- **Commands**: `setDials`, `activate` (pick the ship to activate), `reveal` (spend or bank), `attack`,
+  `defend`, `repair`, `maneuver`, and later `squadron`.
+- **Files**: `content.ts` (hulls, dice, rulers), `geometry.ts` (zones, arcs, the maneuver tool), `combat.ts`,
+  `commands.ts`, `game.ts` (phases), `ai.ts`, `fleet.ts` (fleet building and points).
+- **Effects as data**: upgrades and commanders use the squadron engine's pattern (step 4): a fleet effect kind
+  list of its own, interpreted in one place, with no checks by id in the rules.
+
+### AI
+- **Commands**: plan the stack from a forecast. Navigate when the current speed won't bring a good zone to
+  bear next round, Concentrate Fire when targets are likely, Repair when a facing zone is down. Bank tokens
+  when the dial isn't needed this activation.
+- **Activation order**: activate the ship with the best shot now, or hold a ship that would rather move after
+  the enemy (the "last activation" play).
+- **Attacks**: choose zone pairs by expected damage, preferring zones whose shields are already down.
+- **Maneuver**: score each dot by the next round's arcs (own guns on target, own weak zones away from enemy
+  arcs), collisions and the table edge, using the same simulate-and-score approach as `ai.ts`.
+- **Defense**: the shared suggestion function.
+
+### Tests
+- Measuring: arcs, zone-to-zone range, obstruction.
+- Dice: face distributions.
+- Movement: every chart entry gives legal poses, overlaps shorten the move.
+- Commands: the stack, tokens, limits.
+- Each defense token.
+- Whole battles played AI-vs-AI to an end, with seeded replays (same seed and commands, same events).
+
+## Client
+
+- **A Fleet battle entry** on the start menu, with a fleet builder (points budget, pick hulls; upgrades in
+  step 4) and Quick fleet battle.
+- **The table**: 6'×3' with a camera that frames the long table in landscape and follows the active ship on
+  phones. The library models are scaled to their bases.
+- **Ship cards**: shields per zone (four pips around a hull silhouette), hull, speed, the dial stack and tokens,
+  and defense tokens (ready, exhausted, discarded).
+- **Phases**: the command stack screen, an activation picker, the reveal prompt (spend or bank), attack
+  targeting (tap a zone, then a target zone; odds shown), the defend and repair prompts, and maneuver dots.
+- **VFX**: turbolaser bolts by die colour, shield flares on the zone hit, hull sparks; reuse `docs/VFX.md`.
+- **Online and hot seat**: the same plumbing as the squadron game. Only the command phase needs the hand-over
+  screen.
+
+## Capital ships in squadron battles
+
+When a capital ship appears in a squadron battle (a strike on a corvette, escorting a frigate, a carrier's
+deck), it's **to scale with the fighters**. A fighter base of 40 mm stands for roughly a 12 m starfighter, so
+a corvette is roughly 400–500 mm long and a cruiser fills much of the 3'×3' table.
+
+Rules there are the squadron game's, extended:
+- The ship's hull zones become separately targetable sections with their own shields.
+- Turrets and subsystems (shield generator, hangar, bridge) are targets with their own hull.
+- It moves on a scripted course and fires its turrets by script or a simple AI.
+
+It reuses the fleet definition's identity, zone layout and model, scaled up. Fleet dice and fleet movement are
+not used. Its scale on the fighter table is an open question (true to scale may be too big to play around),
+so it gets a scale factor in content.
+
+## Build steps
+
+0. **Core split**: `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
+   engine re-exports them and its tests pass unchanged.
+1. **Ships only, playable**:
+   - hulls, zones and shields; the three dice; Brace, Redirect and Evade;
+   - speed and clicks with dots, overlaps;
+   - two attacks per activation, alternating activation, 6 rounds, points win;
+   - no command dials: speed changes by ±1 freely, once per activation, as a stand-in for Navigate;
+   - a basic AI, the client table, ship cards and prompts, three hulls a side;
+   - AI-vs-AI test battles.
+2. **Commands**: the dial stack, spend or bank, tokens, the four commands (Squadron does nothing until
+   step 3), the repair panel, and the AI planning dials.
+3. **Squadrons**: tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
+   for them.
+4. **Depth**:
+   - damage cards;
+   - upgrades and commanders through effects as data;
+   - a fleet builder with points;
+   - obstacles and deployment;
+   - objectives (a first three: an assault, a defense, a navigation one);
+   - online play.
+5. **Linking layers**: capital ships in squadron battles, then fleet ↔ squadron outcomes in missions and the
+   campaign (`docs/MISSIONS.md`).
+
+## Open questions
+
+- Speed chart values and the yaw click size for our hulls, and whether the dots stay readable with 4 joints
+  of options (fall back to the tool UI if not).
+- Defense prompt pacing in fast games: always ask, or auto-defend by default with a setting?
+- Fleet points budget for the first quick battle (two or three ships a side).
+- Capital-ship scale factor on the squadron table.
