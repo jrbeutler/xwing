@@ -144,8 +144,12 @@ export type FleetEvent =
   | { type: 'destroyed'; shipId: string }
   | { type: 'over'; winner: PlayerId | null; score: Record<PlayerId, number> };
 
+export interface Table { w: number; h: number }
+
 export interface FleetState {
   rng: number;
+  /** The table, in mm (6'×3' by default). */
+  table: Table;
   round: number;
   maxRounds: number;
   phase: 'command' | 'ship' | 'over';
@@ -176,6 +180,8 @@ export interface FleetSetup {
   players: FleetPlayer[];
   /** Each player's ships, by type id; placed along their home edge. */
   fleets: Record<PlayerId, string[]>;
+  /** The table, in mm (default 6'×3'). */
+  table?: Table;
   /** Starting speed (default 2, capped by each ship's top speed). */
   speed?: number;
   maxRounds?: number;

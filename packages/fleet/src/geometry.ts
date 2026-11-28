@@ -4,7 +4,7 @@ import {
   toWorld, vec, type Polygon, type Pose, type Vec2,
 } from '@xw/core';
 import { BASES, DICE_AT, RANGE, RANGE_ORDER, SPEED_SEGMENT, TABLE, YAW_CLICK, FLEET_SHIPS } from './content';
-import type { DicePool, FleetShip, FleetShipDef, RangeBand, Zone } from './types';
+import type { DicePool, FleetShip, FleetShipDef, RangeBand, Table, Zone } from './types';
 
 export const defOf = (s: Pick<FleetShip, 'typeId'>): FleetShipDef => FLEET_SHIPS[s.typeId];
 export const baseOf = (s: Pick<FleetShip, 'typeId'>) => BASES[defOf(s).size];
@@ -130,8 +130,8 @@ export function toolPath(s: Pick<FleetShip, 'typeId'>, pose: Pose, clicks: numbe
 }
 
 /** Whether a ship at a pose is wholly on the table. */
-export function onTable(s: Pick<FleetShip, 'typeId'>, pose: Pose): boolean {
-  return shipPolygon(s, pose).every((p) => p.x >= 0 && p.x <= TABLE.w && p.y >= 0 && p.y <= TABLE.h);
+export function onTable(s: Pick<FleetShip, 'typeId'>, pose: Pose, table: Table = TABLE): boolean {
+  return shipPolygon(s, pose).every((p) => p.x >= 0 && p.x <= table.w && p.y >= 0 && p.y <= table.h);
 }
 
 export const shipsOverlap = (a: Pick<FleetShip, 'typeId'>, ap: Pose, b: Pick<FleetShip, 'typeId'>, bp: Pose) =>

@@ -1,12 +1,12 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, COMMANDS, FLEET_SHIPS, ZONES, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  ADJACENT, COMMANDS, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
-import { FleetScene, loadFleetModels } from './fleetScene';
+import { FleetScene, loadFleetModels, setTableSize } from './fleetScene';
 import { ask } from '../dialog';
 import { handoff, hideHandoff } from '../handoff';
 
@@ -30,7 +30,7 @@ const cmdChip = (c: Command | 'hidden', extra = '') => c === 'hidden' ? `<span c
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
 
-interface FleetChoice { versus: 'ai' | 'human'; budget: number; fleets: Record<'p1' | 'p2', string[]> }
+interface FleetChoice { versus: 'ai' | 'human'; budget: number; table: TableSize; fleets: Record<'p1' | 'p2', string[]> }
 
 function loadChoice(): FleetChoice {
   try {
@@ -38,10 +38,11 @@ function loadChoice(): FleetChoice {
     if (c && c.fleets?.p1 && c.fleets?.p2) {
       c.fleets.p1 = c.fleets.p1.filter((t) => FLEET_SHIPS[t]);
       c.fleets.p2 = c.fleets.p2.filter((t) => FLEET_SHIPS[t]);
+      if (!TABLE_SIZES[c.table]) c.table = '6x3';
       return c;
     }
   } catch { /* none saved */ }
-  return { versus: 'ai', budget: 200, fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] } };
+  return { versus: 'ai', budget: 200, table: '6x3', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] } };
 }
 const saveChoice = (c: FleetChoice) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } };
 const fleetPoints = (types: string[]) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0);
@@ -110,12 +111,15 @@ export function openFleet(back: () => void) {
       <div class="fl-row">
         <div class="fl-seg"><button class="opt mini ${choice.versus === 'ai' ? 'confirm' : ''}" data-vs="ai">vs AI</button><button class="opt mini ${choice.versus === 'human' ? 'confirm' : ''}" data-vs="human">2 players</button></div>
         <label>Fleet points <select id="fl-budget">${[150, 200, 250, 300].map((b) => `<option ${b === choice.budget ? 'selected' : ''}>${b}</option>`).join('')}</select></label>
+        <label>Table <select id="fl-table">${(Object.keys(TABLE_SIZES) as TableSize[]).map((t) => `<option value="${t}" ${t === choice.table ? 'selected' : ''}>${TABLE_SIZES[t].label}</option>`).join('')}</select></label>
+        <small class="hint fl-tablehint">${choice.table === '6x3' ? 'The full table: room to maneuver.' : 'A smaller table: contact comes sooner and the edges are closer. Suits two or three ships a side.'}</small>
       </div>
       <div class="fl-fleets">${side('p1', 'coalition')}${side('p2', 'syndicate')}</div>
       <div class="fl-row"><button class="opt mini" id="fl-back">Back</button><button class="go" id="fl-start" ${ok ? '' : 'disabled'}>Start battle</button></div>
     </div>`;
     root.querySelectorAll<HTMLButtonElement>('[data-vs]').forEach((b) => b.onclick = () => { choice.versus = b.dataset.vs as FleetChoice['versus']; draw(); });
     root.querySelector<HTMLSelectElement>('#fl-budget')!.onchange = (e) => { choice.budget = Number((e.target as HTMLSelectElement).value); draw(); };
+    root.querySelector<HTMLSelectElement>('#fl-table')!.onchange = (e) => { choice.table = (e.target as HTMLSelectElement).value as TableSize; draw(); };
     root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => { choice.fleets[b.dataset.side as 'p1'].push(b.dataset.add!); draw(); });
     root.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => b.onclick = () => {
       const l = choice.fleets[b.dataset.side as 'p1'];
@@ -141,18 +145,35 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
-    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰</button><span class="fl-round"></span><span class="fl-turn"></span></header>
+    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰</button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button></header>
     <aside class="fl-panel"><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log"></section>
     <div class="fl-banner"></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
-      <button class="opt" data-m="view">Overview</button>
       <button class="opt" data-m="leave">Leave battle</button>
     </div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const table = TABLE_SIZES[choice.table] ?? TABLE_SIZES['6x3'];
+  setTableSize(table);
   const scene = new FleetScene($('.fl-view'));
+  const viewBtn = $<HTMLButtonElement>('.fl-viewbtn');
+  try { if (localStorage.getItem('xw-fleet-cam') === 'overview') scene.camMode = 'overview'; } catch { /* storage unavailable */ }
+  const drawViewBtn = () => {
+    viewBtn.textContent = scene.camMode === 'follow' ? 'Overview' : 'Follow';
+    viewBtn.title = scene.camMode === 'follow' ? 'Show the whole table' : 'Follow each ship as it acts';
+  };
+  drawViewBtn();
+  viewBtn.onclick = () => {
+    scene.camMode = scene.camMode === 'follow' ? 'overview' : 'follow';
+    try { localStorage.setItem('xw-fleet-cam', scene.camMode); } catch { /* storage unavailable */ }
+    drawViewBtn();
+    const focus = state.active ? state.ships.find((x) => x.id === state.active!.shipId) : null;
+    if (scene.camMode === 'follow' && focus) void scene.focusShip(focus); else void scene.overview(true);
+  };
+  /** During an attack in follow mode: how to glide back after the damage. */
+  let restoreCam: (() => Promise<void>) | null = null;
   const decisionEl = $('.fl-decision'), cardEl = $('.fl-card'), logEl = $('.fl-log'), bannerEl = $('.fl-banner');
   const roundEl = $('.fl-round'), turnEl = $('.fl-turn'), menuEl = $('.fl-menu');
   decisionEl.innerHTML = '<p class="hint">Loading ships…</p>';
@@ -173,7 +194,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   const pendingPlayer = () => { const p = state.pending; return !p ? null : p.kind === 'commands' ? p.players[0] : p.player; };
 
   const newGame = () => {
-    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets });
+    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets, table: { w: table.w, h: table.h } });
     shown = 0;
     scene.clearShips();
     scene.clearOverlay();
@@ -198,7 +219,6 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const m = b.dataset.m;
     if (m === 'speed') { scene.speed = scene.speed === 1 ? 2 : 1; b.innerHTML = `Animation speed: <b>${scene.speed}×</b>`; return; }
     menuEl.hidden = true;
-    if (m === 'view') scene.overview();
     if (m === 'leave' && (state.phase === 'over' || await ask('Leave this battle?', 'Leave'))) leave();
   });
 
@@ -237,6 +257,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       case 'activate': {
         log(`${shipName(e.shipId)} activates.`);
         cardShip = e.shipId;
+        if (scene.camMode === 'follow') await scene.focusShip(shipById(state, e.shipId));
         break;
       }
       case 'attack': {
@@ -244,6 +265,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         scene.clearOverlay();
         scene.highlightZone(a, e.from, 0xffffff, 0.35);
         scene.highlightZone(d, e.zone, 0xff5a5a, 0.5);
+        if (scene.camMode === 'follow') restoreCam = await scene.cinematic(a, d);
         await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color));
         log(`${shipName(e.attacker)} fires from its ${ZONE_NAME[e.from]} at ${shipName(e.defender)}'s ${ZONE_NAME[e.zone]} (${e.range}${e.obstructed ? ', obstructed' : ''}): ${e.dice.map((x) => dieChip(x)).join('')}`);
         break;
@@ -266,6 +288,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
         syncScene();
         scene.clearOverlay();
+        if (restoreCam) { await pause(500); const back = restoreCam; restoreCam = null; await back(); }
         break;
       }
       case 'moved': {
@@ -327,6 +350,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     if (state.phase === 'over') { decisionEl.innerHTML = ''; showCard(); return showOver(); }
     const p = state.pending!;
     if (p.kind === 'commands') {
+      if (scene.camMode === 'follow' && state.round > 1 && p.players.length === state.players.length) void scene.overview(true);
       const ai = p.players.find(isAi);
       if (ai) { act(fleetDecide({ ...state, pending: { kind: 'commands', players: [ai] } })); return; }
       const who = p.players[0];

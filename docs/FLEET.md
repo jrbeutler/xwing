@@ -372,6 +372,20 @@ so it gets a scale factor in content.
   - **Ship card**: shows the stack (only to its owner) and the tokens.
   - **Log and banners**: for reveals, repairs and rerolls.
 
+## As built: bigger ships, camera and table sizes
+
+- **Models overhang their bases**, like tabletop miniatures, and big ships are exaggerated: small 2.0×, medium
+  2.3× and large 2.8× base length (`MODEL_SCALE` in `fleetScene.ts`). The rules still measure from the bases,
+  drawn underneath with their zone lines and shield badges. Models float clear of the table, and shots,
+  impacts, explosions and tapping follow the bigger models. The engine glow is toned down on capital ships.
+- **Camera**: a low default angle. Follow mode (the default, remembered) glides close to each ship as it
+  activates, films each attack from beside and behind the attacker looking past it at the target, and glides
+  back after the damage. The command phase shows the whole table. **Overview / Follow** in the top bar switches
+  modes. Moves are slower and the ships lean into turns.
+- **Table size** (fleet builder): 6'×3', 4'×3' or 3'×3' (`TABLE_SIZES`). `FleetState.table` drives deployment
+  (ships closer together on narrow tables), leaving the table, and the AI's edge checks. In the balance run
+  no ship leaves the table on any size.
+
 ## Build steps
 
 0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron

@@ -6,7 +6,7 @@ import { DEPLOY_DEPTH, FACES, FLEET_SHIPS, MAX_ROUNDS, TABLE, topSpeed } from '.
 import { accuracies, attackOptions, checkSpends, resolveDefense, rollPool, spendableTokens } from './combat';
 import { applyRepairs, canBank, dialsNeeded, hasToken, navigateAllowance, repairCost, repairPoints, repairTokenPoints } from './commands';
 import { defOf, onTable, shipsOverlap, toolPath } from './geometry';
-import type { Command, FleetCommand, FleetSetup, FleetShip, FleetState, PlayerId, Zone } from './types';
+import type { Table, Command, FleetCommand, FleetSetup, FleetShip, FleetState, PlayerId, Zone } from './types';
 import { COMMANDS, ZONES } from './types';
 
 export const opponentOf = (s: Pick<FleetState, 'players'>, id: PlayerId) => s.players.find((p) => p.id !== id)!.id;
@@ -18,20 +18,21 @@ export const shipById = (s: FleetState, id: string) => {
 };
 
 /** Where a player's ships start: spread along their home edge, facing the enemy. */
-export function deployPoses(count: number, home: 'near' | 'far') {
-  const gap = 340;
+export function deployPoses(count: number, home: 'near' | 'far', table: Table = TABLE) {
+  const gap = Math.min(340, table.w / (count + 0.5));
   return Array.from({ length: count }, (_, i) => {
-    const x = TABLE.w / 2 + (i - (count - 1) / 2) * gap;
-    return home === 'near' ? { x, y: DEPLOY_DEPTH, h: Math.PI / 2 } : { x: TABLE.w - x, y: TABLE.h - DEPLOY_DEPTH, h: -Math.PI / 2 };
+    const x = table.w / 2 + (i - (count - 1) / 2) * gap;
+    return home === 'near' ? { x, y: DEPLOY_DEPTH, h: Math.PI / 2 } : { x: table.w - x, y: table.h - DEPLOY_DEPTH, h: -Math.PI / 2 };
   });
 }
 
 export function createFleetGame(setup: FleetSetup): FleetState {
   if (setup.players.length !== 2) throw new Error('a fleet battle needs two players');
   const ships: FleetShip[] = [];
+  const table = setup.table ?? { w: TABLE.w, h: TABLE.h };
   setup.players.forEach((p, pi) => {
     const types = setup.fleets[p.id] ?? [];
-    const poses = deployPoses(types.length, pi === 0 ? 'near' : 'far');
+    const poses = deployPoses(types.length, pi === 0 ? 'near' : 'far', table);
     types.forEach((typeId, i) => {
       const def = FLEET_SHIPS[typeId];
       if (!def) throw new Error(`no fleet ship ${typeId}`);
@@ -49,7 +50,7 @@ export function createFleetGame(setup: FleetSetup): FleetState {
   });
   const first = setup.players[0].id;
   const s: FleetState = {
-    rng: (setup.seed | 0) || 1, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'command',
+    rng: (setup.seed | 0) || 1, table, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'command',
     players: setup.players, first, turn: first, ships, active: null, attack: null, pending: null,
     log: [{ type: 'round', round: 1 }], result: null,
   };
@@ -135,7 +136,7 @@ export function resolveManeuver(s: FleetState, ship: FleetShip, clicks: number[]
     const hit = others.find((o) => shipsOverlap(ship, final, o, o.pose));
     if (hit && k > 0) { collided ??= hit.id; continue; }
     if (hit) collided ??= hit.id; // even speed 0 overlaps: stays put (can only happen if placed overlapping)
-    return { final, path, shortened: clicks.length - k, collided, offTable: !onTable(ship, final) };
+    return { final, path, shortened: clicks.length - k, collided, offTable: !onTable(ship, final, s.table) };
   }
   throw new Error('unreachable');
 }

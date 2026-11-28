@@ -1,10 +1,12 @@
 // Fleet balance by simulation: AI against AI across faction matchups (each one from both seats), reporting
 // how often each hull is destroyed, how many points it gives away on average, and wins by faction.
 //
-//   npx vite-node packages/fleet/scripts/balance.ts -- [games per matchup]
-import { apply, createFleetGame, defOf, fleetDecide, pointsScored } from '../src/index';
+//   npx vite-node packages/fleet/scripts/balance.ts -- [games per matchup] [6x3|4x3|3x3]
+import { apply, createFleetGame, defOf, fleetDecide, pointsScored, TABLE_SIZES, type TableSize } from '../src/index';
 
 const games = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) ?? 12);
+const size = (process.argv.slice(2).find((a) => a in TABLE_SIZES) ?? '6x3') as TableSize;
+const table = { w: TABLE_SIZES[size].w, h: TABLE_SIZES[size].h };
 const players = [{ id: 'p1', name: 'A', faction: 'coalition' as const }, { id: 'p2', name: 'B', faction: 'syndicate' as const }];
 const matchups = [['bastion,lancer', 'tyrant,cutter'], ['warden,lancer,lancer', 'marauder,cutter,cutter'], ['bastion,warden', 'tyrant,marauder']];
 const stats: Record<string, { n: number; dead: number; given: number }> = {};
@@ -12,7 +14,7 @@ const wins: Record<string, number> = { coalition: 0, syndicate: 0, draw: 0 };
 const cmds: Record<string, number> = {};
 let offTable = 0, collisions = 0;
 for (const [c, sy] of matchups) for (const [a, b] of [[c, sy], [sy, c]]) for (let seed = 1; seed <= games; seed++) {
-  let s = createFleetGame({ seed, players, fleets: { p1: a.split(','), p2: b.split(',') } });
+  let s = createFleetGame({ seed, players, table, fleets: { p1: a.split(','), p2: b.split(',') } });
   while (s.pending) s = apply(s, fleetDecide(s));
   for (const e of s.log) {
     if (e.type === 'moved' && e.offTable) offTable++;

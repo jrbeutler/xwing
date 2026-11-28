@@ -1,4 +1,4 @@
-// Three.js view of a fleet battle: the 6'×3' table, capital ships on their bases with hull zones and shields,
+// Three.js view of a fleet battle: the table (6'×3' or smaller), capital ships on their bases with hull zones and shields,
 // arcs, maneuver dots, and the animations for moves and shots. No rules: it draws what the engine says.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -9,23 +9,31 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  BASES, FLEET_SHIPS, RANGE, TABLE, ZONES, type BaseSize, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
 import { bakeBoardTexture, buildShip, buildSky, glowTexture, hot } from '../visuals';
 
-const W = TABLE.w, H = TABLE.h;
+let W: number = TABLE.w, H: number = TABLE.h;
+/** Set the table size before building a FleetScene (one battle at a time). */
+export function setTableSize(t: Table) { W = t.w; H = t.h; }
 export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
 export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 const DIE_HEX: Record<DieColor, number> = { red: 0xff4d4d, blue: 0x4aa3ff, black: 0xd8dde8 };
 const SHIP_HEIGHT = 14;
+/**
+ * Model length as a multiple of base length. Like tabletop miniatures the models overhang their bases (the rules
+ * still measure from the bases, drawn underneath), and big ships are exaggerated so a flagship towers over its
+ * escorts.
+ */
+export const MODEL_SCALE: Record<BaseSize, number> = { small: 2.0, medium: 2.3, large: 2.8 };
 
-/** Register the fleet hulls' library models, sized to their bases (a little longer, as tabletop models overhang). */
+/** Register the fleet hulls' library models, sized to their bases. */
 let modelsReady: Promise<unknown> | null = null;
 export function loadFleetModels() {
-  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, BASES[d.size].l * 1.25)));
+  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, BASES[d.size].l * MODEL_SCALE[d.size])));
   return modelsReady;
 }
 
@@ -36,6 +44,11 @@ interface ShipView {
   label: CSS2DObject;
   shields: Record<Zone, CSS2DObject>;
   phase: number;
+  /** How high the model floats (its underside clear of the table), and the height of its middle. */
+  lift: number;
+  mid: number;
+  /** Half the model's length, for picking. */
+  reach: number;
 }
 
 const flatShape = (pts: Vec2[], y: number, mat: THREE.Material) => {
@@ -97,12 +110,13 @@ export class FleetScene {
     this.scene.background = new THREE.Color(0x03050a);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
-    this.controls.maxPolarAngle = 1.3;
-    this.controls.minDistance = 250;
+    this.controls.maxPolarAngle = 1.42;
+    this.controls.minDistance = 120;
     this.controls.maxDistance = 3200;
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.screenSpacePanning = false;
+    this.controls.addEventListener('start', () => { this.glideId++; });
 
     this.scene.add(new THREE.HemisphereLight(0x9bb7ff, 0x0b0b18, 0.8));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
@@ -126,7 +140,7 @@ export class FleetScene {
       const dt = Math.min(0.05, this.clock.getDelta());
       const t = this.clock.elapsedTime;
       this.sky.rotation.y += dt * 0.004;
-      for (const v of this.views.values()) v.model.position.y = SHIP_HEIGHT + Math.sin(t * 1.1 + v.phase) * 1.5;
+      for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
       for (const d of this.dots) d.mesh.scale.setScalar(d.mesh.userData.hot ? 1.6 : 1);
       this.controls.update();
       this.composer.render();
@@ -153,20 +167,69 @@ export class FleetScene {
     this.camera.updateProjectionMatrix();
   };
 
-  /** The whole table in view, from the near edge (player 1's side). */
-  overview() {
+  /** Follow the action (glide to each ship as it activates, film attacks) or keep the whole table in view. */
+  camMode: 'follow' | 'overview' = 'follow';
+
+  /** The whole table in view from the near edge (player 1's side), at a low angle. */
+  overview(animate = false) {
     const aspect = this.camera.aspect || 1.6;
     const fov = (this.camera.fov * Math.PI) / 180;
     // Fit the table's width (and depth) with some margin.
-    const distW = (W * 0.62) / (Math.tan(fov / 2) * aspect);
-    const distH = (H * 0.75) / Math.tan(fov / 2);
+    const distW = (W * 0.6) / (Math.tan(fov / 2) * aspect);
+    const distH = (H * 0.5) / Math.tan(fov / 2);
     // A wide screen keeps a panel on the right: shift the table left of it.
     const wide = this.host.clientWidth > 900;
-    const d = Math.max(distW, distH) * (wide ? 1.12 : 1);
-    const shift = wide ? W * 0.12 : 0;
-    this.controls.target.set(shift, 0, 40);
-    this.camera.position.set(shift, d * 0.86, d * 0.5);
-    this.controls.update();
+    const d = Math.max(distW, distH) * (wide ? 1.1 : 1);
+    const shift = wide ? W * 0.11 : 0;
+    // Portrait phones keep a panel along the bottom: fit tighter (a pinch shows the rest) and aim low so the
+    // table sits above the panel.
+    const portrait = aspect < 1;
+    const dd = portrait ? d * 0.78 : d;
+    const target = new THREE.Vector3(shift, 0, portrait ? H * 0.42 : 60);
+    const pos = new THREE.Vector3(shift, dd * 0.7, dd * 0.72 + (portrait ? H * 0.42 - 60 : 0));
+    return animate ? this.glide(pos, target, 700) : (this.controls.target.copy(target), this.camera.position.copy(pos), this.controls.update(), Promise.resolve());
+  }
+
+  /** Glide close to a ship, low and from the near side, so it fills the view. */
+  focusShip(s: FleetShip) {
+    const v = this.views.get(s.id);
+    const size = v ? v.reach * 2 : 200;
+    const d = 360 + size * 2.1;
+    const target = toV3(s.pose.x, s.pose.y, (v?.mid ?? 10) * 0.5);
+    // A wide screen keeps a panel on the right: look a little right of the ship so it sits left of centre.
+    if (this.host.clientWidth > 900) target.x += d * 0.18;
+    const pos = target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8));
+    return this.glide(pos, target, 650);
+  }
+
+  /**
+   * A low cinematic shot of an attack: from beside and behind the attacker, looking past it at the target.
+   * Resolves to a function that glides back to where the camera was.
+   */
+  async cinematic(a: FleetShip, b: FleetShip): Promise<() => Promise<void>> {
+    const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    const pa = toV3(a.pose.x, a.pose.y, this.midOf(a.id)), pb = toV3(b.pose.x, b.pose.y, this.midOf(b.id));
+    const dir = pb.clone().sub(pa).setY(0).normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    // Film from the side nearer the current camera, so the view doesn't flip.
+    if (side.dot(saved.pos.clone().sub(pa)) < 0) side.negate();
+    const reach = (this.views.get(a.id)?.reach ?? 60);
+    const pos = pa.clone().addScaledVector(dir, -reach * 1.6).addScaledVector(side, reach * 1.5).setY(this.midOf(a.id) + reach * 0.55);
+    const target = pa.clone().lerp(pb, 0.6).setY(this.midOf(b.id) * 0.8);
+    await this.glide(pos, target, 600);
+    return () => this.glide(saved.pos, saved.target, 550);
+  }
+
+  private glideId = 0;
+  private glide(pos: THREE.Vector3, target: THREE.Vector3, ms: number) {
+    const id = ++this.glideId;
+    const p0 = this.camera.position.clone(), t0 = this.controls.target.clone();
+    return this.frames(ms, (t) => {
+      if (id !== this.glideId) return;
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      this.camera.position.lerpVectors(p0, pos, e);
+      this.controls.target.lerpVectors(t0, target, e);
+    });
   }
 
   private buildTable() {
@@ -204,8 +267,13 @@ export class FleetScene {
   private addView(s: FleetShip): ShipView {
     const root = new THREE.Group();
     const color = TEAM[s.owner] ?? 0xffffff;
-    const { model } = buildShip(`fleet-${s.typeId}`, color, s.owner === 'p1' ? 'blue' : 'red');
-    model.position.y = SHIP_HEIGHT;
+    const { model, engines } = buildShip(`fleet-${s.typeId}`, color, s.owner === 'p1' ? 'blue' : 'red');
+    // The engine glow scales with model length: on capital ships keep it a glow, not a ball of light.
+    for (const e of engines) { e.userData.base *= 0.4; e.scale.setScalar(e.userData.base); }
+    // Float the model clear of the table: its underside a little above the board.
+    const box = new THREE.Box3().setFromObject(model);
+    const lift = -box.min.y + 6 + (BASES[defOf(s).size].l * MODEL_SCALE[defOf(s).size]) * 0.04;
+    model.position.y = lift;
     root.add(model);
     const base = new THREE.Group();
     root.add(base);
@@ -229,7 +297,7 @@ export class FleetScene {
       base.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x6f86b0, transparent: true, opacity: 0.8 })));
     }
     const lbl = label('fl-label');
-    lbl.position.set(0, SHIP_HEIGHT, 0);
+    lbl.position.set(0, lift + box.max.y, 0);
     root.add(lbl);
     const shields = Object.fromEntries(ZONES.map((z) => {
       const o = label('fl-shield');
@@ -239,7 +307,7 @@ export class FleetScene {
       return [z, o];
     })) as Record<Zone, CSS2DObject>;
     this.scene.add(root);
-    const v: ShipView = { root, model, base, label: lbl, shields, phase: Math.random() * 6 };
+    const v: ShipView = { root, model, base, label: lbl, shields, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2 };
     this.views.set(s.id, v);
     return v;
   }
@@ -403,7 +471,7 @@ export class FleetScene {
     let best: string | null = null, bd = 40;
     for (const s of this.shipsForPick) {
       const d = Math.hypot(s.pose.x - p.x, s.pose.y - p.y);
-      const reach = Math.max(BASES[defOf(s).size].l * 0.6, 30);
+      const reach = Math.max(this.views.get(s.id)?.reach ?? 0, BASES[defOf(s).size].l * 0.6, 30);
       if (d < reach && d < bd + reach) { bd = d; best = s.id; }
     }
     return best;
@@ -431,7 +499,8 @@ export class FleetScene {
     const lens = [0];
     for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
     const total = lens[lens.length - 1] || 1;
-    await this.frames(500 + total * 3.2, (t) => {
+    let lastH = path[0].h, bank = 0;
+    await this.frames(900 + total * 5.5, (t) => {
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       const d = e * total;
       let i = 1;
@@ -440,22 +509,33 @@ export class FleetScene {
       let dh = b.h - a.h;
       if (dh > Math.PI) dh -= 2 * Math.PI;
       if (dh < -Math.PI) dh += 2 * Math.PI;
-      this.placeView(v, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h: a.h + dh * k });
+      const h = a.h + dh * k;
+      this.placeView(v, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h });
+      // Lean into the turn (heavy ships, gently), easing back level at the end.
+      let turn = h - lastH;
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      lastH = h;
+      bank += (THREE.MathUtils.clamp(-turn * 18, -0.22, 0.22) - bank) * 0.12;
+      v.model.rotation.x = bank * Math.sin(Math.PI * t);
     });
+    v.model.rotation.x = 0;
   }
+
+  private midOf(id: string) { return this.views.get(id)?.mid ?? SHIP_HEIGHT; }
 
   /** Bolts from one zone to another, coloured by the dice; a flash on shields or sparks on the hull. */
   async animateShots(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, colors: DieColor[]) {
     const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
-    const from = toV3(p.x, p.y, SHIP_HEIGHT), to = toV3(q.x, q.y, SHIP_HEIGHT);
+    const from = toV3(p.x, p.y, this.midOf(a.id)), to = toV3(q.x, q.y, this.midOf(b.id));
     const shots = colors.map((c, i) => ({ c, delay: i * 120 }));
     await Promise.all(shots.map(async ({ c, delay }) => {
       await this.wait(delay);
       const bolt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(DIE_HEX[c], 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      bolt.scale.set(16, 16, 1);
+      bolt.scale.set(22, 22, 1);
       this.fx.add(bolt);
       const jitter = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 14);
-      await this.frames(260, (t) => bolt.position.lerpVectors(from, to.clone().add(jitter), t));
+      await this.frames(340, (t) => bolt.position.lerpVectors(from, to.clone().add(jitter), t));
       bolt.removeFromParent();
       bolt.material.dispose();
     }));
@@ -465,9 +545,9 @@ export class FleetScene {
   async impact(s: FleetShip, zone: Zone, hull: boolean) {
     const q = targetPoint(s, s.pose, zone);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(hull ? 0xff8a3d : 0x6fb8ff, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    flash.position.copy(toV3(q.x, q.y, SHIP_HEIGHT));
+    flash.position.copy(toV3(q.x, q.y, this.midOf(s.id)));
     this.fx.add(flash);
-    await this.frames(420, (t) => { flash.scale.setScalar(20 + t * 60); flash.material.opacity = 1 - t; });
+    await this.frames(480, (t) => { flash.scale.setScalar(30 + t * 90); flash.material.opacity = 1 - t; });
     flash.removeFromParent();
     flash.material.dispose();
   }
@@ -477,12 +557,12 @@ export class FleetScene {
     const v = this.views.get(id);
     if (!v) return;
     v.root.userData.dying = true;
-    const at = v.root.position.clone().setY(SHIP_HEIGHT);
+    const at = v.root.position.clone().setY(v.mid);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(0xffb35c, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flash.position.copy(at);
     this.fx.add(flash);
-    await this.frames(900, (t) => {
-      flash.scale.setScalar(40 + t * 220);
+    await this.frames(1200, (t) => {
+      flash.scale.setScalar(60 + t * v.reach * 4);
       flash.material.opacity = 1 - t;
       v.model.scale.setScalar(Math.max(0.01, 1 - t));
       v.model.rotation.z = t * 0.6;

@@ -333,3 +333,20 @@ describe('command dials', () => {
     expect(suggestRepair(s, shipById(s, 'p1-0'), 4).length).toBeGreaterThan(0);
   });
 });
+
+describe('table sizes', () => {
+  it('fleets deploy on every table size without overlapping, and battles end on them', async () => {
+    const { TABLE_SIZES, onTable, shipsOverlap } = await import('../src');
+    for (const size of Object.values(TABLE_SIZES)) {
+      let s = createFleetGame({ seed: 4, players, table: size, fleets: { p1: ['bastion', 'warden', 'lancer'], p2: ['tyrant', 'marauder', 'cutter'] } });
+      for (const a of s.ships) {
+        expect(onTable(a, a.pose, s.table)).toBe(true);
+        for (const b of s.ships) if (a !== b) expect(shipsOverlap(a, a.pose, b, b.pose)).toBe(false);
+      }
+      let steps = 0;
+      while (s.pending && steps++ < 3000) s = apply(s, fleetDecide(s));
+      expect(s.phase).toBe('over');
+      expect(s.ships.every((sh) => sh.destroyed || onTable(sh, sh.pose, s.table))).toBe(true);
+    }
+  });
+});

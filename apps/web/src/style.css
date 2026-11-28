@@ -639,7 +639,9 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 #fleet .fl-view { position: absolute; inset: 0; }
 .fl-hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); display: flex; gap: 8px; align-items: center; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .fl-hud > * { background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; color: var(--text); font: inherit; }
-.fl-menubtn { cursor: pointer; }
+.fl-menubtn, .fl-viewbtn { cursor: pointer; }
+.fl-viewbtn { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.fl-tablehint { width: 100%; margin: 0; }
 .fl-menu { position: absolute; z-index: 3; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: min(260px, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .fl-panel { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 370px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .fl-log { position: absolute; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: 440px; max-height: 26%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 12px; color: var(--muted); }

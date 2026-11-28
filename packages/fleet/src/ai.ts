@@ -1,12 +1,12 @@
 // The fleet AI: picks which ship to activate, its attacks and its maneuver by scoring, and defends with the
 // shared suggestion. Deterministic (no randomness of its own).
 import { fwd } from '@xw/core';
-import { SPEED_SEGMENT, TABLE, topSpeed } from './content';
+import { SPEED_SEGMENT, topSpeed } from './content';
 import { attackOptions, expectedDamage, suggestDefense, suggestLocks, type AttackOption } from './combat';
 import { canBank, hasToken, navigateAllowance, repairPoints, suggestRepair, suggestReroll, dialsNeeded } from './commands';
 import { defOf, measure, onTable, poolAt, toolPath } from './geometry';
 import { liveShips, maneuverOptions, resolveManeuver, shipById, type Nav } from './game';
-import type { Command, DieColor, FleetCommand, FleetShip, FleetState, Zone } from './types';
+import type { Command, DieColor, FleetCommand, FleetShip, FleetState, Table, Zone } from './types';
 import { ZONES } from './types';
 
 /** How much an attack is worth: expected damage, more when it gets through shields or can finish the ship. */
@@ -70,13 +70,13 @@ export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'
   }
   // Keep heading room: the table edge straight ahead within two moves is a trap for slow ships.
   const ahead = { x: pose.x + fwd(pose.h).x * SPEED_SEGMENT * Math.max(1, speed) * 2, y: pose.y + fwd(pose.h).y * SPEED_SEGMENT * Math.max(1, speed) * 2 };
-  const margin = Math.min(ahead.x, TABLE.w - ahead.x, ahead.y, TABLE.h - ahead.y);
+  const margin = Math.min(ahead.x, s.table.w - ahead.x, ahead.y, s.table.h - ahead.y);
   const edge = margin < 0 ? margin / 40 : 0;
   // With nothing in reach, close the distance to the nearest enemy.
   const nearest = Math.min(...enemies.map((e) => Math.hypot(e.pose.x - pose.x, e.pose.y - pose.y)));
   const approach = -nearest / (offense > 0 ? 900 : 300);
   // The next move must be able to stay on the table.
-  const next = staysOnTable(at, pose, navs);
+  const next = staysOnTable(at, pose, navs, s.table);
   return offense - threat * AI_CAUTION + edge + approach + (next ? 0 : -50);
 }
 
@@ -84,13 +84,13 @@ export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'
  * Whether a ship at `pose` can keep flying without leaving the table for as many moves as `navs` lists (the
  * Navigate it will have for each). Only looks ahead near an edge; stops at the first way through.
  */
-export function staysOnTable(ship: FleetShip, pose: FleetShip['pose'], navs: Nav[]): boolean {
+export function staysOnTable(ship: FleetShip, pose: FleetShip['pose'], navs: Nav[], table: Table): boolean {
   if (!navs.length) return true;
   const reach = SPEED_SEGMENT * (topSpeed(defOf(ship)) + 1) * navs.length + 80;
-  if (Math.min(pose.x, TABLE.w - pose.x, pose.y, TABLE.h - pose.y) > reach) return true;
+  if (Math.min(pose.x, table.w - pose.x, pose.y, table.h - pose.y) > reach) return true;
   for (const m of maneuverOptions({ ...ship, pose }, navs[0])) {
     const end = toolPath(ship, pose, m.clicks).final;
-    if (onTable(ship, end) && staysOnTable({ ...ship, speed: m.speed }, end, navs.slice(1))) return true;
+    if (onTable(ship, end, table) && staysOnTable({ ...ship, speed: m.speed }, end, navs.slice(1), table)) return true;
   }
   return false;
 }
@@ -140,7 +140,7 @@ export function chooseDial(s: FleetState, ship: FleetShip, ahead: number, planne
   const travel = SPEED_SEGMENT * Math.max(1, ship.speed) * (ahead + 1.5);
   const f = fwd(ship.pose.h);
   const tip = { x: ship.pose.x + f.x * travel, y: ship.pose.y + f.y * travel };
-  const margin = Math.min(tip.x, TABLE.w - tip.x, tip.y, TABLE.h - tip.y);
+  const margin = Math.min(tip.x, s.table.w - tip.x, tip.y, s.table.h - tip.y);
   const navSoon = planned.slice(-2).includes('navigate');
   if (margin < 120 && !navSoon) return 'navigate';
   const missing = ZONES.reduce((a, z) => a + def.zones[z].shields - ship.shields[z], 0);

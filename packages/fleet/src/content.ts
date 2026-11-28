@@ -3,6 +3,13 @@
 import type { BaseSize, DieColor, Face, FleetShipDef, RangeBand } from './types';
 
 export const TABLE = { w: 1829, h: 914 };
+/** Table sizes a battle can use: the full 6'×3', or smaller tables for smaller fleets. */
+export const TABLE_SIZES = {
+  '6x3': { w: 1829, h: 914, label: "6' × 3'" },
+  '4x3': { w: 1219, h: 914, label: "4' × 3'" },
+  '3x3': { w: 914, h: 914, label: "3' × 3'" },
+} as const;
+export type TableSize = keyof typeof TABLE_SIZES;
 /** Base footprints, width (across) × length (along the heading). */
 export const BASES: Record<BaseSize, { w: number; l: number }> = {
   small: { w: 43, l: 71 },
