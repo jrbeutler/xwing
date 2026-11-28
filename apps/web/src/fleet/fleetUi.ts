@@ -916,7 +916,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
           ${engagers ? ' <b>Engaged</b>: it can\'t move away, and can only attack the squadrons engaging it.' : ''}
           ${canMove ? ` Tap the table inside its circle to choose where it flies (up to distance ${def.speed}).` : ''}</p>
         ${canMove ? `<div class="fl-row"><span class="fl-move">${spot ? 'New position chosen' : 'Tap inside the circle'}</span>
-          <button class="opt mini" id="fl-move" ${spot ? '' : 'disabled'}>Move here</button></div>` : ''}
+          <button class="${opts.length ? 'opt mini' : 'go'}" id="fl-move" ${spot ? '' : 'disabled'}>Move here</button></div>` : ''}
         ${opts.length ? `<div class="fl-group">Attack (distance 1)</div>` + opts.map((o, i) => `<button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">
             ${o.zone ? aimName(o.target, o.zone) : `${shipName(o.target)} <small>(squadron)</small>`}${o.obstructed ? ' · obstructed' : ''}
             <span class="odds">${oddsText(o, false, !!o.zone && !def.keywords.includes('bomber'))}</span></button>`).join('') : ''}
