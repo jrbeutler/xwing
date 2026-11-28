@@ -1,8 +1,8 @@
 # Missions, training and campaign: plan
 
-Status: the mission framework, the eight training missions, a first campaign arc (mission boards, flags), the
+Status: the mission framework, the nine training missions, a first campaign arc (mission boards, flags), the
 squadron roster with experience, the hangar and retreats, and ejection with the medic ship and rescue missions are
-built, with a ninth flight-school lesson for the medic, rising threat and mission templates; the longer campaign
+built, including the flight-school lesson for the medic, rising threat and mission templates; the longer campaign
 (Acts II and III) and fleet battles are not (planned below in **Roster, experience and rescue**). Decisions so far:
 - **Fighters in fleet battles** are abstract squadron tokens to start (the fleet layer is later).
 - **Losses**: a destroyed ship is gone. Its pilot ejects; the squadron's medic ship has to pick them up before
@@ -100,14 +100,20 @@ One new idea per mission. Each starts with a short briefing on that idea, and tu
 
 | # | Teaches | Mission | Ruleset adds |
 |---|---|---|---|
-| 1 | Dial, maneuvers, blue/white/red, stress | **Flight course**: fly through 5 markers in order, no enemies, 8 rounds | Maneuvers only (no red), then red with a stress tip |
-| 2 | Firing arcs, range, attacking | **Target drones**: destroy 3 drones that fly straight and never shoot | Attacks |
-| 3 | Focus and Evade, the dice | **First duel**: 1-vs-1 against a pilot that uses Focus | Focus, Evade |
-| 4 | Lock, initiative order | **Wingmen**: 2-vs-2 | Lock |
+| 1 | Dial (Set move, Execute), firing arcs, range, attacking | **Gunnery run**: fly 2 gates, then destroy 2 drones that wander and shoot back with one die | Maneuvers (no red), attacks |
+| 2 | Actions: Focus and Evade, the dice | **First duel**: 1-vs-1 against a pilot that uses Focus | Focus, Evade |
+| 3 | Lock, and when to take it over Focus | **Lock-on**: a bomber starts beside you, out of your arc but in lock range | Lock |
+| 4 | Initiative order, flying two ships | **Wingmen**: 2-vs-2 | |
 | 5 | Obstacles | **Rock field**: destroy the enemy through an asteroid field | Obstacles |
-| 6 | Barrel roll, boost | **Break contact**: reach the far edge with a faster enemy on your tail | Barrel roll, boost, special maneuvers |
+| 6 | Barrel roll, boost, stress | **Break contact**: reach the far edge with a faster enemy on your tail | Barrel roll, boost, red and special maneuvers |
 | 7 | Damage cards | **Attrition**: a longer 2-vs-3 fight | Damage cards |
-| 8 | Squad points, first upgrades | **Escort**: protect a freighter to the far edge; build your own squad of 3 | Points, modifications and talents |
+| 8 | Squad points, first upgrades | **Escort**: protect a freighter to the far edge | Points, modifications and talents |
+| 9 | The medic ship | **Search and rescue**: pick up three escape pods, most urgent first | Recover |
+
+Someone shoots at the player from the first mission: testers found a flight course and target drones that
+never fire slow and confusing. Briefings stay to about three lines; detail comes in coach tips at the moment
+it applies (the first move, the first time the player is shot at, the first lock). Lock-on was split out of
+Wingmen, which taught initiative, a wingmate and Lock at once.
 
 After the track, later missions add one upgrade family each (missiles and torpedoes, turrets, crew and
 gunners, droids and sensors, devices, ion), so the full game is unlocked by the end of the first campaign.
@@ -137,10 +143,10 @@ one game (the host's browser runs it); campaign state would live with the host, 
 
 ## As built (steps 1 and 2)
 
-- Engine: `rules.ts` (rulesets), `mission.ts` (objectives, triggers, result), `training.ts` (the eight missions
+- Engine: `rules.ts` (rulesets), `mission.ts` (objectives, triggers, result), `training.ts` (the nine missions
   and `missionGame`). Objectives built: destroy, survive, reach, course, protect (`scan` and reinforcements
-  later). Triggers fire messages on a round, an objective done, a tagged ship destroyed, or the first stress,
-  damage card, obstacle hit, attack, hit or lock of the player's. The AI has a `drone` profile, and the
+  later). Triggers fire messages on a round, an objective done, a tagged ship destroyed, or the first move, first time shot at, stress,
+  damage card, obstacle hit, attack, hit or lock of the player's. The AI has `drone` and `trainer` (drones that shoot back) profiles, and the
   player's side is drawn to its objectives (move hints). The ruleset gates attacks, actions, linked actions, red
   and special maneuvers and damage cards; mission forces are fixed, so slots and devices need no gate yet.
 - Client: a start menu (Campaign, Skirmish), the campaign's mission list (progress in localStorage, Skip

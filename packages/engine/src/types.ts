@@ -234,6 +234,8 @@ export interface ShipState {
   /** Starting hull and shields, including upgrades. */
   maxHull: number;
   maxShields: number;
+  /** A training ship's primary attack value, in place of its ship type's (weak drones that shoot back). */
+  attack?: number;
   /** Fitted upgrades (power-ups) and their charges. */
   upgrades: UpgradeState[];
   /** The pilot's ability and its charges (id = pilot id), or null for pilots without one. */
@@ -514,12 +516,15 @@ export type ObjectiveState = Objective & { status: ObjectiveStatus; progress: nu
  * time something happens to one of the player's ships, show a message (coach tips).
  */
 export interface Trigger {
-  on: { roundStart: number } | { objectiveDone: string } | { shipDestroyed: string } | { first: 'stress' | 'damageCard' | 'obstacleHit' | 'attack' | 'hit' | 'lock' | 'recover' };
+  on: { roundStart: number } | { objectiveDone: string } | { shipDestroyed: string } | { first: 'moved' | 'attacked' | 'stress' | 'damageCard' | 'obstacleHit' | 'attack' | 'hit' | 'lock' | 'recover' };
   message: { title: string; text: string };
 }
 
-/** How the AI flies a side in a mission: 'drone' wanders in gentle moves and never acts or shoots. */
-export type AiProfile = 'standard' | 'drone';
+/**
+ * How the AI flies a side in a mission: 'drone' wanders in gentle moves and never acts or shoots;
+ * 'trainer' wanders like a drone and never acts, but shoots whatever is in its arc (the first lesson's drones).
+ */
+export type AiProfile = 'standard' | 'drone' | 'trainer';
 
 /** A mission as it is played: what createGame needs, and the progress it keeps. */
 export interface MissionState {

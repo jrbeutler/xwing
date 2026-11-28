@@ -15,11 +15,13 @@ import type {
 
 /**
  * A pilot, the hull they fly (default: their usual one), where it starts, and bought upgrades. Missions can
- * also rename the ship, change its hull and shields (training drones) and tag it for objectives.
+ * also rename the ship, change its hull, shields and attack (training drones) and tag it for objectives.
  */
 export interface SquadEntry {
   pilotId: string; shipType?: string; pose: Pose; upgrades?: string[];
   name?: string; hull?: number; shields?: number; tags?: string[];
+  /** A training ship's primary attack value, in place of its ship type's. */
+  attack?: number;
   /** A campaign roster pilot flying this ship: their own initiative and talents, and their roster id. */
   initiative?: number; talents?: string[]; rosterId?: string;
 }
@@ -67,6 +69,7 @@ export function createGame(setup: GameSetup): GameState {
         id: `${p.id}-${i}`, pilotId: pilot.id, name: e.name ?? (n > 1 ? `${pilot.name} #${n}` : pilot.name), typeId: t.id, owner: p.id,
         ...(e.tags?.length ? { tags: [...e.tags] } : {}),
         ...(e.rosterId ? { rosterId: e.rosterId } : {}),
+        ...(e.attack !== undefined ? { attack: e.attack } : {}),
         initiative: effectiveInitiative(e), pose: e.pose, hull, shields, maxHull: hull, maxShields: shields,
         upgrades: ups.map((u) => ({ id: u.id, charges: (u.charges ?? 0) + (u.device ? payload : 0) })),
         ability: pilot.ability ? { id: pilot.id, charges: pilot.ability.charges ?? 0 } : null,

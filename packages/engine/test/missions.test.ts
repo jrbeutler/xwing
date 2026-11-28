@@ -23,7 +23,7 @@ function playOut(g: GameState, steps = 4000): GameState {
 }
 
 describe('rulesets', () => {
-  it('mission 1 offers no red or special maneuvers, no actions and no attacks', () => {
+  it('mission 1 offers no red or special maneuvers and no actions, but attacks', () => {
     const g = missionGame(mission('training-1'), 1);
     const sh = g.ships[0];
     for (const i of legalDial(g, sh)) {
@@ -32,10 +32,40 @@ describe('rulesets', () => {
       expect(isSpecialManeuver(m)).toBe(false);
     }
     expect(actionOptions(g, sh)).toEqual([{ type: 'none' }]);
-    expect(legalTargets(g, sh)).toEqual([]);
+    expect(g.mission!.ruleset.attacks).toBe(true);
   });
 
-  it('mission 3 offers Focus and Evade only', () => {
+  it('mission 1\'s drones shoot back with a single gun die and never take actions', () => {
+    const g = missionGame(mission('training-1'), 1);
+    const [cadet, drone] = g.ships;
+    // Put the cadet dead ahead of a drone at range 3 (no range bonus): it shoots with 1 die, not the Anvil's 2.
+    cadet.pose = { x: drone.pose.x, y: drone.pose.y - 250, h: Math.PI / 2 };
+    const t = legalTargets(g, drone).find((x) => x.targetId === cadet.id)!;
+    expect(t.attack).toBe(1);
+    expect(g.mission!.ai.p2).toBe('trainer');
+    let s = g;
+    for (let n = 0; n < 400 && s.round < 4 && s.phase !== 'over'; n++) {
+      const d = s.pending!;
+      const who = d.kind === 'planning' ? d.waitingOn[0] : d.playerId;
+      s = apply(s, aiDecide({ ...viewFor(s, who), rng: s.rng }, who)!);
+    }
+    const droneActions = s.log.filter((e) => e.type === 'action' && e.shipId.startsWith('p2') && e.action.type !== 'none');
+    expect(droneActions).toEqual([]);
+  });
+
+  it('the Lock-on bomber starts out of the cadet\'s arc but within lock range', () => {
+    const g = missionGame(mission('training-lock'), 1);
+    const [cadet, bomber] = g.ships;
+    expect(legalTargets(g, cadet)).toEqual([]);
+    expect(actionOptions(g, cadet)).toContainEqual({ type: 'lock', targetId: bomber.id });
+  });
+
+  it('the track is numbered in order, with unique ids', () => {
+    expect(TRAINING.map((m) => m.number)).toEqual(TRAINING.map((_, i) => i + 1));
+    expect(new Set(TRAINING.map((m) => m.id)).size).toBe(TRAINING.length);
+  });
+
+  it('mission 2 (First Duel) offers Focus and Evade only', () => {
     const g = missionGame(mission('training-3'), 1);
     expect(new Set(actionOptions(g, g.ships[0]).map((o) => o.type))).toEqual(new Set(['none', 'focus', 'evade']));
   });
@@ -57,7 +87,19 @@ describe('objectives', () => {
 
   it('round 1 messages are logged when the mission starts', () => {
     const g = missionGame(mission('training-1'), 1);
-    expect(g.log.some((e) => e.type === 'message' && e.title === 'Your dial')).toBe(true);
+    expect(g.log.some((e) => e.type === 'message' && e.title === 'Plan your move')).toBe(true);
+  });
+
+  it('the actions lessons explain the action ring when the player\'s first action comes up', () => {
+    for (const [id, title] of [['training-3', 'Pick an action'], ['training-lock', 'Lock on'], ['training-4', 'Focus or Lock?']]) {
+      let g = missionGame(mission(id), 2);
+      while (!(g.pending?.kind === 'action' && g.pending.playerId === 'p1')) {
+        const d = g.pending!;
+        const who = d.kind === 'planning' ? d.waitingOn[0] : d.playerId;
+        g = apply(g, aiDecide({ ...viewFor(g, who), rng: g.rng }, who)!);
+      }
+      expect(g.log.some((e) => e.type === 'message' && e.title === title), id).toBe(true);
+    }
   });
 
   it('losing every ship loses the mission; a protected ship destroyed fails it', () => {
@@ -87,8 +129,8 @@ describe('every training mission plays to a result', () => {
         expect(g.mission!.result).not.toBeNull();
         if (g.mission!.result === 'win') wins++;
       }
-      // The flight course and the drones are near-certain wins; the fights are winnable.
-      if (m.number <= 2) expect(wins).toBeGreaterThanOrEqual(n - 1);
+      // The gunnery run is a near-certain win; the fights are winnable.
+      if (m.number === 1) expect(wins).toBeGreaterThanOrEqual(n - 1);
       else expect(wins).toBeGreaterThan(0);
       console.log(`${m.id}: ${wins}/${n} wins with the AI flying for the player`);
     }, 120000);

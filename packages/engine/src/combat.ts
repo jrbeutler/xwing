@@ -112,7 +112,7 @@ export function legalTargets(state: GameState, attacker: ShipState): TargetInfo[
       const m = measureArc(state, attacker, t, arc);
       if (!m) continue;
       // A turret primary is not a front-arc attack, so it has no bullseye.
-      const cand: TargetInfo = { targetId: t.id, arc, attack: w.attack, ...m, ...(turret ? { bullseye: false, turret: true } : {}) };
+      const cand: TargetInfo = { targetId: t.id, arc, attack: attacker.attack ?? w.attack, ...m, ...(turret ? { bullseye: false, turret: true } : {}) };
       if (!best || cand.attack > best.attack || (cand.attack === best.attack && cand.range < best.range)) best = cand;
     }
     if (best) out.push(best);
