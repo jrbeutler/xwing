@@ -350,3 +350,16 @@ describe('table sizes', () => {
     }
   });
 });
+
+describe('damage odds', () => {
+  it('the distribution sums to 1 and matches the average damage', async () => {
+    const { damageDistribution, damageOdds, expectedDamage } = await import('../src');
+    const pool = { red: 2, blue: 1, black: 2 };
+    const dist = damageDistribution(pool);
+    expect(dist.reduce((a, x) => a + x, 0)).toBeCloseTo(1);
+    expect(dist.reduce((a, x, d) => a + x * d, 0)).toBeCloseTo(expectedDamage(pool));
+    const o = damageOdds({ blue: 1 }, 0);
+    expect(o.through).toBeCloseTo(0.75); // blue: 6 of 8 faces deal damage
+    expect(o.low).toBeLessThanOrEqual(o.high);
+  });
+});

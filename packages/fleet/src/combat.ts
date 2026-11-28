@@ -24,6 +24,36 @@ export const MEAN_DAMAGE: Record<DieColor, number> = {
 };
 export const expectedDamage = (p: DicePool) => (p.red ?? 0) * MEAN_DAMAGE.red + (p.blue ?? 0) * MEAN_DAMAGE.blue + (p.black ?? 0) * MEAN_DAMAGE.black;
 
+/** The chance of each total damage (index = damage) from a pool, before defense tokens. */
+export function damageDistribution(p: DicePool): number[] {
+  let dist = [1];
+  for (const c of ['red', 'blue', 'black'] as DieColor[]) {
+    for (let n = 0; n < (p[c] ?? 0); n++) {
+      const next: number[] = [];
+      for (let d = 0; d < dist.length; d++) for (const f of FACES[c]) {
+        const t = d + FACE_DAMAGE[f];
+        next[t] = (next[t] ?? 0) + dist[d] / FACES[c].length;
+      }
+      dist = Array.from(next, (x) => x ?? 0);
+    }
+  }
+  return dist;
+}
+
+/** A plain summary of a pool's damage: a likely range (20th to 80th percentile) and the chance of more than `shields`. */
+export function damageOdds(p: DicePool, shields: number) {
+  const dist = damageDistribution(p);
+  let acc = 0, low = 0, high = 0;
+  for (let d = 0; d < dist.length; d++) {
+    const before = acc;
+    acc += dist[d];
+    if (before < 0.2 && acc >= 0.2) low = d;
+    if (before < 0.8 && acc >= 0.8) high = d;
+  }
+  const through = dist.slice(shields + 1).reduce((a, x) => a + x, 0);
+  return { low, high, through };
+}
+
 /** Obstruction removes one die: the least valuable (red, then blue, then black). */
 export function obstruct(p: DicePool): DicePool {
   const out = { ...p };

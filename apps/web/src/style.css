@@ -762,3 +762,15 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-cmdbtn:not(.on) { opacity: .7; }
 .fl-choice { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
 .fl-choice span { color: var(--muted); } .fl-choice i { color: #ffb37a; font-style: normal; }
+/* fleet: guns and shots instead of dice */
+.fl-gun { white-space: nowrap; font-weight: 600; }
+.fl-gun.red { color: #ff8a8a; } .fl-gun.blue { color: #8cc4ff; } .fl-gun.black { color: #d8dde8; }
+.fl-z .fl-gun { display: block; font-size: 11px; }
+.fl-shots { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.fl-shot { font-size: 10px; font-weight: 800; letter-spacing: .04em; padding: 3px 6px; border-radius: 4px; background: #2a3550; color: #cfd8ea; }
+.fl-shot.hit, .fl-shot.hit2 { background: #7a3d12; color: #ffd2a8; }
+.fl-shot.crit, .fl-shot.hitcrit { background: #8f1f26; color: #ffd0cc; }
+.fl-shot.acc { background: #5a4a12; color: #ffe08a; }
+.fl-shot.blank { background: #1a2133; color: #6f7a90; }
+.fl-volley { font-size: 12px; color: var(--muted); }
+.fl-volley b { color: var(--text); }

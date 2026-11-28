@@ -1,7 +1,7 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, COMMANDS, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  ADJACENT, COMMANDS, concentrateColor, damageOdds, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
@@ -16,20 +16,37 @@ const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Red
 const TOKEN_HELP: Record<DefenseKind, string> = {
   brace: 'Halve the damage (rounded up).',
   redirect: 'Move damage onto an adjacent zone\'s shields.',
-  evade: 'Long range: cancel a die. Medium: reroll a die. No use at close range.',
+  evade: 'Long range: dodge the heaviest hit. Medium: make it re-aim. No use up close.',
   contain: 'Stops critical effects (with damage cards, later).',
 };
-const FACE_ICON: Record<Die['face'], string> = { blank: '', hit: '✹', crit: '✦', acc: '◎', hit2: '✹✹', hitcrit: '✹✦' };
+/** What a die face means on screen: shots, not dice. */
+const SHOT: Record<Die['face'], { word: string; tag: string }> = {
+  blank: { word: 'miss', tag: 'MISS' }, hit: { word: 'hit', tag: 'HIT' }, crit: { word: 'critical hit', tag: 'CRIT' },
+  acc: { word: 'lock-on', tag: 'LOCK' }, hit2: { word: 'heavy hit', tag: 'HIT ×2' }, hitcrit: { word: 'heavy critical', tag: 'CRIT ×2' },
+};
+/** "6 shots: 3 hits, 1 critical hit, 2 misses". */
+function volley(dice: Die[]) {
+  const order: Die['face'][] = ['hit2', 'hitcrit', 'hit', 'crit', 'acc', 'blank'];
+  const parts = order.map((f) => {
+    const n = dice.filter((d) => d.face === f).length;
+    if (!n) return '';
+    const w = SHOT[f].word;
+    return `${n} ${n > 1 ? (w === 'miss' ? 'misses' : `${w}s`) : w}`;
+  }).filter(Boolean);
+  return `${dice.length} shot${dice.length === 1 ? '' : 's'}: ${parts.join(', ')}`;
+}
+const shotDamage = (dice: Die[]) => dice.reduce((a, d) => a + ({ blank: 0, acc: 0, hit: 1, crit: 1, hit2: 2, hitcrit: 2 })[d.face], 0);
+const shotChips = (dice: Die[]) => `<div class="fl-shots">${dice.map((d) => `<span class="fl-shot ${d.face}">${SHOT[d.face].tag}</span>`).join('')}</div>`;
 export const COMMAND_INFO: Record<Command, { name: string; icon: string; dial: string; token: string }> = {
   navigate: { name: 'Navigate', icon: '➤', dial: 'change speed by 1 and turn one joint an extra click', token: 'change speed by 1' },
-  concentrate: { name: 'Concentrate Fire', icon: '✸', dial: 'add a die to one attack', token: 'reroll a die on one attack' },
+  concentrate: { name: 'Concentrate Fire', icon: '✸', dial: 'fire one more gun on an attack', token: 're-fire a missed shot' },
   repair: { name: 'Repair', icon: '✚', dial: 'engineering points to fix shields and hull', token: 'half the engineering points' },
   squadron: { name: 'Squadron', icon: '✈', dial: 'activate squadrons', token: 'activate a squadron' },
 };
 /** One line on what an order does when it is carried out (the long form is in COMMAND_INFO). */
 const COMMAND_HELP: Record<Command, string> = {
   navigate: 'Change speed by 1 and turn more sharply.',
-  concentrate: 'One more die on an attack.',
+  concentrate: 'One more gun on an attack.',
   repair: 'Restore shields and patch the hull.',
   squadron: 'Send fighters into action.',
 };
@@ -72,8 +89,11 @@ export function randomFleet(faction: Faction, budget: number): string[] {
   return [hulls[0].id];
 }
 
-const diceHtml = (p: DicePool) => (['red', 'blue', 'black'] as DieColor[]).map((c) => `<i class="fl-die ${c}"></i>`.repeat(p[c] ?? 0)).join('');
-const dieChip = (d: Die, extra = '', attrs = '') => `<span class="fl-rolled ${d.color} ${d.face}${extra}" ${attrs}>${FACE_ICON[d.face] || '·'}</span>`;
+/** Guns by reach: long-range turbolasers fire at any range, medium batteries at medium or close, close-range guns only up close. */
+const GUN_NAME: Record<DieColor, string> = { red: 'long', blue: 'medium', black: 'close' };
+const gunsHtml = (p: DicePool) => (['red', 'blue', 'black'] as DieColor[]).filter((c) => p[c])
+  .map((c) => `<span class="fl-gun ${c}">${p[c]} ${GUN_NAME[c]}</span>`).join(' ') || '<span class="fl-gun">none</span>';
+const gunCount = (p: DicePool) => (p.red ?? 0) + (p.blue ?? 0) + (p.black ?? 0);
 
 // ---------------------------------------------------------------------------
 // The fleet builder
@@ -98,7 +118,7 @@ export function openFleet(back: () => void) {
         <div class="fl-hullinfo"><b>${esc(d.name)}</b> <span class="fl-pts">${d.points}</span>
           <small>${esc(d.role)}</small>
           <small class="fl-stats">Hull ${d.hull} · speed ${speeds} · ${d.defense.map((k) => TOKEN_NAME[k]).join(', ')}</small>
-          <small class="fl-stats">Front ${diceHtml(d.zones.front.dice)} Sides ${diceHtml(d.zones.left.dice)} Rear ${diceHtml(d.zones.rear.dice)}</small></div>
+          <small class="fl-stats">Guns · front ${gunsHtml(d.zones.front.dice)} · sides ${gunsHtml(d.zones.left.dice)} · rear ${gunsHtml(d.zones.rear.dice)}</small></div>
         <div class="fl-count"><button class="opt mini" data-side="${pid}" data-del="${d.id}" ${n ? '' : 'disabled'} aria-label="Remove">−</button><span>${n}</span>
           <button class="opt mini" data-side="${pid}" data-add="${d.id}" ${pts + d.points > choice.budget ? 'disabled' : ''} aria-label="Add">+</button></div>
       </div>`;
@@ -273,8 +293,8 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         scene.highlightZone(a, e.from, 0xffffff, 0.35);
         scene.highlightZone(d, e.zone, 0xff5a5a, 0.5);
         if (scene.camMode === 'follow') restoreCam = await scene.cinematic(a, d);
-        await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color));
-        log(`${shipName(e.attacker)} fires from its ${ZONE_NAME[e.from]} at ${shipName(e.defender)}'s ${ZONE_NAME[e.zone]} (${e.range}${e.obstructed ? ', obstructed' : ''}): ${e.dice.map((x) => dieChip(x)).join('')}`);
+        await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color), e.dice.map((x) => x.face === 'blank'));
+        log(`${shipName(e.attacker)} fires its ${ZONE_NAME[e.from]} guns at ${shipName(e.defender)}'s ${ZONE_NAME[e.zone]} (${e.range} range${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
         break;
       }
       case 'locks': {
@@ -284,7 +304,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       }
       case 'damage': {
         const d = shipById(state, e.defender);
-        const used = e.spent.map((sp) => sp.kind === 'redirect' ? `Redirect to ${ZONE_NAME[sp.zone!]}` : sp.kind === 'evade' ? (sp.reroll ? `Evade (reroll: ${FACE_ICON[sp.reroll] || 'blank'})` : 'Evade (cancel a die)') : TOKEN_NAME[sp.kind]);
+        const used = e.spent.map((sp) => sp.kind === 'redirect' ? `Redirect to ${ZONE_NAME[sp.zone!]}` : sp.kind === 'evade' ? (sp.reroll ? `Evade (a hit re-aimed: ${SHOT[sp.reroll].word})` : 'Evade (dodged the heaviest hit)') : TOKEN_NAME[sp.kind]);
         const sh = Object.entries(e.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`);
         const parts = [...sh, ...(e.hull ? [`<b class="fl-hulldmg">${e.hull} hull</b>`] : [])];
         await Promise.all([
@@ -332,7 +352,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         syncScene();
         break;
       case 'reroll':
-        log(`Concentrate Fire token: reroll ${FACE_ICON[e.from] || 'blank'} → ${FACE_ICON[e.to] || 'blank'}.`);
+        log(`Concentrate Fire token: a ${SHOT[e.from].word} fired again, now a ${SHOT[e.to].word}.`);
         break;
       case 'commandToken':
         if (e.command === 'navigate') log(`${shipName(e.shipId)} spends its Navigate token.`);
@@ -436,7 +456,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const suggested = fleetDecide(state);
     let sel = suggested.type === 'attack' ? opts.findIndex((o) => o.from === suggested.from && o.target === suggested.target && o.zone === suggested.zone) : -1;
     const cfReady = state.active!.dial === 'concentrate' && !state.active!.concentrateDial;
-    let cf: DieColor | null = suggested.type === 'attack' ? suggested.concentrate ?? null : null;
+    let cf = suggested.type === 'attack' ? !!suggested.concentrate : cfReady;
     const preview = (i: number) => {
       scene.clearOverlay();
       if (i < 0) { for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.3); return; }
@@ -450,40 +470,52 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const draw = () => {
       const byZone = ZONES.filter((z) => opts.some((o) => o.from === z));
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
-        <p class="hint">Choose a hull zone to fire from and the enemy zone to hit. Each zone fires once. Red dice reach long range, blue medium, black only close.</p>
+        <p class="hint">Choose a hull zone to fire from and the enemy zone to hit. Each zone fires once. Long-range guns fire at any range, medium guns at medium or close, close-range guns only up close.</p>
         ${byZone.map((z) => `<div class="fl-group">From the ${ZONE_NAME[z]}</div>` + opts.map((o, i) => o.from !== z ? '' : `
           <button class="opt fl-atk ${i === sel ? 'sel' : ''}" data-i="${i}">${shipName(o.target)}'s ${ZONE_NAME[o.zone]} · ${o.range}${o.obstructed ? ' · obstructed' : ''}
-            <span class="odds">${diceHtml(o.pool)} ≈ ${expectedDamage(o.pool).toFixed(1)} dmg vs ${shipById(state, o.target).shields[o.zone]} shields</span></button>`).join('')).join('')}
-        ${cfReady && sel >= 0 ? `<div class="fl-row fl-cf">${cmdChip('concentrate')} Concentrate Fire, +1 die:
-          ${(['red', 'blue', 'black'] as DieColor[]).filter((c) => opts[sel].pool[c]).map((c) => `<button class="opt mini ${cf === c ? 'confirm' : ''}" data-cf="${c}"><i class="fl-die ${c}"></i> ${c}</button>`).join('')}
-          <button class="opt mini ${cf ? '' : 'confirm'}" data-cf="">save it</button></div>` : ''}
+            <span class="odds">${oddsText(o, i === sel && cfReady && cf)}</span></button>`).join('')).join('')}
+        ${cfReady && sel >= 0 ? `<label class="fl-row fl-check fl-cf"><input type="checkbox" id="fl-cf" ${cf ? 'checked' : ''}> ${cmdChip('concentrate')} Concentrate Fire: one more gun on this attack</label>` : ''}
         <div class="fl-row">
           <button class="opt mini" id="fl-hold">${fired ? 'Done firing' : 'Hold fire'}: move</button>
           <button class="go" id="fl-fire" ${sel < 0 ? 'disabled' : ''}>Fire</button>
         </div>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-atk').forEach((b) => {
         const i = Number(b.dataset.i);
-        b.onclick = () => { sel = i; if (cf && !opts[i].pool[cf]) cf = (['black', 'blue', 'red'] as DieColor[]).find((c) => opts[i].pool[c]) ?? null; draw(); preview(i); };
+        b.onclick = () => { sel = i; draw(); preview(i); };
         b.ondblclick = () => fire(i);
         b.onmouseenter = () => preview(i);
         b.onmouseleave = () => preview(sel);
       });
-      decisionEl.querySelectorAll<HTMLButtonElement>('[data-cf]').forEach((b) => b.onclick = () => { cf = (b.dataset.cf || null) as DieColor | null; draw(); });
+      decisionEl.querySelector<HTMLInputElement>('#fl-cf')?.addEventListener('change', (e) => { cf = (e.target as HTMLInputElement).checked; draw(); });
       decisionEl.querySelector<HTMLButtonElement>('#fl-hold')!.onclick = () => act({ type: 'endAttacks', player: ship.owner });
       decisionEl.querySelector<HTMLButtonElement>('#fl-fire')!.onclick = () => fire(sel);
     };
     const fire = (i: number) => {
       if (i < 0) return;
-      const add = cfReady && cf && opts[i].pool[cf] ? { concentrate: cf } : {};
+      const color = cfReady && cf ? concentrateColor(opts[i].pool) : undefined;
+      const add = color ? { concentrate: color } : {};
       act({ type: 'attack', player: ship.owner, from: opts[i].from, target: opts[i].target, zone: opts[i].zone, ...add });
     };
     draw();
     preview(sel);
   }
 
+  /** "4 guns · likely 2–4 damage · 70% to break through 3 shields". */
+  function oddsText(o: { pool: DicePool; target: string; zone: Zone }, extraGun = false) {
+    const pool = { ...o.pool };
+    const add = extraGun ? concentrateColor(pool) : undefined;
+    if (add) pool[add] = (pool[add] ?? 0) + 1;
+    const shields = shipById(state, o.target).shields[o.zone];
+    const odds = damageOdds(pool, shields);
+    const pct = Math.round(odds.through * 100);
+    const range = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
+    return `${gunsHtml(pool)} guns · likely ${range} damage · ${pct}% to ${shields ? `break through ${shields} shield${shields > 1 ? 's' : ''}` : 'hit the hull'}`;
+  }
+
   function attackHeader() {
     const atk = state.attack!;
-    return `<div class="fl-tray">${shipName(atk.attacker)} → ${shipName(atk.defender)}'s ${ZONE_NAME[atk.zone]} · ${atk.range}<div>${atk.dice.map((d, i) => dieChip(d, '', `data-die="${i}"`)).join('')}</div></div>`;
+    return `<div class="fl-tray">${shipName(atk.attacker)} → ${shipName(atk.defender)}'s ${ZONE_NAME[atk.zone]} · ${atk.range} range
+      ${shotChips(atk.dice)}<div class="fl-volley">${volley(atk.dice)} · <b>${shotDamage(atk.dice)} damage</b> before defenses</div></div>`;
   }
 
   function tokenChip(s: FleetShip, i: number, on: boolean, disabled = false, note = '') {
@@ -499,9 +531,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const a = shipById(state, atk.attacker);
     scene.highlightZone(d, atk.zone, 0xff5a5a, 0.5);
     const draw = () => {
-      decisionEl.innerHTML = `<h2>${seatTag(a.owner)}Accuracy: lock ${count === 1 ? 'a defense token' : `${count} defense tokens`}</h2>
+      decisionEl.innerHTML = `<h2>${seatTag(a.owner)}Lock-on: block ${count === 1 ? 'a defense token' : `${count} defense tokens`}</h2>
         ${attackHeader()}
-        <p class="hint">Each accuracy (◎) locks one of ${shipName(d.id)}'s defense tokens: it can't be spent against this attack.</p>
+        <p class="hint">Your gunners got ${count === 1 ? 'a lock-on' : `${count} lock-ons`}: choose ${count === 1 ? 'a defense token' : `${count} defense tokens`} ${shipName(d.id)} can't use against this attack.</p>
         <div class="fl-tokens">${lockable.map((i) => tokenChip(d, i, sel.includes(i))).join('')}</div>
         <button class="go" id="fl-ok">Lock ${sel.length ? sel.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ') : 'nothing'}</button>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
@@ -534,17 +566,11 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         ${attackHeader()}
         <p class="hint">Spend defense tokens, at most one of each kind. A ready token becomes exhausted; an exhausted one is discarded. Exhausted tokens are readied at the end of the round.</p>
         <div class="fl-tokens">${d.tokens.map((t, i) => t.state === 'discarded' ? '' : tokenChip(d, i, spend.some((sp) => sp.token === i), !usable.includes(i),
-          atk.locked.includes(i) ? 'locked by an accuracy' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
-        ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'cancels' : 'rerolls'} a die: tap a die above to choose it.</p>` : ''}
+          atk.locked.includes(i) ? 'blocked by a lock-on' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
+        ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'dodges the heaviest hit' : 'makes the heaviest hit re-aim (it may still land)'}.</p>` : ''}
         ${redirect ? `<div class="fl-row">Redirect to: ${ADJACENT[atk.zone].map((z) => `<button class="opt mini ${redirect.zone === z ? 'confirm' : ''}" data-z="${z}">${ZONE_NAME[z]} (${d.shields[z]})</button>`).join('')}</div>` : ''}
-        <p class="fl-preview">Damage: ${preview}${evade && atk.range === 'medium' ? ' <small>(the rerolled die counted as blank)</small>' : ''}</p>
+        <p class="fl-preview">Damage: ${preview}${evade && atk.range === 'medium' ? ' <small>(if the re-aimed shot misses)</small>' : ''}</p>
         <div class="fl-row"><button class="opt mini" id="fl-best">Best defense</button><button class="go" id="fl-ok">Take it</button></div>`;
-      if (evade) decisionEl.querySelector(`[data-die="${evade.die}"]`)?.classList.add('picked');
-      decisionEl.querySelectorAll<HTMLElement>('[data-die]').forEach((el) => el.onclick = () => {
-        if (!evade) return;
-        evade.die = Number(el.dataset.die);
-        draw();
-      });
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
         const i = Number(b.dataset.t), kind = d.tokens[i].kind;
         const had = spend.some((sp) => sp.token === i);
@@ -731,18 +757,15 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   function renderReroll() {
     const atk = state.attack!;
     const a = shipById(state, atk.attacker);
-    let die = suggestionFor(state, 'reroll')?.die ?? null;
-    const draw = () => {
-      decisionEl.innerHTML = `<h2>${seatTag(a.owner)}${cmdChip('concentrate')} Reroll a die?</h2>
-        ${attackHeader()}
-        <p class="hint">Spend the Concentrate Fire token to reroll one die: tap it above.</p>
-        <div class="fl-row"><button class="opt mini" id="fl-keep">Keep the dice</button><button class="go" id="fl-ok" ${die === null ? 'disabled' : ''}>Reroll</button></div>`;
-      if (die !== null) decisionEl.querySelector(`[data-die="${die}"]`)?.classList.add('picked');
-      decisionEl.querySelectorAll<HTMLElement>('[data-die]').forEach((el) => el.onclick = () => { die = Number(el.dataset.die); draw(); });
-      decisionEl.querySelector<HTMLButtonElement>('#fl-keep')!.onclick = () => act({ type: 'reroll', player: a.owner, die: null });
-      decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'reroll', player: a.owner, die });
-    };
-    draw();
+    const die = suggestionFor(state, 'reroll')?.die ?? null;
+    // Nothing missed: nothing to fire again, so keep the token without asking.
+    if (die === null) { act({ type: 'reroll', player: a.owner, die: null }); return; }
+    decisionEl.innerHTML = `<h2>${seatTag(a.owner)}${cmdChip('concentrate')} Fire a missed shot again?</h2>
+      ${attackHeader()}
+      <p class="hint">Spend the Concentrate Fire token to fire one ${atk.dice[die].face === 'blank' ? 'missed shot' : 'unneeded lock-on'} again. Or keep the token for a later attack.</p>
+      <div class="fl-row"><button class="opt mini" id="fl-keep">Keep the token</button><button class="go" id="fl-ok">Fire again</button></div>`;
+    decisionEl.querySelector<HTMLButtonElement>('#fl-keep')!.onclick = () => act({ type: 'reroll', player: a.owner, die: null });
+    decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'reroll', player: a.owner, die });
   }
 
   // ---- ship card ----
@@ -755,7 +778,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     const s = id ? state.ships.find((x) => x.id === id) : null;
     if (!s) { cardEl.innerHTML = ''; return; }
     const def = defOf(s);
-    const zone = (z: Zone) => `<div class="fl-z ${z} ${s.shields[z] ? '' : 'down'}"><b>${s.shields[z]}</b><span>${diceHtml(def.zones[z].dice)}</span></div>`;
+    const zone = (z: Zone) => `<div class="fl-z ${z} ${s.shields[z] ? '' : 'down'}"><b>${s.shields[z]}</b><span>${gunsHtml(def.zones[z].dice)}</span></div>`;
     const seeDials = viewer === s.owner;
     const revealed = state.active?.shipId === s.id && state.active.dial ? `<span class="fl-slot"><small>now</small>${cmdChip(state.active.dial, ' spent')}</span>` : '';
     const stack = s.destroyed ? '' : `<div class="fl-cmdline"><span class="hint">Orders</span>${revealed}${s.dials.map((d) => cmdChip(seeDials ? d : 'hidden')).join('')}

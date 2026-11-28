@@ -526,17 +526,23 @@ export class FleetScene {
   private midOf(id: string) { return this.views.get(id)?.mid ?? SHIP_HEIGHT; }
 
   /** Bolts from one zone to another, coloured by the dice; a flash on shields or sparks on the hull. */
-  async animateShots(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, colors: DieColor[]) {
+  async animateShots(a: FleetShip, az: Zone, b: FleetShip, bz: Zone, colors: DieColor[], misses: boolean[] = []) {
     const p = targetPoint(a, a.pose, az), q = targetPoint(b, b.pose, bz);
     const from = toV3(p.x, p.y, this.midOf(a.id)), to = toV3(q.x, q.y, this.midOf(b.id));
-    const shots = colors.map((c, i) => ({ c, delay: i * 120 }));
-    await Promise.all(shots.map(async ({ c, delay }) => {
+    const shots = colors.map((c, i) => ({ c, delay: i * 120, miss: !!misses[i] }));
+    const dir = to.clone().sub(from).normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    await Promise.all(shots.map(async ({ c, delay, miss }) => {
       await this.wait(delay);
       const bolt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(DIE_HEX[c], 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       bolt.scale.set(22, 22, 1);
       this.fx.add(bolt);
       const jitter = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 14);
-      await this.frames(340, (t) => bolt.position.lerpVectors(from, to.clone().add(jitter), t));
+      // A miss streaks past the target: off to one side and on beyond it.
+      const end = miss
+        ? to.clone().addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 30)).addScaledVector(dir, 120).add(jitter)
+        : to.clone().add(jitter);
+      await this.frames(miss ? 480 : 340, (t) => bolt.position.lerpVectors(from, end, t));
       bolt.removeFromParent();
       bolt.material.dispose();
     }));
