@@ -155,6 +155,8 @@ export function missionScan(s: GameState) {
   for (let i = from; i < end && !m.result; i++) {
     const e: GameEvent = s.log[i];
     if (e.type === 'roundStart') fire(s, (t) => 'roundStart' in t.on && t.on.roundStart === e.round);
+    // A player ship's first maneuver: its action comes next (the actions lessons explain the ring here).
+    if (e.type === 'moved') firstFor(e.shipId, 'moved');
     if (e.type === 'stress' && e.delta > 0) firstFor(e.shipId, 'stress');
     if (e.type === 'damageCard' && e.what === 'dealt') firstFor(e.shipId, 'damageCard');
     if (e.type === 'obstacleHit') firstFor(e.shipId, 'obstacleHit');

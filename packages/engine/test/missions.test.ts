@@ -57,7 +57,19 @@ describe('objectives', () => {
 
   it('round 1 messages are logged when the mission starts', () => {
     const g = missionGame(mission('training-1'), 1);
-    expect(g.log.some((e) => e.type === 'message' && e.title === 'Your dial')).toBe(true);
+    expect(g.log.some((e) => e.type === 'message' && e.title === 'Plan your move')).toBe(true);
+  });
+
+  it('the actions lessons explain the action ring when the player\'s first action comes up', () => {
+    for (const [id, title] of [['training-3', 'Pick an action'], ['training-4', 'Focus or Lock?']]) {
+      let g = missionGame(mission(id), 2);
+      while (!(g.pending?.kind === 'action' && g.pending.playerId === 'p1')) {
+        const d = g.pending!;
+        const who = d.kind === 'planning' ? d.waitingOn[0] : d.playerId;
+        g = apply(g, aiDecide({ ...viewFor(g, who), rng: g.rng }, who)!);
+      }
+      expect(g.log.some((e) => e.type === 'message' && e.title === title), id).toBe(true);
+    }
   });
 
   it('losing every ship loses the mission; a protected ship destroyed fails it', () => {

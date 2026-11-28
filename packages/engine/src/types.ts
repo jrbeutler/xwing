@@ -514,7 +514,7 @@ export type ObjectiveState = Objective & { status: ObjectiveStatus; progress: nu
  * time something happens to one of the player's ships, show a message (coach tips).
  */
 export interface Trigger {
-  on: { roundStart: number } | { objectiveDone: string } | { shipDestroyed: string } | { first: 'stress' | 'damageCard' | 'obstacleHit' | 'attack' | 'hit' | 'lock' | 'recover' };
+  on: { roundStart: number } | { objectiveDone: string } | { shipDestroyed: string } | { first: 'moved' | 'stress' | 'damageCard' | 'obstacleHit' | 'attack' | 'hit' | 'lock' | 'recover' };
   message: { title: string; text: string };
 }
 
