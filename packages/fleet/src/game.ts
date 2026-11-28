@@ -11,6 +11,8 @@ import {
   sqDefOf, squadronAttackOptions, squadronById, squadronDeployPoses,
 } from './squadrons';
 import { SQUADRONS } from './content';
+import { dealCards, discardCard, faceUp, shipTopSpeed, shuffledDeck } from './damage';
+import { canDeployAt, generateObstacles, nearestDeploySpot, obstaclesUnder } from './obstacles';
 import type { Table, Command, FleetCommand, FleetSetup, FleetShip, FleetSquadron, FleetState, PlayerId, Zone } from './types';
 import { COMMANDS, ZONES } from './types';
 
@@ -48,7 +50,7 @@ export function createFleetGame(setup: FleetSetup): FleetState {
         pose: poses[i], speed: Math.min(setup.speed ?? 2, topSpeed(def)), damage: 0,
         shields: Object.fromEntries(ZONES.map((z) => [z, def.zones[z].shields])) as Record<Zone, number>,
         tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })),
-        dials: [], commandTokens: [],
+        dials: [], commandTokens: [], cards: [],
         activated: false, destroyed: false,
       });
     });
@@ -72,11 +74,56 @@ export function createFleetGame(setup: FleetSetup): FleetState {
   const s: FleetState = {
     rng: (setup.seed | 0) || 1, table, round: 1, maxRounds: setup.maxRounds ?? MAX_ROUNDS, phase: 'command',
     players: setup.players, first, turn: first, ships, squadrons, activeSquadron: null, squadronTurn: null, squadronOrder: null,
-    active: null, attack: null, pending: null,
+    obstacles: [], undeployed: [], deck: [], active: null, attack: null, pending: null,
     log: [{ type: 'round', round: 1 }], result: null,
   };
-  commandPhase(s);
+  s.deck = shuffledDeck(s);
+  if (setup.obstacles === true) s.obstacles = generateObstacles(s, table);
+  else if (Array.isArray(setup.obstacles)) s.obstacles = structuredClone(setup.obstacles);
+  if (setup.deploy) {
+    // Players alternate, one unit at a time: ships first, then squadrons.
+    const lists = s.players.map((p) => [...ships.filter((x) => x.owner === p.id), ...squadrons.filter((x) => x.owner === p.id)].map((x) => x.id));
+    for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i]) s.undeployed.push(l[i]);
+    s.phase = 'deploy';
+    deployNext(s);
+  } else commandPhase(s);
   return s;
+}
+
+const unitOf = (s: FleetState, id: string): FleetShip | FleetSquadron => s.ships.find((x) => x.id === id) ?? squadronById(s, id);
+
+function deployNext(s: FleetState) {
+  const id = s.undeployed[0];
+  if (id) s.pending = { kind: 'deploy', player: unitOf(s, id).owner, unitId: id };
+  else commandPhase(s);
+}
+
+function placeUnit(s: FleetState, id: string, x: number, y: number, speed?: number) {
+  const u = unitOf(s, id);
+  u.pose = { x, y, h: u.pose.h };
+  if ('shields' in u && speed !== undefined) u.speed = speed;
+  s.undeployed = s.undeployed.filter((x2) => x2 !== id);
+  s.log.push({ type: 'deployed', unitId: id, pose: { ...u.pose }, ...('shields' in u ? { speed: u.speed } : {}) });
+}
+
+/** A ship ended its move on obstacles: asteroids deal a card, debris 2 damage (shields first), a station repairs. */
+function obstacleEffects(s: FleetState, ship: FleetShip) {
+  for (const o of obstaclesUnder(s, ship)) {
+    if (ship.destroyed) return;
+    s.log.push({ type: 'obstacle', shipId: ship.id, obstacleId: o.id, kind: o.kind });
+    if (o.kind === 'asteroid') damageHull(s, ship, 1);
+    else if (o.kind === 'debris') {
+      const zone = ZONES.reduce((a, z) => (ship.shields[z] > ship.shields[a] ? z : a), 'front' as Zone);
+      const absorbed = Math.min(2, ship.shields[zone]);
+      ship.shields[zone] -= absorbed;
+      if (absorbed < 2) damageHull(s, ship, 2 - absorbed);
+    } else if (ship.damage > 0) discardCard(ship);
+    else {
+      const def = defOf(ship);
+      const zone = ZONES.reduce((a, z) => (def.zones[z].shields - ship.shields[z] > def.zones[a].shields - ship.shields[a] ? z : a), 'front' as Zone);
+      if (ship.shields[zone] < def.zones[zone].shields) ship.shields[zone]++;
+    }
+  }
 }
 
 /** The command phase: every player with ships sets dials (simultaneously, hidden). */
@@ -106,7 +153,7 @@ export const MAX_CLICKS = 2;
 export function maneuverOptions(ship: FleetShip, nav: Nav = { speed: 0, yaw: false }): { speed: number; clicks: number[] }[] {
   const def = defOf(ship);
   const out: { speed: number; clicks: number[] }[] = [];
-  for (let speed = Math.max(0, ship.speed - nav.speed); speed <= Math.min(topSpeed(def), ship.speed + nav.speed); speed++) {
+  for (let speed = Math.max(0, ship.speed - nav.speed); speed <= Math.min(shipTopSpeed(ship), ship.speed + nav.speed); speed++) {
     if (speed === 0) { out.push({ speed, clicks: [] }); continue; }
     const chart = def.speedChart[speed - 1];
     const walk = (j: number, cur: number[], bonusUsed: boolean) => {
@@ -121,7 +168,7 @@ export function maneuverOptions(ship: FleetShip, nav: Nav = { speed: 0, yaw: fal
 
 export function legalManeuver(ship: FleetShip, speed: number, clicks: number[], nav: Nav = { speed: 0, yaw: false }): boolean {
   const def = defOf(ship);
-  if (!Number.isInteger(speed) || speed < 0 || speed > topSpeed(def) || Math.abs(speed - ship.speed) > nav.speed) return false;
+  if (!Number.isInteger(speed) || speed < 0 || speed > shipTopSpeed(ship) || Math.abs(speed - ship.speed) > nav.speed) return false;
   if (clicks.length !== speed) return false;
   let extra = 0;
   for (let j = 0; j < speed; j++) {
@@ -168,8 +215,10 @@ function destroy(s: FleetState, ship: FleetShip | FleetSquadron) {
   s.log.push({ type: 'destroyed', shipId: ship.id });
 }
 
-function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number) {
-  ship.damage += n;
+/** Hull damage: squadrons just count it; ships take damage cards (the first face up after a critical hit). */
+function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number, crit = false, zone?: Zone) {
+  if ('shields' in ship) dealCards(s, ship, n, crit, zone);
+  else ship.damage += n;
   const hull = 'shields' in ship ? defOf(ship).hull : sqDefOf(ship).hull;
   if (ship.damage >= hull) destroy(s, ship);
 }
@@ -248,6 +297,16 @@ function nextSquadronTurn(s: FleetState) {
 /** Status phase: exhausted defense tokens are readied; the next round begins (or the battle ends). */
 function statusPhase(s: FleetState) {
   s.squadronTurn = null;
+  // Hull fires burn: one more damage each, then they're out.
+  for (const sh of liveShips(s)) {
+    for (const c of sh.cards.filter((x) => x.faceUp && x.id === 'fire')) {
+      c.faceUp = false;
+      s.log.push({ type: 'fire', shipId: sh.id });
+      damageHull(s, sh, 1);
+      if (sh.destroyed) break;
+    }
+  }
+  if (gameOver(s)) return finish(s);
   for (const sh of [...s.ships, ...s.squadrons]) for (const t of sh.tokens) if (t.state === 'exhausted') t.state = 'ready';
   if (s.round >= s.maxRounds) return finish(s);
   s.round++;
@@ -340,7 +399,9 @@ function locksStep(s: FleetState) {
   const attacker = unitById(s, atk.attacker);
   const def = unitById(s, atk.defender);
   const lockable = def.tokens.filter((t) => t.state !== 'discarded').length;
-  const count = Math.min(accuracies(atk.dice), lockable);
+  // Targeting Glitch: this ship's lock-ons do nothing.
+  const glitch = 'cards' in attacker && faceUp(attacker, 'targeting');
+  const count = glitch ? 0 : Math.min(accuracies(atk.dice), lockable);
   if (count) s.pending = { kind: 'locks', player: attacker.owner, count };
   else defendStep(s);
 }
@@ -375,7 +436,7 @@ function dealDamage(s: FleetState, spend: Parameters<typeof resolveDefense>[2]) 
   }
   if ('shields' in def) for (const z of ZONES) def.shields[z] -= r.shields[z] ?? 0;
   s.log.push({ type: 'damage', attacker: atk.attacker, defender: def.id, zone: atk.zone, spent: r.spent, dice: r.dice, total: r.total, shields: r.shields, hull: r.hull });
-  if (r.hull) damageHull(s, def, r.hull);
+  if (r.hull) damageHull(s, def, r.hull, !!r.crit, atk.zone ?? undefined);
   s.attack = null;
   if (gameOver(s)) return finish(s);
   if (atk.from === null) {
@@ -392,6 +453,27 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
   if (p.kind === 'commands' ? !p.players.includes(cmd.player) : cmd.player !== p.player) throw new Error('not your turn');
   const s: FleetState = structuredClone(state);
   switch (cmd.type) {
+    case 'deploy': {
+      if (p.kind !== 'deploy') throw new Error(`expected ${p.kind}`);
+      if (cmd.unitId !== p.unitId) throw new Error(`place ${p.unitId} next`);
+      const u = unitOf(s, cmd.unitId);
+      if (!canDeployAt(s, u, { x: cmd.x, y: cmd.y })) throw new Error('it cannot be placed there');
+      if ('shields' in u && cmd.speed !== undefined && (!Number.isInteger(cmd.speed) || cmd.speed < 0 || cmd.speed > shipTopSpeed(u))) throw new Error('no such speed');
+      placeUnit(s, u.id, cmd.x, cmd.y, cmd.speed);
+      deployNext(s);
+      break;
+    }
+    case 'autoDeploy': {
+      if (p.kind !== 'deploy') throw new Error(`expected ${p.kind}`);
+      for (const id of s.undeployed.filter((x) => unitOf(s, x).owner === cmd.player)) {
+        const u = unitOf(s, id);
+        const spot = nearestDeploySpot(s, u, u.pose);
+        if (!spot) throw new Error(`no room to place ${u.name}`);
+        placeUnit(s, id, spot.x, spot.y);
+      }
+      deployNext(s);
+      break;
+    }
     case 'setDials': {
       if (p.kind !== 'commands') throw new Error(`expected ${p.kind}`);
       for (const ship of liveShips(s, cmd.player)) {
@@ -580,7 +662,11 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
         damageHull(s, other, 1);
       }
       if (mv.offTable) destroy(s, ship);
-      else for (const m of displaceSquadrons(s, ship)) s.log.push({ type: 'squadronMoved', squadronId: m.id, from: m.from, to: m.to });
+      else {
+        for (const m of displaceSquadrons(s, ship)) s.log.push({ type: 'squadronMoved', squadronId: m.id, from: m.from, to: m.to });
+        if (!ship.destroyed) obstacleEffects(s, ship);
+      }
+      if (gameOver(s)) { finish(s); break; }
       ship.activated = true;
       s.active = null;
       nextTurn(s);
@@ -592,5 +678,5 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
 
 /** What a player may see: everything but the RNG and the opponent's unrevealed dials. */
 export function viewFor(s: FleetState, player: PlayerId): FleetState {
-  return { ...s, rng: 0, ships: s.ships.map((sh) => (sh.owner === player ? sh : { ...sh, dials: sh.dials.map(() => 'hidden' as const) })) };
+  return { ...s, rng: 0, deck: [], ships: s.ships.map((sh) => (sh.owner === player ? sh : { ...sh, dials: sh.dials.map(() => 'hidden' as const) })) };
 }

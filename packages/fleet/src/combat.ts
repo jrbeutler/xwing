@@ -3,6 +3,7 @@
 import { roll } from '@xw/core';
 import { FACES, FACE_DAMAGE, MAX_ROUNDS } from './content';
 import { ADJACENT, defOf, measure, poolAt, poolSize } from './geometry';
+import { zoneDice } from './damage';
 import { measureShipToSquadron, resolveSquadronDefense, sqDefOf } from './squadrons';
 import type { AttackInProgress, DefenseKind, DicePool, Die, DieColor, Face, FleetShip, FleetSquadron, FleetState, RangeBand, Spend, Zone } from './types';
 import { ZONES } from './types';
@@ -74,13 +75,14 @@ export function attackOptions(s: FleetState, ship: FleetShip, fired: Zone[] = s.
   const out: AttackOption[] = [];
   if (fired.length >= 2) return out;
   for (const from of ZONES) {
-    if (fired.includes(from) || !poolSize(def.zones[from].dice)) continue;
+    const guns = zoneDice(ship, from);
+    if (fired.includes(from) || !poolSize(guns)) continue;
     for (const t of s.ships) {
       if (t.destroyed || t.owner === ship.owner) continue;
       for (const zone of ZONES) {
-        const m = measure(ship, ship.pose, from, t, t.pose, zone, s.ships);
+        const m = measure(ship, ship.pose, from, t, t.pose, zone, s.ships, false, s.obstacles ?? []);
         if (!m) continue;
-        let pool = poolAt(def.zones[from].dice, m.range);
+        let pool = poolAt(guns, m.range);
         if (m.obstructed) pool = obstruct(pool);
         if (!poolSize(pool)) continue;
         out.push({ from, target: t.id, zone, range: m.range, obstructed: m.obstructed, pool });
@@ -114,7 +116,7 @@ export const accuracies = (dice: Die[]) => dice.filter((d) => d.face === 'acc').
 /** Whether a defense token kind does anything against this attack. */
 export function tokenUsable(kind: DefenseKind, range: RangeBand): boolean {
   if (kind === 'evade') return range !== 'close';
-  return kind !== 'contain'; // scatter (squadrons) always works // contain stops critical effects, which come with damage cards (step 4)
+  return true; // brace, redirect, contain (stops a critical hit's face-up card), scatter (squadrons) // contain stops critical effects, which come with damage cards (step 4)
 }
 
 /** Tokens the defender may spend: not discarded, not locked, useful at this range. */
@@ -128,6 +130,8 @@ export interface DefenseResult {
   total: number;
   shields: Partial<Record<Zone, number>>;
   hull: number;
+  /** A ship will take its first damage card face up (a critical hit got through, not contained). */
+  crit?: boolean;
 }
 
 /** Throws if a set of spends is not legal for this attack. */
@@ -160,7 +164,7 @@ export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spen
   const zone = atk.zone!;
   let dice = atk.dice.map((d) => ({ ...d }));
   const spent: DefenseResult['spent'] = [];
-  const order: DefenseKind[] = ['evade', 'brace', 'redirect'];
+  const order: DefenseKind[] = ['evade', 'brace', 'redirect', 'contain'];
   const sorted = [...spend].sort((a, b) => order.indexOf(def.tokens[a.token].kind) - order.indexOf(def.tokens[b.token].kind));
   let braced = false, redirect: Zone | undefined;
   for (const sp of sorted) {
@@ -174,7 +178,10 @@ export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spen
       }
     } else if (kind === 'brace') { braced = true; spent.push({ token: sp.token, kind }); }
     else if (kind === 'redirect') { redirect = sp.zone; spent.push({ token: sp.token, kind, zone: sp.zone }); }
+    else if (kind === 'contain') spent.push({ token: sp.token, kind });
   }
+  const contained = spent.some((x) => x.kind === 'contain');
+  const critFace = dice.some((d) => (d.face === 'crit' || d.face === 'hitcrit')) && !atk.weakCrits;
   const dmg = faceDamage(atk);
   let total = dice.reduce((a, d) => a + dmg(d.face), 0);
   if (braced) total = Math.ceil(total / 2);
@@ -188,7 +195,7 @@ export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spen
   const n = Math.min(left, def.shields[zone]);
   if (n) shields[zone] = (shields[zone] ?? 0) + n;
   left -= n;
-  return { dice, spent, total, shields, hull: left };
+  return { dice, spent, total, shields, hull: left, crit: left > 0 && critFace && !contained };
 }
 
 // ---------------- suggestions ----------------
@@ -197,7 +204,7 @@ export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spen
 function outcomeCost(def: Defender, r: DefenseResult, round: number) {
   const hullLeft = hullOf(def) - def.damage;
   const lastRounds = round >= MAX_ROUNDS - 1;
-  let c = r.hull * 3 + Object.values(r.shields).reduce((a, b) => a + (b ?? 0), 0);
+  let c = r.hull * 3 + Object.values(r.shields).reduce((a, b) => a + (b ?? 0), 0) + (r.crit ? 2 : 0);
   if (r.hull >= hullLeft) c += 100; // destroyed
   for (const sp of r.spent) c += def.tokens[sp.token].state === 'ready' ? (lastRounds ? 0.1 : 0.35) : (lastRounds ? 0.3 : 1.6);
   return c;

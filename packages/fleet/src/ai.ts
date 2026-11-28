@@ -8,6 +8,8 @@ import {
   squadronById, squadronGap, squadronPolygon, type SquadronAttackOption,
 } from './squadrons';
 import { polygonDistance } from '@xw/core';
+import { nearestDeploySpot, obstaclesUnder } from './obstacles';
+import { shipTopSpeed } from './damage';
 import { FACES } from './content';
 import { canBank, hasToken, navigateAllowance, repairPoints, suggestRepair, suggestReroll, dialsNeeded } from './commands';
 import { defOf, measure, onTable, poolAt, toolPath, zonePolygon } from './geometry';
@@ -128,6 +130,8 @@ export function chooseManeuver(s: FleetState, ship: FleetShip): { speed: number;
       const mv = resolveManeuver(s, ship, m.clicks);
       let v = mv.offTable ? -1000 : scorePose(s, ship, mv.final, m.speed, next);
       if (mv.collided) v -= 4;
+      // Obstacles where it would end: rocks and debris hurt, a station mends.
+      for (const o of obstaclesUnder(s, { ...ship, pose: mv.final })) v += o.kind === 'asteroid' ? -2.5 : o.kind === 'debris' ? -1.8 : ship.damage > 0 || ZONES.some((z) => ship.shields[z] < defOf(ship).zones[z].shields) ? 1.2 : 0;
       v -= Math.abs(m.speed - ship.speed) * 0.05 + m.clicks.reduce((a, c) => a + Math.abs(c), 0) * 0.01;
       if (v > bestV) { bestV = v; best = m; }
     }
@@ -349,5 +353,13 @@ export function fleetDecide(s: FleetState): FleetCommand {
     }
     case 'squadron':
       return squadronDecision(s, squadronById(s, p.squadronId), p.canMove, p.canAttack);
+    case 'deploy': {
+      // The default line-up spot, or the nearest legal one; ships start at speed 2.
+      const ship = s.ships.find((x) => x.id === p.unitId);
+      const u = ship ?? squadronById(s, p.unitId);
+      const spot = nearestDeploySpot(s, u, u.pose);
+      if (!spot) return { type: 'autoDeploy', player: p.player };
+      return { type: 'deploy', player: p.player, unitId: u.id, x: spot.x, y: spot.y, ...(ship ? { speed: Math.min(2, shipTopSpeed(ship)) } : {}) };
+    }
   }
 }

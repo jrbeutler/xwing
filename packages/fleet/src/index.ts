@@ -4,5 +4,7 @@ export * from './geometry';
 export * from './combat';
 export * from './commands';
 export * from './squadrons';
+export * from './damage';
+export * from './obstacles';
 export * from './game';
 export * from './ai';

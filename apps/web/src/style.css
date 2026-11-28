@@ -781,3 +781,8 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-sqstats { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; margin: 6px 0; }
 .fl-kw { margin: 2px 0; }
 .fl-group small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* fleet: damage cards */
+.fl-crit { color: #ffb37a; font-weight: 700; }
+.fl-cards { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.fl-dcard { border: 1px solid #7a3d12; background: #2a160c; border-radius: 6px; padding: 4px 8px; font-size: 12px; display: flex; flex-direction: column; }
+.fl-dcard small { color: #e8c3a5; }

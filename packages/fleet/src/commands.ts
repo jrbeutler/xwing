@@ -1,6 +1,7 @@
 // Command dials and tokens: what each command allows, repair, and the suggestions the AI and the client share.
 import { FACE_DAMAGE } from './content';
 import { ADJACENT, arcAngles, defOf } from './geometry';
+import { discardCard, engineeringOf, faceUp } from './damage';
 import type { Command, Die, FleetShip, FleetState, RepairAction, Zone } from './types';
 import { COMMANDS, ZONES } from './types';
 
@@ -8,7 +9,7 @@ import { COMMANDS, ZONES } from './types';
 export const dialsNeeded = (s: FleetShip) => Math.max(0, defOf(s).command - s.dials.length);
 
 /** Whether a revealed dial can be banked as a token (no duplicate, room under the command value). */
-export const canBank = (s: FleetShip, c: Command) => !s.commandTokens.includes(c) && s.commandTokens.length < defOf(s).command;
+export const canBank = (s: FleetShip, c: Command) => !faceUp(s, 'comms') && !s.commandTokens.includes(c) && s.commandTokens.length < defOf(s).command;
 
 export const hasToken = (s: FleetShip, c: Command) => s.commandTokens.includes(c);
 
@@ -28,8 +29,8 @@ export function navigateAllowance(st: Pick<FleetState, 'active'>, ship: FleetShi
 export const REPAIR_COST: Record<RepairAction['kind'], number> = { move: 1, recover: 2, hull: 3 };
 export const repairCost = (actions: RepairAction[]) => actions.reduce((a, r) => a + REPAIR_COST[r.kind], 0);
 /** Points from the Repair dial (spent this activation) and from a Repair token. */
-export const repairPoints = (s: FleetShip) => defOf(s).engineering;
-export const repairTokenPoints = (s: FleetShip) => Math.ceil(defOf(s).engineering / 2);
+export const repairPoints = (s: FleetShip) => engineeringOf(s);
+export const repairTokenPoints = (s: FleetShip) => Math.ceil(engineeringOf(s) / 2);
 
 /** Apply repairs in order to a ship (mutates); throws if one isn't possible. */
 export function applyRepairs(ship: FleetShip, actions: RepairAction[]) {
@@ -37,7 +38,7 @@ export function applyRepairs(ship: FleetShip, actions: RepairAction[]) {
   for (const r of actions) {
     if (r.kind === 'hull') {
       if (ship.damage <= 0) throw new Error('no hull damage to repair');
-      ship.damage--;
+      discardCard(ship);
     } else if (r.kind === 'recover') {
       if (ship.shields[r.zone] >= def.zones[r.zone].shields) throw new Error(`${r.zone} shields are full`);
       ship.shields[r.zone]++;

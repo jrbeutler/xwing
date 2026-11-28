@@ -1,7 +1,7 @@
 // Fleet engine types. Units are millimetres and radians on a 1829 × 914 mm table, with the same conventions
 // as the squadron engine (docs/DESIGN.md, Coordinate conventions): origin bottom-left, +y towards player 2,
 // forward = (cos h, sin h).
-import type { Pose } from '@xw/core';
+import type { Polygon, Pose } from '@xw/core';
 
 export type PlayerId = string;
 export type Faction = 'coalition' | 'syndicate';
@@ -96,6 +96,18 @@ export interface FleetSquadron {
   destroyed: boolean;
 }
 
+/** A damage card on a ship. `zone`: the hull zone it struck (for cards that affect one zone). */
+export interface DamageCard { id: string; faceUp: boolean; zone?: Zone }
+
+export interface DamageCardDef {
+  id: string;
+  name: string;
+  /** What it does while face up, in plain words. */
+  text: string;
+  /** How many are in the deck. */
+  count: number;
+}
+
 export interface FleetShip {
   id: string;
   typeId: string;
@@ -103,8 +115,10 @@ export interface FleetShip {
   name: string;
   pose: Pose;
   speed: number;
-  /** Hull damage taken. Destroyed when it reaches the hull value. */
+  /** Hull damage taken (one per damage card). Destroyed when it reaches the hull value. */
   damage: number;
+  /** Damage cards: face down they're just damage; face up they also do something (see DAMAGE_CARDS). */
+  cards: DamageCard[];
   shields: Record<Zone, number>;
   tokens: DefenseToken[];
   /** The command dial stack, top (next to reveal) first. */
@@ -114,6 +128,13 @@ export interface FleetShip {
   activated: boolean;
   destroyed: boolean;
 }
+
+/**
+ * Obstacles. A ship that ends its move on one: asteroids deal a damage card, debris 2 damage (shields first), a
+ * station repairs (a damage card, else a shield). All of them obstruct attacks; squadrons fly over them.
+ */
+export type ObstacleKind = 'asteroid' | 'debris' | 'station';
+export interface FleetObstacle { id: string; kind: ObstacleKind; polygon: Polygon }
 
 export interface FleetPlayer { id: PlayerId; name: string; faction: Faction }
 
@@ -137,6 +158,8 @@ export interface AttackInProgress {
 export type FleetDecision =
   /** Simultaneous: every player listed sets dials. */
   | { kind: 'commands'; players: PlayerId[] }
+  /** Deployment: place the next of your ships or squadrons in your zone. */
+  | { kind: 'deploy'; player: PlayerId; unitId: string }
   | { kind: 'activate'; player: PlayerId }
   /** The top dial is revealed: spend it now, or bank it as a token. */
   | { kind: 'reveal'; player: PlayerId; shipId: string; command: Command }
@@ -161,6 +184,10 @@ export interface Spend { token: number; die?: number; zone?: Zone }
 export type FleetCommand =
   /** Dials per ship: the whole stack in round 1, then one for the bottom. */
   | { type: 'setDials'; player: PlayerId; dials: Record<string, Command[]> }
+  /** Place the unit asked for (a ship also sets its starting speed). */
+  | { type: 'deploy'; player: PlayerId; unitId: string; x: number; y: number; speed?: number }
+  /** Place all your remaining units automatically. */
+  | { type: 'autoDeploy'; player: PlayerId }
   | { type: 'activate'; player: PlayerId; shipId: string }
   | { type: 'reveal'; player: PlayerId; bank: boolean }
   | { type: 'repair'; player: PlayerId; useToken: boolean; actions: RepairAction[] }
@@ -194,6 +221,12 @@ export type FleetEvent =
   | { type: 'squadronActivate'; squadronId: string; commandedBy?: string }
   | { type: 'squadronMoved'; squadronId: string; from: Pose; to: Pose }
   | { type: 'swarm'; squadronId: string; die: number; from: Face; to: Face }
+  /** A damage card dealt (face up: its effect applies). */
+  | { type: 'damageCard'; shipId: string; card: string; faceUp: boolean; zone?: Zone }
+  /** A hull fire burns: one more damage, then the fire is out (the card turns face down). */
+  | { type: 'fire'; shipId: string }
+  | { type: 'deployed'; unitId: string; pose: Pose; speed?: number }
+  | { type: 'obstacle'; shipId: string; obstacleId: string; kind: ObstacleKind }
   | { type: 'locks'; defender: string; tokens: number[] }
   | {
       type: 'damage'; attacker: string; defender: string; zone: Zone | null;
@@ -218,7 +251,7 @@ export interface FleetState {
   table: Table;
   round: number;
   maxRounds: number;
-  phase: 'command' | 'ship' | 'squadron' | 'over';
+  phase: 'deploy' | 'command' | 'ship' | 'squadron' | 'over';
   players: FleetPlayer[];
   /** The first player: activates first every round. */
   first: PlayerId;
@@ -226,6 +259,11 @@ export interface FleetState {
   turn: PlayerId;
   ships: FleetShip[];
   squadrons: FleetSquadron[];
+  obstacles: FleetObstacle[];
+  /** Units still to deploy, in placement order (players alternate). Empty once the battle starts. */
+  undeployed: string[];
+  /** The damage deck, shuffled (top card last). Hidden from players. */
+  deck: string[];
   /** The squadron acting (in the squadron phase, or ordered by a ship), and what it has done. */
   activeSquadron: { id: string; moved: boolean; attacked: boolean; commanded: boolean } | null;
   /** The squadron phase: whose turn and how many more squadrons they activate before the other player. */
@@ -257,6 +295,10 @@ export interface FleetSetup {
   squadrons?: Record<PlayerId, string[]>;
   /** The table, in mm (default 6'×3'). */
   table?: Table;
+  /** Obstacles: true for a random set (from the seed), or a given list. Default none. */
+  obstacles?: boolean | FleetObstacle[];
+  /** Players place their own units before round 1 (default: the fixed line-up). */
+  deploy?: boolean;
   /** Starting speed (default 2, capped by each ship's top speed). */
   speed?: number;
   maxRounds?: number;

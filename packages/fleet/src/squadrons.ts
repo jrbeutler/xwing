@@ -70,7 +70,8 @@ export interface SquadronAttackOption {
 
 /** Whether the line between two points passes through a ship other than those listed (one die fewer). */
 function obstructedBy(s: FleetState, a: Vec2, b: Vec2, except: string[]) {
-  return s.ships.some((o) => !o.destroyed && !except.includes(o.id) && segmentIntersectsPolygon(a, b, shipPolygon(o, o.pose)));
+  return s.ships.some((o) => !o.destroyed && !except.includes(o.id) && segmentIntersectsPolygon(a, b, shipPolygon(o, o.pose)))
+    || (s.obstacles ?? []).some((o) => segmentIntersectsPolygon(a, b, o.polygon));
 }
 const obstruct = (p: DicePool): DicePool => {
   const out = { ...p };

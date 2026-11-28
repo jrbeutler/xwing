@@ -1,7 +1,8 @@
 # Fleet battles: plan
 
-Status: steps 0–3 are built (see **As built**): the shared core package, and a playable fleet battle with
-command dials and squadrons on the start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
+Status: steps 0–3 and the first half of step 4 (damage cards, obstacles, deployment) are built (see **As
+built**): a playable fleet battle with command dials, squadrons, damage cards, obstacles and deployment on the
+start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
 battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
 the rules and the feel. After that it gets combined with the squadron game in missions and the campaign
 (`docs/MISSIONS.md`, **Layers**).
@@ -458,6 +459,57 @@ so it gets a scale factor in content.
   - **Table and card**: squadron cards (guns, keywords explained, tokens), squadron moves animated, a
     SQUADRONS banner, and the Squadron order is offered in the orders panel only to fleets with squadrons.
 
+## As built (step 4a and 4b): damage cards, obstacles, deployment
+
+- **Damage cards** (`damage.ts`, `DAMAGE_CARDS`):
+  - **The deck**: 27 cards, shuffled from the seed and hidden by `viewFor`.
+  - **Dealing**: every point of hull damage to a ship deals a card (`FleetShip.cards`; `damage` counts them).
+    When an attack with a critical hit gets damage through (and isn't from a squadron without Bomber), the
+    first card is face up, unless the defender spends **Contain**.
+  - **The nine cards**:
+
+    | Card | Effect |
+    |---|---|
+    | Damaged Engines | Top speed −1 (`shipTopSpeed`) |
+    | Damaged Battery | The struck zone fires one gun fewer (`zoneDice`) |
+    | Shield Failure | Every zone loses a shield, once |
+    | Comms Noise | Orders can't be saved as tokens (`canBank`) |
+    | Hull Fire | One more damage at the end of the round, then out |
+    | Damaged Repair Bay | Engineering halved |
+    | Jammed Controls | A ready defense token is exhausted, once |
+    | Targeting Glitch | Its lock-ons do nothing |
+    | Structural Damage | One more card |
+
+  - **Repairing**: repairing hull removes a card, face-up ones first. Squadrons don't take cards.
+- **Obstacles** (`obstacles.ts`):
+  - **Placement**: a random set from the seed, kept between the deployment zones and 100 mm apart. On a 6'
+    table: three asteroid fields, two debris fields and a station; four obstacles on smaller tables.
+  - **Effects**: a ship that ends its move on one is affected. An asteroid deals a damage card; debris deals
+    2 damage to the zone with the most shields (shields first); the station removes a damage card, or else
+    recovers a shield.
+  - **Obstruction**: obstacles obstruct attacks like ships do. Squadrons fly over them unaffected.
+  - **AI**: steers off rocks and debris, and onto the station when it's hurt.
+- **Deployment**: `FleetSetup.deploy` starts the battle with a `deploy` phase.
+  - **Order**: players alternate one unit at a time, ships first, then squadrons.
+  - **Placement**: each unit goes anywhere wholly inside its zone (300 mm from its edge), clear of obstacles
+    and units. Ships also choose a starting speed.
+  - **Auto**: `autoDeploy` places the rest of a player's units at their line-up spots, or the nearest legal
+    ones. The AI places one at a time the same way.
+- **Balance**: damage cards tilted battles toward the Syndicate's close-range brawlers.
+  - **Changes**: the Bastion got Contain back, and both escorts now cost 42.
+  - **Result**: overall even again (12–13, with 11 draws).
+  - **Still open**: the draws are nearly all the flagship duel (Bastion and Lancer against Tyrant and Cutter),
+    where neither flagship dies in six rounds. Objectives (4c) should break those ties.
+- **Client**:
+  - **Fleet builder**: Obstacles and "Place my own ships" options, both on by default.
+  - **Obstacles on the table**: the fighter game's rock and debris art, and a station model.
+  - **Deployment**: a lit zone band and a hologram following the pointer (red base outline where it can't go).
+    Tap to choose a spot, pick a starting speed, then Deploy here, or place all automatically.
+  - **Damage**: CRITICAL banners and log lines for face-up cards; a ⚠ count on the ship's label; cards listed
+    on the ship card. The defend preview warns when a card will land face up, and Contain explains what it
+    stops.
+  - **Log**: lines for fires and obstacle effects.
+
 ## Build steps
 
 0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron
@@ -473,7 +525,7 @@ so it gets a scale factor in content.
    step 3), the repair panel, and the AI planning dials.
 3. **Squadrons** (built, Counter left for later): tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
    for them.
-4. **Depth**:
+4. **Depth** (4a damage cards and 4b obstacles and deployment built):
    - damage cards;
    - upgrades and commanders through effects as data;
    - a fleet builder with points;

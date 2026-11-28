@@ -1,6 +1,6 @@
 // Fleet content: the table, rulers, dice and hulls. Placeholder universe, like the squadron game's content;
 // lengths start from the physical rulers and are tuned in play (docs/FLEET.md, Scale and table).
-import type { BaseSize, DieColor, Face, FleetShipDef, RangeBand, SquadronDef } from './types';
+import type { BaseSize, DamageCardDef, DieColor, Face, FleetShipDef, RangeBand, SquadronDef } from './types';
 
 export const TABLE = { w: 1829, h: 914 };
 /** Table sizes a battle can use: the full 6'×3', or smaller tables for smaller fleets. */
@@ -34,6 +34,8 @@ export const SPEED_SEGMENT = 70;
 export const YAW_CLICK = Math.PI / 8;
 /** How far from its home edge a ship deploys (its centre), and the rounds in a battle. */
 export const DEPLOY_DEPTH = 150;
+/** Each player's deployment zone: this far in from their own edge (whole bases inside it). */
+export const DEPLOY_ZONE = 300;
 export const MAX_ROUNDS = 6;
 
 export const FACES: Record<DieColor, readonly Face[]> = {
@@ -50,7 +52,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
   // ---- Coalition: fast, shielded, long-range ----
   lancer: {
     id: 'lancer', name: 'Lancer Corvette', role: 'Fast escort, guns on the sides', faction: 'coalition', size: 'small', lengthM: 150,
-    points: 44, hull: 5, command: 1, squadron: 1, engineering: 2,
+    points: 42, hull: 5, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 2], [0, 1, 2], [0, 1, 1, 2]],
     zones: {
       front: { shields: 3, dice: { red: 1, blue: 2 } },
@@ -85,12 +87,12 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
       rear: { shields: 2, dice: { red: 2, blue: 1 } },
     },
     antiSquadron: { blue: 2 },
-    defense: ['brace', 'redirect', 'redirect', 'evade'], arcs: { front: deg(52), rear: deg(44) }, model: 'cruiser-4',
+    defense: ['brace', 'redirect', 'contain', 'evade'], arcs: { front: deg(52), rear: deg(44) }, model: 'cruiser-4',
   },
   // ---- Syndicate: tough hulls, brawlers that want close range ----
   cutter: {
     id: 'cutter', name: 'Cutter Raider', role: 'Fast brawler, hits hard up close', faction: 'syndicate', size: 'small', lengthM: 140,
-    points: 40, hull: 5, command: 1, squadron: 1, engineering: 2,
+    points: 42, hull: 5, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 1], [0, 1, 2], [0, 1, 1, 1]],
     zones: {
       front: { shields: 2, dice: { blue: 1, black: 3 } },
@@ -164,6 +166,19 @@ export const SQUADRONS: Record<string, SquadronDef> = {
   },
 };
 export const squadronsOf = (faction: SquadronDef['faction']) => Object.values(SQUADRONS).filter((d) => d.faction === faction);
+
+/** The damage deck. A card dealt face up (from an attack with a critical hit) does what it says until repaired. */
+export const DAMAGE_CARDS: Record<string, DamageCardDef> = {
+  engines: { id: 'engines', name: 'Damaged Engines', text: 'Top speed is 1 lower.', count: 3 },
+  battery: { id: 'battery', name: 'Damaged Battery', text: 'The hull zone that was hit fires one gun fewer.', count: 4 },
+  shields: { id: 'shields', name: 'Shield Failure', text: 'Every hull zone lost a shield when this happened.', count: 3 },
+  comms: { id: 'comms', name: 'Comms Noise', text: 'Orders can\'t be saved as tokens.', count: 3 },
+  fire: { id: 'fire', name: 'Hull Fire', text: 'At the end of the round the fire does 1 more damage, then it\'s out.', count: 4 },
+  repairBay: { id: 'repairBay', name: 'Damaged Repair Bay', text: 'Engineering is halved.', count: 2 },
+  controls: { id: 'controls', name: 'Jammed Controls', text: 'A defense token was knocked out (exhausted) when this happened.', count: 3 },
+  targeting: { id: 'targeting', name: 'Targeting Glitch', text: 'Its lock-ons don\'t block defense tokens.', count: 3 },
+  structural: { id: 'structural', name: 'Structural Damage', text: 'It took another damage card when this happened.', count: 2 },
+};
 
 export const topSpeed = (def: FleetShipDef) => def.speedChart.length;
 export const shipsOf = (faction: FleetShipDef['faction']) => Object.values(FLEET_SHIPS).filter((d) => d.faction === faction);

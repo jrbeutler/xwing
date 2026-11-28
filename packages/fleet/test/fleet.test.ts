@@ -157,7 +157,7 @@ describe('movement', () => {
 describe('defense tokens', () => {
   const ship = (tokens: FleetShip['tokens']): FleetShip => ({
     id: 'd', typeId: 'warden', owner: 'p2', name: 'D', pose: { x: 0, y: 0, h: 0 }, speed: 2, damage: 0,
-    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, dials: [], commandTokens: [], activated: false, destroyed: false,
+    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, dials: [], commandTokens: [], cards: [], activated: false, destroyed: false,
   });
   const atk = (range: AttackInProgress['range'], faces: AttackInProgress['dice']): AttackInProgress =>
     ({ attacker: 'a', from: 'front', defender: 'd', zone: 'front', range, obstructed: false, dice: faces, locked: [] });
@@ -486,5 +486,119 @@ describe('squadrons', () => {
       expect(s.log.some((e) => e.type === 'squadronMoved')).toBe(true);
     }
     expect(JSON.stringify(run(5).log)).toBe(JSON.stringify(run(5).log));
+  });
+});
+
+describe('damage cards', () => {
+  it('hull damage deals cards: the first face up after a critical hit, unless Contain is spent', async () => {
+    const { dealCards } = await import('../src');
+    const s = game(['warden'], ['marauder']);
+    const ship = shipById(s, 'p1-0');
+    ship.shields = { front: 0, left: 0, right: 0, rear: 0 };
+    const atk = (faces: ('hit' | 'crit')[]): AttackInProgress => ({ attacker: 'p2-0', from: 'front', defender: ship.id, zone: 'front', range: 'medium', obstructed: false, dice: faces.map((face) => ({ color: 'blue' as const, face })), locked: [] });
+    expect(resolveDefense(ship, atk(['hit', 'crit']), [], () => 'blank').crit).toBe(true);
+    expect(resolveDefense(ship, atk(['hit', 'hit']), [], () => 'blank').crit).toBe(false);
+    ship.tokens = [{ kind: 'contain', state: 'ready' }];
+    expect(resolveDefense(ship, atk(['hit', 'crit']), [{ token: 0 }], () => 'blank').crit).toBe(false);
+    dealCards(s, ship, 2, true, 'front');
+    expect(ship.cards).toHaveLength(2);
+    expect(ship.cards[0].faceUp).toBe(true);
+    expect(ship.cards.slice(1).every((c) => !c.faceUp)).toBe(true);
+    expect(ship.damage).toBe(ship.cards.length);
+  });
+
+  it('face-up cards: engines cut top speed, a damaged battery cuts that zone\'s guns, comms stop saving orders, repairs remove them first', async () => {
+    const { shipTopSpeed, zoneDice, canBank, applyRepairs } = await import('../src');
+    const s = game(['lancer'], ['cutter']);
+    const ship = shipById(s, 'p1-0');
+    expect(shipTopSpeed(ship)).toBe(4);
+    ship.cards = [{ id: 'engines', faceUp: true }, { id: 'battery', faceUp: true, zone: 'front' }, { id: 'comms', faceUp: true }, { id: 'fire', faceUp: false }];
+    ship.damage = 4;
+    expect(shipTopSpeed(ship)).toBe(3);
+    expect(zoneDice(ship, 'front')).toEqual({ blue: 2 }); // red 1 blue 2 -> one red fewer
+    expect(canBank(ship, 'navigate')).toBe(false);
+    applyRepairs(ship, [{ kind: 'hull' }]);
+    expect(ship.cards.map((c) => c.id)).toEqual(['battery', 'comms', 'fire']);
+  });
+
+  it('a hull fire burns at the end of the round: one more damage, then it is out', () => {
+    let s = game(['bastion'], ['tyrant']);
+    const b = shipById(s, 'p1-0');
+    b.cards = [{ id: 'fire', faceUp: true }];
+    b.damage = 1;
+    while (s.round === 1 && s.pending) s = apply(s, fleetDecide(s));
+    const after = shipById(s, 'p1-0');
+    expect(s.log.some((e) => e.type === 'fire' && e.shipId === 'p1-0')).toBe(true);
+    expect(after.cards.find((c) => c.id === 'fire')!.faceUp).toBe(false);
+    expect(after.damage).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('obstacles and deployment', () => {
+  it('obstacles sit between the deployment zones, apart from each other', async () => {
+    const { generateObstacles, DEPLOY_ZONE } = await import('../src');
+    for (const seed of [1, 2, 3, 4]) {
+      const s = createFleetGame({ seed, players, fleets: { p1: ['warden'], p2: ['marauder'] }, obstacles: true });
+      expect(s.obstacles.length).toBeGreaterThanOrEqual(4);
+      for (const o of s.obstacles) for (const p of o.polygon) { expect(p.y).toBeGreaterThan(DEPLOY_ZONE); expect(p.y).toBeLessThan(TABLE.h - DEPLOY_ZONE); }
+      expect(generateObstacles({ rng: seed }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('ending on an asteroid deals a card; on debris, 2 damage to shields; a station repairs', async () => {
+    const { obstaclesUnder } = await import('../src');
+    const run = (kind: 'asteroid' | 'debris' | 'station') => {
+      const square = [{ x: 860, y: 430 }, { x: 940, y: 430 }, { x: 940, y: 520 }, { x: 860, y: 520 }];
+      let s = setDials(createFleetGame({ seed: 3, players, fleets: { p1: ['warden'], p2: ['marauder'] }, obstacles: [{ id: 'o0', kind, polygon: square }] }));
+      const w = place(s, 'p1-0', 900, 330, Math.PI / 2);
+      w.cards = [{ id: 'fire', faceUp: false }]; w.damage = 1;
+      s = activate(s, 'p1-0');
+      while (s.pending?.kind !== 'maneuver') s = apply(s, s.pending?.kind === 'attack' ? { type: 'endAttacks', player: 'p1' } : fleetDecide(s));
+      s = apply(s, { type: 'maneuver', player: 'p1', speed: 2, clicks: [0, 0] });
+      const after = shipById(s, 'p1-0');
+      expect(obstaclesUnder(s, after).length).toBe(1);
+      return after;
+    };
+    expect(run('asteroid').damage).toBe(2);
+    const d = run('debris');
+    expect(Object.values(d.shields).reduce((a, b) => a + b, 0)).toBe(8 - 2);
+    expect(run('station').damage).toBe(0);
+  });
+
+  it('an obstacle across the line of fire obstructs it', () => {
+    const block = [{ x: 860, y: 320 }, { x: 940, y: 320 }, { x: 940, y: 340 }, { x: 860, y: 340 }];
+    const s = setDials(createFleetGame({ seed: 3, players, fleets: { p1: ['bastion'], p2: ['tyrant'] }, obstacles: [{ id: 'o0', kind: 'debris', polygon: block }] }));
+    const b = place(s, 'p1-0', 900, 200, Math.PI / 2);
+    place(s, 'p2-0', 900, 470, -Math.PI / 2);
+    const opt = attackOptions(s, b).find((o) => o.from === 'front' && o.zone === 'front')!;
+    expect(opt.obstructed).toBe(true);
+  });
+
+  it('deployment: players alternate placing units in their own zone; Auto places the rest', async () => {
+    const { canDeployAt } = await import('../src');
+    let s = createFleetGame({ seed: 2, players, fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant'] }, squadrons: { p1: [], p2: ['waspSq'] }, obstacles: true, deploy: true });
+    expect(s.phase).toBe('deploy');
+    expect(s.pending).toEqual({ kind: 'deploy', player: 'p1', unitId: 'p1-0' });
+    expect(() => apply(s, { type: 'deploy', player: 'p1', unitId: 'p1-0', x: 900, y: 600 })).toThrow(); // outside the zone
+    s = apply(s, { type: 'deploy', player: 'p1', unitId: 'p1-0', x: 500, y: 150, speed: 1 });
+    expect(shipById(s, 'p1-0').speed).toBe(1);
+    expect(s.pending).toMatchObject({ kind: 'deploy', player: 'p2', unitId: 'p2-0' });
+    s = apply(s, fleetDecide(s));
+    expect(s.pending).toMatchObject({ kind: 'deploy', player: 'p1', unitId: 'p1-1' });
+    s = apply(s, { type: 'autoDeploy', player: 'p1' });
+    expect(s.pending).toMatchObject({ kind: 'deploy', player: 'p2', unitId: 'p2-s0' });
+    s = apply(s, fleetDecide(s));
+    expect(s.phase).toBe('command');
+    expect(s.undeployed).toEqual([]);
+    for (const u of [...s.ships, ...s.squadrons]) expect(canDeployAt({ ...s, undeployed: [u.id] }, u, u.pose)).toBe(true);
+  });
+
+  it('AI battles with obstacles, deployment and squadrons play to a result', () => {
+    for (const seed of [1, 2]) {
+      let s = createFleetGame({ seed, players, fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq'] }, obstacles: true, deploy: true });
+      let steps = 0;
+      while (s.pending && steps++ < 6000) s = apply(s, fleetDecide(s));
+      expect(s.phase).toBe('over');
+    }
   });
 });

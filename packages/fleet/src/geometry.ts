@@ -78,7 +78,7 @@ export interface Measure { range: RangeBand; distance: number; obstructed: boole
 export function measure(
   a: Pick<FleetShip, 'typeId' | 'id'>, aPose: Pose, from: Zone,
   b: Pick<FleetShip, 'typeId' | 'id'>, bPose: Pose, zone: Zone,
-  others: FleetShip[] = [], quick = false,
+  others: FleetShip[] = [], quick = false, obstacles: { polygon: Polygon }[] = [],
 ): Measure | null {
   const target = clipToArc(a, aPose, from, zonePolygon(b, bPose, zone));
   if (target.length < 3) return null;
@@ -95,7 +95,8 @@ export function measure(
     if (pointInPolygon(pt, own)) continue;
     if (otherZones.some((z) => z.length >= 3 && pointInPolygon(pt, z))) return null;
   }
-  const obstructed = others.some((o) => !o.destroyed && o.id !== a.id && o.id !== b.id && segmentIntersectsPolygon(p, q, shipPolygon(o, o.pose)));
+  const obstructed = others.some((o) => !o.destroyed && o.id !== a.id && o.id !== b.id && segmentIntersectsPolygon(p, q, shipPolygon(o, o.pose)))
+    || obstacles.some((o) => segmentIntersectsPolygon(p, q, o.polygon));
   return { range, distance: d, obstructed };
 }
 

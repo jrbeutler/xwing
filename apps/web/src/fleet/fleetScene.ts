@@ -9,12 +9,12 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, FLEET_SHIPS, RANGE, SQUADRON_RADIUS, TABLE, ZONES, sqDefOf, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  BASES, DEPLOY_ZONE, FLEET_SHIPS, RANGE, SQUADRON_RADIUS, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
-import { GHOST_BLUE, bakeBoardTexture, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
+import { GHOST_BLUE, bakeBoardTexture, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
 /** Set the table size before building a FleetScene (one battle at a time). */
@@ -76,6 +76,41 @@ const label = (cls: string, html = '') => {
   return new CSS2DObject(el);
 };
 
+/** A station: a hub with a spinning-wheel ring and docking arms, fitted to the obstacle's footprint. */
+function buildStation(poly: { x: number; z: number }[]): THREE.Group {
+  const c = poly.reduce((a, p) => ({ x: a.x + p.x / poly.length, z: a.z + p.z / poly.length }), { x: 0, z: 0 });
+  const r = poly.reduce((a, p) => a + Math.hypot(p.x - c.x, p.z - c.z), 0) / poly.length;
+  const g = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x9aa4b5, metalness: 0.6, roughness: 0.4 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2b3342, metalness: 0.5, roughness: 0.5 });
+  const lights = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7cf0c5).multiplyScalar(1.6) });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.78, r * 0.12, 8, 40), metal);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 14;
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.28, r * 0.34, 22, 16), dark);
+  hub.position.y = 14;
+  g.add(ring, hub);
+  for (let k = 0; k < 4; k++) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(r * 0.8, 3, 4), metal);
+    arm.position.set(Math.cos((k * Math.PI) / 2) * r * 0.4, 14, Math.sin((k * Math.PI) / 2) * r * 0.4);
+    arm.rotation.y = -(k * Math.PI) / 2;
+    g.add(arm);
+  }
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.4, 10, 8), lights);
+  beacon.position.y = 27;
+  g.add(beacon);
+  // Its footprint, faintly, so you can see where it repairs.
+  const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: 0x7cf0c5, transparent: true, opacity: 0.1, depthWrite: false }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.4;
+  const hold = new THREE.Group();
+  hold.add(floor);
+  g.position.set(c.x, 0, c.z);
+  hold.add(g);
+  return hold;
+}
+
 /** A round dot with a dark rim (tinted by vertex colour), and a white ring for the chosen dot. */
 let dotTex: THREE.Texture | null = null, ringTex: THREE.Texture | null = null;
 function circleTexture(draw: (g: CanvasRenderingContext2D) => void) {
@@ -114,6 +149,10 @@ export class FleetScene {
   onDot: ((index: number) => void) | null = null;
   onHoverDot: ((index: number | null) => void) | null = null;
   onShip: ((id: string) => void) | null = null;
+  /** The pointer moving over the table (board coordinates), when set. */
+  onBoardHover: ((p: Vec2) => void) | null = null;
+  private obstacleGroup = new THREE.Group();
+  private zoneGroup = new THREE.Group();
   /** A tap on empty table (board coordinates); when `boardFirst`, any tap goes here before ships. */
   onBoard: ((p: Vec2) => void) | null = null;
   boardFirst = false;
@@ -155,7 +194,7 @@ export class FleetScene {
     rim.position.set(600, 300, -700);
     this.scene.add(rim);
     this.buildTable();
-    this.scene.add(this.sky, this.overlay, this.dotsGroup, this.ghost, this.fx);
+    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.dotsGroup, this.ghost, this.fx);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
@@ -278,8 +317,8 @@ export class FleetScene {
   // ---------------- ships ----------------
 
   /** Build or update every ship's view from the state. */
-  sync(ships: FleetShip[], opts: { active?: string | null; activated?: (s: FleetShip) => boolean } = {}) {
-    this.shipsForPick = ships.filter((s) => !s.destroyed);
+  sync(ships: FleetShip[], opts: { active?: string | null; activated?: (s: FleetShip) => boolean; hidden?: Set<string> } = {}) {
+    this.shipsForPick = ships.filter((s) => !s.destroyed && !opts.hidden?.has(s.id));
     for (const s of ships) {
       let v = this.views.get(s.id);
       if (s.destroyed) {
@@ -287,6 +326,7 @@ export class FleetScene {
         continue;
       }
       if (!v) v = this.addView(s);
+      this.setVisible(v, !opts.hidden?.has(s.id));
       this.placeView(v, s.pose);
       this.updateLabels(v, s, opts.active === s.id, opts.activated?.(s) ?? false);
     }
@@ -340,6 +380,12 @@ export class FleetScene {
     return v;
   }
 
+  /** Show or hide a unit, labels included (the label renderer ignores a hidden parent). */
+  private setVisible(v: ShipView, on: boolean) {
+    v.root.visible = on;
+    v.root.traverse((o) => { if (o instanceof CSS2DObject) o.visible = on; });
+  }
+
   private placeView(v: ShipView, p: Pose) {
     v.root.position.copy(toV3(p.x, p.y));
     v.root.rotation.y = p.h;
@@ -350,7 +396,7 @@ export class FleetScene {
     const left = def.hull - s.damage;
     const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
     v.label.element.className = 'fl-anchor';
-    v.label.element.innerHTML = `<div class="fl-label ${s.owner}${active ? ' active' : ''}${done ? ' done' : ''}"><b>${s.name.replace(/ (Corvette|Frigate|Cruiser|Raider|Gunship|Dreadnought)/, '')}</b><span class="fl-hull">${pips}</span><span class="fl-speed" title="Speed">⏵${s.speed}</span></div>`;
+    v.label.element.innerHTML = `<div class="fl-label ${s.owner}${active ? ' active' : ''}${done ? ' done' : ''}"><b>${s.name.replace(/ (Corvette|Frigate|Cruiser|Raider|Gunship|Dreadnought)/, '')}</b><span class="fl-hull">${pips}</span><span class="fl-speed" title="Speed">⏵${s.speed}</span>${s.cards.some((c) => c.faceUp) ? `<span class="fl-crit" title="Critical damage">⚠${s.cards.filter((c) => c.faceUp).length}</span>` : ''}</div>`;
     for (const z of ZONES) {
       const n = s.shields[z], el = v.shields[z];
       if (!el) continue;
@@ -371,15 +417,41 @@ export class FleetScene {
     for (const id of [...this.views.keys()]) this.removeView(id);
   }
 
+  // ---------------- obstacles and deployment ----------------
+
+  /** Draw the obstacles: rock fields, debris and stations. */
+  setObstacles(obstacles: FleetObstacle[]) {
+    this.obstacleGroup.clear();
+    obstacles.forEach((o, i) => {
+      const poly = o.polygon.map((p) => { const v = toV3(p.x, p.y); return { x: v.x, z: v.z }; });
+      const seed = i * 7.31 + 2.9;
+      if (o.kind === 'asteroid') this.obstacleGroup.add(buildAsteroid(poly, seed));
+      else if (o.kind === 'debris') this.obstacleGroup.add(buildDebris(poly, seed));
+      else this.obstacleGroup.add(buildStation(poly));
+    });
+  }
+
+  /** Light a player's deployment zone (a band along their edge), or clear it. */
+  showDeployZone(near: boolean | null) {
+    for (const c of [...this.zoneGroup.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
+    if (near === null) return;
+    const y0 = near ? 0 : H - DEPLOY_ZONE, y1 = near ? DEPLOY_ZONE : H;
+    const color = near ? TEAM.p1 : TEAM.p2;
+    const band = [{ x: 0, y: y0 }, { x: W, y: y0 }, { x: W, y: y1 }, { x: 0, y: y1 }];
+    this.zoneGroup.add(flatShape(band, 0.4, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false })));
+    this.zoneGroup.add(lineLoop(band, 0.6, color, 0.6));
+  }
+
   // ---------------- squadrons ----------------
 
   /** Build or update every squadron's view. */
-  syncSquadrons(squadrons: FleetSquadron[], opts: { active?: string | null; activated?: (q: FleetSquadron) => boolean } = {}) {
-    this.squadronsForPick = squadrons.filter((q) => !q.destroyed);
+  syncSquadrons(squadrons: FleetSquadron[], opts: { active?: string | null; activated?: (q: FleetSquadron) => boolean; hidden?: Set<string> } = {}) {
+    this.squadronsForPick = squadrons.filter((q) => !q.destroyed && !opts.hidden?.has(q.id));
     for (const q of squadrons) {
       let v = this.views.get(q.id);
       if (q.destroyed) continue;
       if (!v) v = this.addSquadronView(q);
+      this.setVisible(v, !opts.hidden?.has(q.id));
       if (!v.root.userData.moving) this.placeView(v, q.pose);
       const def = sqDefOf(q);
       const left = def.hull - q.damage;
@@ -591,7 +663,7 @@ export class FleetScene {
   }
 
   /** A see-through copy of the ship at where a move ends, its base outline, and the path it flies there. */
-  showGhost(s: FleetShip, pose: Pose, path: Pose[], _bad = false) {
+  showGhost(s: FleetShip, pose: Pose, path: Pose[], bad = false) {
     this.clearGhost();
     const v = this.views.get(s.id);
     if (v) {
@@ -604,7 +676,8 @@ export class FleetScene {
       holder.rotation.y = pose.h;
       this.ghost.add(holder);
     }
-    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, GHOST_BLUE, 0.7));
+    // The ship stays tactical blue; a spot it can't use gets a red base outline.
+    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, bad ? 0xff5a5a : GHOST_BLUE, bad ? 1 : 0.7));
     const front = zonePolygon(s, pose, 'front');
     if (front.length >= 3) this.ghost.add(flatShape(front, 1.4, new THREE.MeshBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.18, depthWrite: false })));
     const g = new THREE.BufferGeometry().setFromPoints(path.map((p) => toV3(p.x, p.y, 3)));
@@ -638,6 +711,7 @@ export class FleetScene {
   }
   private move(e: PointerEvent) {
     if (e.pointerType !== 'mouse' || this.downAt) return;
+    if (this.onBoardHover) { const p = this.boardPoint(e.clientX, e.clientY); if (p) this.onBoardHover(p); }
     this.onHoverDot?.(this.dotAt(e.clientX, e.clientY));
   }
   private screen(v: THREE.Vector3) {
