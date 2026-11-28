@@ -76,6 +76,24 @@ const label = (cls: string, html = '') => {
   return new CSS2DObject(el);
 };
 
+/** A round dot with a dark rim (tinted by vertex colour), and a white ring for the chosen dot. */
+let dotTex: THREE.Texture | null = null, ringTex: THREE.Texture | null = null;
+function circleTexture(draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const dotTexture = () => (dotTex ??= circleTexture((g) => {
+  g.fillStyle = 'rgba(5,8,15,0.9)'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(32, 32, 22, 0, Math.PI * 2); g.fill();
+}));
+const ringTexture = () => (ringTex ??= circleTexture((g) => {
+  g.strokeStyle = '#ffffff'; g.lineWidth = 7; g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.stroke();
+}));
+
 export class FleetScene {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   labels = new CSS2DRenderer();
@@ -92,7 +110,7 @@ export class FleetScene {
   private fx = new THREE.Group();
   private running = true;
   speed = 1;
-  private dots: { pos: THREE.Vector3; index: number; mesh: THREE.Mesh }[] = [];
+  private dots: { pos: THREE.Vector3; index: number }[] = [];
   onDot: ((index: number) => void) | null = null;
   onHoverDot: ((index: number | null) => void) | null = null;
   onShip: ((id: string) => void) | null = null;
@@ -152,7 +170,6 @@ export class FleetScene {
       const t = this.clock.elapsedTime;
       this.sky.rotation.y += dt * 0.004;
       for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
-      for (const d of this.dots) d.mesh.scale.setScalar(d.mesh.userData.hot ? 1.6 : 1);
       this.controls.update();
       this.composer.render();
       this.labels.render(this.scene, this.camera);
@@ -522,41 +539,76 @@ export class FleetScene {
 
   // ---------------- maneuver dots ----------------
 
-  /** Dots at each end position; `colors` per dot. */
+  /**
+   * Dots at each end position, drawn as crisp points of fixed screen size on top of everything (models overhang
+   * their bases and would hide them), in plain colours that stay below the bloom threshold.
+   */
   setDots(points: { pose: Pose; color: number }[]) {
     this.clearDots();
+    const pos = new Float32Array(points.length * 3), col = new Float32Array(points.length * 3);
     points.forEach((p, index) => {
-      const mesh = new THREE.Mesh(new THREE.CircleGeometry(7, 20), new THREE.MeshBasicMaterial({ color: hot(p.color, 1.6), transparent: true, opacity: 0.95, depthWrite: false }));
-      mesh.rotation.x = -Math.PI / 2;
-      const pos = toV3(p.pose.x, p.pose.y, 2.5);
-      mesh.position.copy(pos);
-      this.dotsGroup.add(mesh);
-      this.dots.push({ pos, index, mesh });
+      const v = toV3(p.pose.x, p.pose.y, 2.5);
+      pos.set([v.x, v.y, v.z], index * 3);
+      const c = new THREE.Color(p.color).multiplyScalar(0.85);
+      col.set([c.r, c.g, c.b], index * 3);
+      this.dots.push({ pos: v, index });
     });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.dotPoints = new THREE.Points(geo, new THREE.PointsMaterial({
+      size: 15, sizeAttenuation: false, map: dotTexture(), vertexColors: true, transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false,
+    }));
+    this.dotPoints.renderOrder = 20;
+    this.dotsGroup.add(this.dotPoints);
   }
+  private dotPoints: THREE.Points | null = null;
+  private dotMark: THREE.Points | null = null;
   clearDots() {
-    for (const d of this.dots) { d.mesh.removeFromParent(); d.mesh.geometry.dispose(); }
+    for (const o of [this.dotPoints, this.dotMark]) if (o) { o.removeFromParent(); o.geometry.dispose(); }
+    this.dotPoints = this.dotMark = null;
     this.dots = [];
     this.clearGhost();
   }
+  /** Ring the chosen (or hovered) dot. */
   markDot(index: number | null) {
-    for (const d of this.dots) d.mesh.userData.hot = d.index === index;
+    if (this.dotMark) { this.dotMark.removeFromParent(); this.dotMark.geometry.dispose(); this.dotMark = null; }
+    const d = this.dots.find((x) => x.index === index);
+    if (!d) return;
+    const geo = new THREE.BufferGeometry().setFromPoints([d.pos]);
+    this.dotMark = new THREE.Points(geo, new THREE.PointsMaterial({ size: 27, sizeAttenuation: false, map: ringTexture(), transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false, color: 0xffffff }));
+    this.dotMark.renderOrder = 21;
+    this.dotsGroup.add(this.dotMark);
   }
 
-  /** A see-through copy of the ship at a pose, with the path it flies there. */
+  /** A see-through copy of the ship at where a move ends, its base outline, and the path it flies there. */
   showGhost(s: FleetShip, pose: Pose, path: Pose[], bad = false) {
     this.clearGhost();
     const color = bad ? 0xff5a5a : TEAM[s.owner];
-    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, hot(color, 1.6).getHex()));
-    for (const z of ZONES) {
-      const poly = zonePolygon(s, pose, z);
-      if (poly.length >= 3) this.ghost.add(flatShape(poly, 1.4, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: z === 'front' ? 0.35 : 0.16, depthWrite: false })));
+    const v = this.views.get(s.id);
+    if (v) {
+      const copy = v.model.clone(true);
+      const ghostMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.8), transparent: true, opacity: 0.28, depthWrite: false });
+      copy.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = ghostMat; if ((o as THREE.Sprite).isSprite) o.visible = false; });
+      copy.position.y = v.lift;
+      const holder = new THREE.Group();
+      holder.add(copy);
+      holder.position.copy(toV3(pose.x, pose.y));
+      holder.rotation.y = pose.h;
+      this.ghost.add(holder);
     }
+    this.ghost.add(lineLoop(shipPolygon(s, pose), 2, new THREE.Color(color).multiplyScalar(0.95).getHex()));
+    const front = zonePolygon(s, pose, 'front');
+    if (front.length >= 3) this.ghost.add(flatShape(front, 1.4, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.3, depthWrite: false })));
     const g = new THREE.BufferGeometry().setFromPoints(path.map((p) => toV3(p.x, p.y, 3)));
-    this.ghost.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity: 0.8 })));
+    this.ghost.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.9), transparent: true, opacity: 0.9 })));
   }
   clearGhost() {
-    for (const c of [...this.ghost.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
+    for (const c of [...this.ghost.children]) {
+      c.removeFromParent();
+      // Ghost models share the live model's geometry: only dispose what the ghost itself built.
+      if (!(c instanceof THREE.Group)) (c as THREE.Mesh).geometry?.dispose();
+    }
   }
 
   // ---------------- input ----------------

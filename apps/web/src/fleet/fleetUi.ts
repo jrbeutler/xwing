@@ -1,7 +1,7 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, COMMANDS, SQUADRONS, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  ADJACENT, BASES, COMMANDS, SQUADRONS, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
@@ -687,7 +687,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       opts = [];
       for (const o of all) if (!opts.some((q) => Math.hypot(q.full.final.x - o.full.final.x, q.full.final.y - o.full.final.y) < 3 && Math.abs(q.full.final.h - o.full.final.h) < 0.05)) opts.push(o);
       const color = (o: typeof all[number]) => (o.mv.offTable ? 0xff5a5a : o.speed < ship.speed ? 0x4aa3ff : o.speed > ship.speed ? 0xffd166 : 0xf2f5fa);
-      scene.setDots(opts.map((o) => ({ pose: o.full.final, color: color(o) })));
+      // Each dot marks where the bow ends up: moves that differ only in heading would otherwise share a dot.
+      const half = BASES[defOf(ship).size].l / 2;
+      scene.setDots(opts.map((o) => ({ pose: { x: o.full.final.x + Math.cos(o.full.final.h) * half, y: o.full.final.y + Math.sin(o.full.final.h) * half, h: o.full.final.h }, color: color(o) })));
       sel = opts.findIndex(isSug);
       if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
     };
@@ -707,7 +709,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       ].filter(Boolean).join('<br>');
       const navText = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'}${nav.yaw ? ' and turn one joint an extra click' : ''}.` : 'Without Navigate it keeps its speed.';
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
-        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Tap a dot:
+        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Each dot is where its bow ends up; tap one:
           <span class="fl-key slow">slower</span> <span class="fl-key same">same speed</span> <span class="fl-key fast">faster</span>.</p>
         ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
         ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${isSug(o) ? ' <small>suggested</small>' : ''}</div>` : ''}
