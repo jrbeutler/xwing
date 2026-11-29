@@ -158,11 +158,11 @@ function openTraining(go: CampaignNav, replay = false) {
   const row = (m: MissionDef) => {
     const done = p.done.includes(m.id), open = replay || unlocked(m, p);
     const state = done ? 'done' : open ? 'open' : 'locked';
-    return `<li class="mission ${state}${m === next ? ' next' : ''}">
+    return `<li><button class="choice mission ${state}${m === next ? ' next rec' : ''}" data-play="${m.id}" ${open ? '' : 'disabled'}>
       <span class="mission-no">${done ? '✓' : m.number}</span>
-      <div class="mission-text"><b>${esc(m.title)}</b><span class="hint">${esc(m.teaches)}</span></div>
-      ${open ? `<button class="${m === next ? 'go' : 'opt'} mini" data-play="${m.id}">${done ? 'Replay' : 'Play'}</button>` : '<span class="hint">Locked</span>'}
-    </li>`;
+      <span class="mission-text"><b>${esc(m.title)}</b><span>${esc(m.teaches)}</span></span>
+      <span class="choice-tag">${open ? (done ? 'Replay' : 'Play') : 'Locked'}</span>
+    </button></li>`;
   };
   const { root, close } = overlay('campaign', `
     <div class="setup-head"><h1>Flight School</h1><button class="opt mini" id="cp-back">Back</button></div>
@@ -180,7 +180,7 @@ function openTraining(go: CampaignNav, replay = false) {
   root.querySelectorAll<HTMLButtonElement>('[data-play]').forEach((b) => {
     b.onclick = () => { close(); go.train(TRAINING.find((m) => m.id === b.dataset.play)!); };
   });
-  (root.querySelector<HTMLButtonElement>('.mission.next [data-play]') ?? root.querySelector<HTMLButtonElement>('#cp-back'))!.focus();
+  (root.querySelector<HTMLButtonElement>('.mission.next[data-play]') ?? root.querySelector<HTMLButtonElement>('#cp-back'))!.focus();
 }
 
 /** Training is over: the cadet is commissioned and takes command. */
@@ -289,7 +289,7 @@ function openHangar(go: CampaignNav) {
     const learn = slots === 0
       ? `<span class="hint">${x.initiative < 3 ? 'Talent slot at initiative 3' : x.initiative < 5 ? 'Second talent slot at initiative 5' : 'Talent slots full'}</span>`
       : `<details class="talents"><summary class="${canLearnTalent(x) ? 'ready' : ''}">Learn a talent · ${TALENT_COST} XP</summary><ul>${talentOptions(x).map((t) =>
-        `<li><button class="opt mini" data-learn="${x.id}" data-talent="${t}" ${canLearnTalent(x, t) ? '' : 'disabled'}>${esc(talentName(t))}</button> <span class="hint">${esc(UPGRADES[t].text ?? '')}</span></li>`).join('')}</ul></details>`;
+        `<li><button class="choice" data-learn="${x.id}" data-talent="${t}" ${canLearnTalent(x, t) ? '' : 'disabled'}><b>${esc(talentName(t))}</b><span>${esc(UPGRADES[t].text ?? '')}</span></button></li>`).join('')}</ul></details>`;
     return `<li class="pilot-row${why ? ' unfit' : ''}">
       <div class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<span class="hint warn">${why}</span>` : ''}</div>
       ${pilotStats(x)}
@@ -333,10 +333,10 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
     ${joined.length ? `<p class="hint note">Replacements joined the squadron: ${joined.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
     <ul class="pilot-list">${roster.filter((x) => x.status === 'active').map((x) => {
       const why = unfitReason(x, at), on = picked.has(x.id);
-      return `<li class="pilot-row pick${why ? ' unfit' : ''}${on ? ' on' : ''}">
-        <button class="pilot-toggle" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">${on ? '✓' : ''}</button>
-        <div><div class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<span class="hint warn">${why}</span>` : ''}</div>${pilotStats(x)}</div>
-      </li>`;
+      return `<li><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">
+        <span class="pick-box">${on ? '✓' : ''}</span>
+        <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? '<span>You</span>' : ''}</span>${pilotStats(x)}</span>
+      </button></li>`;
     }).join('')}</ul>
     <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">Briefing</button></div>`);
   const count = root.querySelector<HTMLElement>('#cp-count')!, ok = root.querySelector<HTMLButtonElement>('#cp-go')!;
@@ -351,9 +351,9 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
       else if (picked.size < seats) picked.add(id);
       else return;
       const on = picked.has(id);
-      b.textContent = on ? '✓' : '';
+      b.querySelector('.pick-box')!.textContent = on ? '✓' : '';
       b.setAttribute('aria-pressed', String(on));
-      b.closest('.pilot-row')!.classList.toggle('on', on);
+      b.classList.toggle('on', on);
       refresh();
     };
   });

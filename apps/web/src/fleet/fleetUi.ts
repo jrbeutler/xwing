@@ -1206,11 +1206,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       ? (c === 'concentrate' ? 'Nothing is in range to shoot, so save it.' : c === 'repair' ? 'Nothing needs repairing, so save it.' : c === 'squadron' ? 'No squadrons are close enough to hear it, so save it.' : 'Save it for later.')
       : '';
     decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>'s order: ${cmdChip(c)} ${info.name}</h2>
-      <div class="fl-choice"><b>Carry it out now</b><span>${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.</span></div>
-      <div class="fl-choice"><b>Save it as a token</b><span>Keep it to ${info.token} on a later turn.${bankable ? '' : ` <i>It can't: it already holds a ${info.name} token, or as many tokens as it can (${defOf(ship).command}).</i>`}</span></div>
-      <div class="fl-row">${sug?.bank
-        ? '<button class="opt mini" id="fl-spend">Carry it out</button><button class="go" id="fl-bank">Save as a token</button>'
-        : `<button class="opt mini" id="fl-bank" ${bankable ? '' : 'disabled'}>Save as a token</button><button class="go" id="fl-spend">Carry it out</button>`}</div>
+      <button class="choice${sug?.bank ? '' : ' rec'}" id="fl-spend"><b>Carry it out now</b><span>${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.</span></button>
+      <button class="choice${sug?.bank ? ' rec' : ''}" id="fl-bank" ${bankable ? '' : 'disabled'}><b>Save it as a token</b><span>Keep it to ${info.token} on a later turn.${bankable ? '' : ` <i>It can't: it already holds a ${info.name} token, or as many tokens as it can (${defOf(ship).command}).</i>`}</span></button>
       ${why ? `<p class="hint">Suggested: ${why}</p>` : ''}`;
     const spend = () => act({ type: 'reveal', player: ship.owner, bank: false });
     const bank = () => act({ type: 'reveal', player: ship.owner, bank: true });
@@ -1265,8 +1262,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     if (die === null) { act({ type: 'reroll', player: a.owner, die: null }); return; }
     decisionEl.innerHTML = `<h2>${seatTag(a.owner)}${cmdChip('concentrate')} Fire a missed shot again?</h2>
       ${attackHeader()}
-      <p class="hint">Spend the Concentrate Fire token to fire one ${atk.dice[die].face === 'blank' ? 'missed shot' : 'unneeded lock-on'} again. Or keep the token for a later attack.</p>
-      <div class="fl-row"><button class="opt mini" id="fl-keep">Keep the token</button><button class="go" id="fl-ok">Fire again</button></div>`;
+      <button class="choice rec" id="fl-ok"><b>Fire again</b><span>Spend the Concentrate Fire token to fire one ${atk.dice[die].face === 'blank' ? 'missed shot' : 'unneeded lock-on'} again.</span></button>
+      <button class="choice" id="fl-keep"><b>Keep the token</b><span>Save it for a later attack.</span></button>`;
     decisionEl.querySelector<HTMLButtonElement>('#fl-keep')!.onclick = () => act({ type: 'reroll', player: a.owner, die: null });
     decisionEl.querySelector<HTMLButtonElement>('#fl-ok')!.onclick = () => act({ type: 'reroll', player: a.owner, die });
   }

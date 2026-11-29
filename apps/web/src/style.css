@@ -399,10 +399,6 @@ html.compact #log.open { cursor: pointer; }
 @media (max-width: 760px) { .setup-cols.two { grid-template-columns: 1fr; } }
 
 /* Learning aid: the AI's suggested maneuver on a planning card. */
-.card .suggest { margin: 6px 0; padding: 6px 8px; border: 1px solid rgba(255, 209, 102, 0.45); border-radius: 8px; background: rgba(255, 209, 102, 0.07); }
-.card .suggest > span { color: #ffd166; }
-.card .suggest button { float: right; margin-top: -2px; }
-.card .suggest .hint { margin-top: 2px; }
 
 /* Online: the note in place of the opponent column, and the host/join lobby. */
 .online-note p { margin: 0 0 8px; font-size: 13px; }
@@ -443,11 +439,9 @@ html.compact #log.open { cursor: pointer; }
 .menu-choice b { font-size: 18px; }
 .menu-choice span { color: var(--muted); font-size: 13px; }
 .menu-choice:hover, .menu-choice:focus-visible { border-color: var(--accent); outline: none; }
-.menu-choice.primary { border-color: var(--accent); background: rgba(18, 51, 43, .85); }
+.menu-choice.primary { border-color: var(--accent); background: #12332b; box-shadow: 0 0 0 1px var(--accent) inset; }
+.menu-choice.primary b { color: var(--accent); }
 .mission-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.mission { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
-.mission.next { border-color: var(--accent); }
-.mission.locked { opacity: .5; }
 .mission-no { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: #0d1526; border: 1px solid var(--line); }
 .mission.done .mission-no { color: #04120d; background: var(--accent); border-color: var(--accent); }
 .mission-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -535,7 +529,6 @@ html.compact #menubtn { padding: 4px 8px; min-height: 30px; }
 .zone-label { font: 600 12px system-ui, sans-serif; color: #ffd166; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
   text-shadow: 0 0 6px #000; }
 
-.mission .go, .mission .opt { width: auto; flex: none; }
 #finale.mission h1 { font-size: clamp(34px, 9vw, 56px); }
 #finale h1 .word { display: inline-block; white-space: nowrap; }
 #finale h1 span.word { opacity: 1; transform: none; animation: none; }
@@ -789,8 +782,6 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-cmdbtn.on.concentrate { border-color: #c0453b; background: #35141a; box-shadow: inset 0 0 0 1px #c0453b; }
 .fl-cmdbtn.on.repair { border-color: #3bb07a; background: #102e22; box-shadow: inset 0 0 0 1px #3bb07a; }
 .fl-cmdbtn:not(.on) { opacity: .7; }
-.fl-choice { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
-.fl-choice span { color: var(--muted); } .fl-choice i { color: #ffb37a; font-style: normal; }
 /* fleet: guns and shots instead of dice */
 .fl-gun { white-space: nowrap; font-weight: 600; }
 .fl-gun.red { color: #ff8a8a; } .fl-gun.blue { color: #8cc4ff; } .fl-gun.black { color: #d8dde8; }
@@ -840,3 +831,29 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 /* fleet: a zone's best-shot percentage on the action ring (a wider badge than a charge count) */
 .rad-item.pct .rad-badge { width: auto; min-width: 22px; padding: 0 4px; border-radius: 9px; font-size: 10px; right: -12px; }
 html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
+
+/* A choice: one button that names an option and explains it. Used wherever the player picks between options. */
+.choice { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 48px; margin: 6px 0;
+  padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: #0d1526; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.choice b { font-size: 14px; }
+.choice > span, .choice .mission-text > span:not(.pilot-head) { color: var(--muted); }
+.choice i { color: #ffb37a; font-style: normal; }
+.choice:hover:not(:disabled), .choice:focus-visible { border-color: var(--accent); outline: none; }
+.choice.rec, .choice.on { border-color: var(--accent); background: #12332b; box-shadow: 0 0 0 1px var(--accent) inset; }
+.choice.rec b, .choice.on b { color: var(--accent); }
+.choice:disabled { opacity: .5; cursor: not-allowed; }
+.choice-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+.choice.rec .choice-tag { color: #04120d; background: var(--accent); border-color: var(--accent); }
+.choice.mission, .choice.pilot-pick { flex-direction: row; align-items: center; gap: 12px; margin: 0; }
+.choice.mission .choice-tag { margin-left: auto; }
+.mission-list > li, .pilot-list > li:has(> .choice) { list-style: none; }
+.pick-box { flex: none; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; border: 1px solid var(--line); color: var(--accent); font-size: 18px; }
+.choice.on .pick-box { border-color: var(--accent); background: #7cf0c522; }
+.choice.pilot-pick .pilot-head { display: flex; gap: 8px; justify-content: space-between; }
+.choice.pilot-pick .pilot-head > span { color: var(--muted); font-size: 12px; }
+.choice.suggest { padding-right: 64px; border-color: rgba(255, 209, 102, 0.45); background: rgba(255, 209, 102, 0.07); }
+.choice.suggest b { color: #ffd166; font-size: 13px; }
+.choice.suggest .choice-tag { position: absolute; top: 10px; right: 10px; color: #ffd166; border-color: rgba(255, 209, 102, 0.45); }
+.choice.suggest.followed { cursor: default; padding-right: 12px; }
+.choice.suggest:hover:not(.followed) { border-color: #ffd166; }
+.talents ul .choice { margin: 0; }

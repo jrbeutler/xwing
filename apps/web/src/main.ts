@@ -2003,9 +2003,9 @@ function hintLine(s: ShipState): string {
     ...sug.obstacles.map((id) => `flies into ${state.obstacles.find((o) => o.id === id) ? OBSTACLE_RULES[state.obstacles.find((o) => o.id === id)!.kind].name.toLowerCase() : 'an obstacle'}`),
   ];
   const following = plan[s.id] === sug.dial;
-  return `<div class="suggest"><span>💡 Suggested: <b>${maneuverName(s, sug.dial)}</b>${following ? ' ✓' : ''}</span>
-    ${following ? '' : `<button class="opt mini" data-use-hint="${s.id}">Use</button>`}
-    <div class="hint">${why.join('; ')}.</div></div>`;
+  const body = `<b>💡 Suggested: ${maneuverName(s, sug.dial)}${following ? ' ✓' : ''}</b><span>${why.join('; ')}.</span>`;
+  return following ? `<div class="choice suggest followed">${body}</div>`
+    : `<button class="choice suggest" data-use-hint="${s.id}">${body}<span class="choice-tag">Use</span></button>`;
 }
 
 /** Set a ship's maneuver to the suggestion (undoable like any other pick) and move on to the next ship. */
