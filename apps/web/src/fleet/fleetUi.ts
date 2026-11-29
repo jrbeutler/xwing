@@ -1071,13 +1071,14 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       const t = turnOf(toolPath(ship, ship.pose, clicks).final);
       let at = 0;
       turns.forEach((q, k) => { if (Math.abs(turnOf(q.final) - t) < Math.abs(turnOf(turns[at].final) - t)) at = k; });
-      decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
-        <div class="fl-speedrow">
+      // Speed can only change with Navigate: without it, just say the speed (hold it for why).
+      decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move${n.speed ? '' : ` <small class="fl-speed-plain" data-tip="Speed" data-help="${esc(speedHelp)}">at speed ${speed}</small>`}</h2>
+        ${n.speed ? `<div class="fl-speedrow">
           <button class="opt mini" id="fl-slow" ${speed > minSpeed() ? '' : 'disabled'} aria-label="Slower">−</button>
           <span class="fl-speed-now" data-tip="Speed" data-help="${esc(speedHelp)}">Speed <b>${speed}</b>${speed !== ship.speed ? ` <small>(was ${ship.speed})</small>` : ''}</span>
           <button class="opt mini" id="fl-fast" ${speed < maxSpeed() ? '' : 'disabled'} aria-label="Faster">+</button>
-          <small class="hint">${n.speed ? 'Navigate: speed can change' : 'needs Navigate to change'}</small>
-        </div>
+          <small class="hint">Navigate: speed can change</small>
+        </div>` : ''}
         ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
         ${speed ? `<div class="fl-joints" style="--n:${speed}">${clicks.map((c, j) => `
           <div class="fl-jointctl">
@@ -1094,8 +1095,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         ${notes ? `<p>${notes}</p>` : ''}
         <div class="fl-row">${isSug ? '<small class="hint">suggested move</small>' : '<button class="opt mini" id="fl-sug">Suggested</button>'}<button class="go" id="fl-go">Set move</button></div>`;
       const q = <T extends HTMLElement>(sel: string) => decisionEl.querySelector<T>(sel);
-      q<HTMLButtonElement>('#fl-slow')!.onclick = () => { setSpeed(speed - 1); draw(); };
-      q<HTMLButtonElement>('#fl-fast')!.onclick = () => { setSpeed(speed + 1); draw(); };
+      const slow = q<HTMLButtonElement>('#fl-slow'), fast = q<HTMLButtonElement>('#fl-fast');
+      if (slow) slow.onclick = () => { setSpeed(speed - 1); draw(); };
+      if (fast) fast.onclick = () => { setSpeed(speed + 1); draw(); };
       q<HTMLInputElement>('#fl-navtok')?.addEventListener('change', (e) => {
         useToken = (e.target as HTMLInputElement).checked;
         setSpeed(Math.max(minSpeed(), Math.min(maxSpeed(), speed)));

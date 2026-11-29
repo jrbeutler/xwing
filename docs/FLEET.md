@@ -91,7 +91,7 @@ the ten library models. Stats are placeholders for a balance pass, done by simul
   at the end of the last segment, facing along it, so the swept path is well defined.
 - **The maneuver ruler**: the tool is drawn on the table from the bow, one segment per point of speed, with
   numbered joints and faint lines showing how far each joint may bend (the speed chart, plus Navigate's extra
-  click on one joint). The panel has speed **− / +** (only with Navigate), one **◀ ▶** control per joint with
+  click on one joint). The panel has speed **− / +** (only shown with Navigate; otherwise the heading just says the speed), one **◀ ▶** control per joint with
   its clicks and range pips (amber pips are Navigate's extra click), a **Quick turn** slider that runs through
   every distinct end pose at this speed from hard left to hard right, **Suggested**, and **Set move**. The blue
   ghost and its path follow every change; the ruler and ghost turn red for a move that ends off the table or

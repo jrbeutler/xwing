@@ -683,6 +683,7 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-speedrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
 .fl-speedrow .opt.mini { min-width: 44px; min-height: 40px; font-size: 18px; font-weight: 700; text-align: center; }
 .fl-speed-now { font-size: 15px; }
+.fl-speed-plain { font-size: 14px; font-weight: 400; color: var(--muted); }
 .fl-speed-now b { font-size: 20px; color: var(--accent); }
 .fl-speedrow .hint { margin: 0; }
 .fl-joints { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
