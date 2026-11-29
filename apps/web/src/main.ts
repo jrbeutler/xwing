@@ -11,6 +11,7 @@ import { handoff, hideHandoff } from './handoff';
 import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, savedGuest, saveHost, savedHost, type Link, type Msg, type SavedHost } from './online';
 import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
+import { openFleet } from './fleet/fleetUi';
 import type { RadialItem } from './scene';
 
 const P1 = 'p1';
@@ -183,7 +184,20 @@ function showStart() {
   hideHandoff();
   hideRecap();
   document.getElementById('setup')?.remove();
-  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle });
+  scene.paused = false;
+  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle, fleet: showFleet });
+}
+
+/** A fleet battle: its own view over the squadron table, which stops drawing meanwhile. */
+function showFleet() {
+  leaveMission();
+  scene.paused = true;
+  openFleet(() => {
+    // The fleet game's ☰ Menu can change the shared Ring menu setting.
+    try { ringMenu = localStorage.getItem('xw-phone-controls') === 'ring'; } catch { /* storage unavailable */ }
+    ringBox.checked = ringMenu;
+    showStart();
+  });
 }
 
 /** Straight into a fight: the last squad flown (or a random one) against a fresh AI squad, deployed automatically. */
@@ -1885,7 +1899,7 @@ function refreshBoard() {
   scene.setPlanned(
     myShips()
       .filter((s) => plan[s.id] !== undefined && s.id !== selected)
-      .map((s) => ({ size: sizeOf(s), poses: ghostPoses(s, plan[s.id]), color: DIFF_COLOR[maneuverOf(s, plan[s.id]).difficulty] })),
+      .map((s) => ({ size: sizeOf(s), poses: ghostPoses(s, plan[s.id]), color: DIFF_COLOR[maneuverOf(s, plan[s.id]).difficulty], shipId: s.id })),
   );
   planningBar();
   const cand = document.getElementById('cand');
@@ -1989,9 +2003,9 @@ function hintLine(s: ShipState): string {
     ...sug.obstacles.map((id) => `flies into ${state.obstacles.find((o) => o.id === id) ? OBSTACLE_RULES[state.obstacles.find((o) => o.id === id)!.kind].name.toLowerCase() : 'an obstacle'}`),
   ];
   const following = plan[s.id] === sug.dial;
-  return `<div class="suggest"><span>💡 Suggested: <b>${maneuverName(s, sug.dial)}</b>${following ? ' ✓' : ''}</span>
-    ${following ? '' : `<button class="opt mini" data-use-hint="${s.id}">Use</button>`}
-    <div class="hint">${why.join('; ')}.</div></div>`;
+  const body = `<b>💡 Suggested: ${maneuverName(s, sug.dial)}${following ? ' ✓' : ''}</b><span>${why.join('; ')}.</span>`;
+  return following ? `<div class="choice suggest followed">${body}</div>`
+    : `<button class="choice suggest" data-use-hint="${s.id}">${body}<span class="choice-tag">Use</span></button>`;
 }
 
 /** Set a ship's maneuver to the suggestion (undoable like any other pick) and move on to the next ship. */

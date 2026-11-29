@@ -391,16 +391,16 @@ export function buildGasCloud(poly: { x: number; z: number }[], seed: number): T
 
 // ---------------- table surface ----------------
 /** Bake a starfield-and-nebula play mat with a faint range grid into a texture (GPU, once). */
-export function bakeBoardTexture(renderer: THREE.WebGLRenderer, divisions: number, res = 2048): THREE.Texture {
-  const rt = new THREE.WebGLRenderTarget(res, res, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+export function bakeBoardTexture(renderer: THREE.WebGLRenderer, divisions: number, res = 2048, aspect = 1): THREE.Texture {
+  const rt = new THREE.WebGLRenderTarget(Math.round(res * aspect), res, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uDiv: { value: divisions } },
+    uniforms: { uDiv: { value: divisions }, uAspect: { value: aspect } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
-      varying vec2 vUv; uniform float uDiv;
+      varying vec2 vUv; uniform float uDiv; uniform float uAspect;
       ${GLSL_NOISE}
       void main() {
-        vec2 p = vUv * 3.0;
+        vec2 p = vUv * vec2(uAspect, 1.0) * 3.0;
         float n1 = fbm(vec3(p, 1.3));
         float n2 = fbm(vec3(p * 1.7 + 4.0, 7.1));
         float wisp = smoothstep(0.45, 0.85, fbm(vec3(p * 0.8 + n1 * 1.5, 3.3)));
@@ -409,11 +409,11 @@ export function bakeBoardTexture(renderer: THREE.WebGLRenderer, divisions: numbe
         col += vec3(0.040, 0.012, 0.050) * smoothstep(0.5, 0.9, n2) * 0.8;
         col += vec3(0.020, 0.050, 0.065) * wisp;
         // stars
-        vec2 sp = vUv * 420.0; vec2 si = floor(sp), sf = fract(sp) - 0.5;
+        vec2 sp = vUv * vec2(uAspect, 1.0) * 420.0; vec2 si = floor(sp), sf = fract(sp) - 0.5;
         float r = h31(vec3(si, 2.0));
         if (r > 0.985) { float b = (r - 0.985) / 0.015; col += vec3(0.5, 0.6, 0.8) * b * smoothstep(0.35, 0.0, length(sf)); }
         // range grid with brighter crosses at intersections
-        vec2 g = vUv * uDiv; vec2 gd = abs(fract(g - 0.5) - 0.5) / fwidth(g);
+        vec2 g = vUv * vec2(uAspect, 1.0) * uDiv; vec2 gd = abs(fract(g - 0.5) - 0.5) / fwidth(g);
         float line = 1.0 - min(min(gd.x, gd.y), 1.0);
         vec2 gc = abs(fract(g + 0.5) - 0.5);
         float cross = step(max(gc.x, gc.y), 0.04) * (1.0 - min(min(gd.x, gd.y), 1.0));
@@ -497,6 +497,33 @@ export function buildSky(): THREE.Group {
   planet.position.set(-2100, 150, -2600);
   g.add(planet);
   return g;
+}
+
+// ---------------- ghosts ----------------
+/** The one colour every move preview uses: a tactical blue, kept below the bloom threshold so it never glows. */
+export const GHOST_BLUE = 0x4fb8ff;
+const edgeCache = new Map<string, THREE.EdgesGeometry>();
+/**
+ * A hologram copy of a model for move previews: its edges traced in tactical blue over a faint blue fill. Edges
+ * are worked out once per geometry and shared; glows and particles are left out.
+ */
+export function hologram(model: THREE.Object3D, opacity = 1): THREE.Object3D {
+  const copy = model.clone(true);
+  const fill = new THREE.MeshBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.1 * opacity, depthWrite: false });
+  const line = new THREE.LineBasicMaterial({ color: GHOST_BLUE, transparent: true, opacity: 0.85 * opacity, depthWrite: false });
+  const meshes: THREE.Mesh[] = [];
+  copy.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    else if ((o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) o.visible = false;
+  });
+  for (const m of meshes) {
+    m.material = fill;
+    m.castShadow = false;
+    let edges = edgeCache.get(m.geometry.uuid);
+    if (!edges) { edges = new THREE.EdgesGeometry(m.geometry, 35); edgeCache.set(m.geometry.uuid, edges); }
+    m.add(new THREE.LineSegments(edges, line));
+  }
+  return copy;
 }
 
 // ---------------- firing arcs ----------------

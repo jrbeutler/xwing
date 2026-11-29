@@ -12,6 +12,7 @@
   "dependencies": {
     "@xw/engine": "*",
     "peerjs": "^1.5.5",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "@xw/fleet": "*"
   }
 }

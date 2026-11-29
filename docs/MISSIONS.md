@@ -23,7 +23,7 @@ built, including the flight-school lesson for the medic, rising threat and missi
 | Layer | What it is | Where |
 |---|---|---|
 | Squadron battle | The current game: fighters on a 3'×3' table | `packages/engine` |
-| Fleet battle (later) | Capital ships: hull zones and shields per arc, command dials set ahead, speed changes, squadrons as tokens | new `packages/fleet`, sharing dice, RNG, the event log, `viewFor` and the effects-as-data system |
+| Fleet battle (later, `docs/FLEET.md`) | Capital ships: hull zones and shields per arc, command dials set ahead, speed changes, squadrons as tokens | new `packages/fleet`, sharing dice, RNG, the event log, `viewFor` and the effects-as-data system |
 | Campaign | Picks the next mission, sets it up from campaign state, reads the result back; never runs a battle itself | new `packages/campaign` |
 
 ## Missions are data
@@ -352,4 +352,4 @@ Earned per mission, by pilots who come home:
 
 ## Open questions (for later steps)
 
-- Fleet layer: which capital-ship rules first (hull zones, command dials, navigation) and what scale the table is.
+- Fleet layer: planned in `docs/FLEET.md` (Armada scale on its own table, built stand-alone first).
