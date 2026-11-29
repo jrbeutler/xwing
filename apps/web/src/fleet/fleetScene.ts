@@ -14,6 +14,7 @@ import {
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
+import type { RadialItem } from '../scene';
 import { GHOST_BLUE, bakeBoardTexture, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
@@ -50,6 +51,8 @@ interface ShipView {
   base: THREE.Group;
   label: CSS2DObject;
   shields: Partial<Record<Zone, CSS2DObject>>;
+  /** The selection ring under the unit (green: yours to choose or acting; red: a target), as in the squadron game. */
+  ring: THREE.Mesh;
   phase: number;
   /** How high the model floats (its underside clear of the table), and the height of its middle. */
   lift: number;
@@ -68,6 +71,14 @@ const flatShape = (pts: Vec2[], y: number, mat: THREE.Material) => {
 const lineLoop = (pts: Vec2[], y: number, color: number, opacity = 1) => {
   const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => toV3(p.x, p.y, y)));
   return new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+};
+/** A flat ring under a unit, hidden until a colour is set (see setRings). */
+const unitRing = (r: number) => {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(r, r + 3.5, 56), new THREE.MeshBasicMaterial({ color: 0x7cf0c5, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 1;
+  ring.visible = false;
+  return ring;
 };
 const label = (cls: string, html = '') => {
   const el = document.createElement('div');
@@ -194,7 +205,7 @@ export class FleetScene {
     rim.position.set(600, 300, -700);
     this.scene.add(rim);
     this.buildTable();
-    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.dotsGroup, this.ghost, this.fx);
+    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.dotsGroup, this.ghost, this.fx, this.chips);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
@@ -212,12 +223,16 @@ export class FleetScene {
       this.controls.update();
       this.composer.render();
       this.labels.render(this.scene, this.camera);
+      // The label renderer stacks by distance: the action ring must stay above every name plate.
+      for (const c of this.chips.children) (c as CSS2DObject).element.style.zIndex = '1000000';
     };
     loop();
   }
 
   dispose() {
     this.running = false;
+    this.clearChips();
+    this.tipEl?.remove();
     removeEventListener('resize', this.resize);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -364,9 +379,12 @@ export class FleetScene {
       const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1.2, 0), new THREE.Vector3(dx * t, 1.2, -dy * t)]);
       base.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x6f86b0, transparent: true, opacity: 0.8 })));
     }
-    const lbl = label('fl-label');
-    lbl.position.set(0, lift + box.max.y, 0);
+    const lbl = label('label', '<div class="info"></div><div class="odds" hidden></div>');
+    lbl.center.set(0.5, 1);
+    lbl.position.set(0, lift + box.max.y + 6, 0);
     root.add(lbl);
+    const ring = unitRing(Math.hypot(l, w) / 2 + 5);
+    root.add(ring);
     const shields = Object.fromEntries(ZONES.map((z) => {
       const o = label('fl-shield');
       const p = { front: [l / 2 + 7, 0], rear: [-l / 2 - 7, 0], left: [0, w / 2 + 7], right: [0, -w / 2 - 7] }[z];
@@ -375,7 +393,7 @@ export class FleetScene {
       return [z, o];
     })) as Record<Zone, CSS2DObject>;
     this.scene.add(root);
-    const v: ShipView = { root, model, base, label: lbl, shields, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2 };
+    const v: ShipView = { root, model, base, label: lbl, shields, ring, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2 };
     this.views.set(s.id, v);
     return v;
   }
@@ -395,8 +413,16 @@ export class FleetScene {
     const def = defOf(s);
     const left = def.hull - s.damage;
     const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
-    v.label.element.className = 'fl-anchor';
-    v.label.element.innerHTML = `<div class="fl-label ${s.owner}${active ? ' active' : ''}${done ? ' done' : ''}"><b>${s.name.replace(/ (Corvette|Frigate|Cruiser|Raider|Gunship|Dreadnought)/, '')}</b><span class="fl-hull">${pips}</span><span class="fl-speed" title="Speed">⏵${s.speed}</span>${s.cards.some((c) => c.faceUp) ? `<span class="fl-crit" title="Critical damage">⚠${s.cards.filter((c) => c.faceUp).length}</span>` : ''}</div>`;
+    void pips;
+    // The squadron game's name plate: name and a number (speed here, initiative there), shields ● and hull ■.
+    const shields = ZONES.reduce((a, z) => a + s.shields[z], 0);
+    const crits = s.cards.filter((c) => c.faceUp).length;
+    v.label.element.classList.toggle('done', done);
+    v.label.element.classList.toggle('acting', active);
+    v.label.element.querySelector('.info')!.innerHTML =
+      `<div class="${s.owner}"><span class="nm">${s.name}</span><span class="nms">${s.name.split(' ')[0]}${/ \d+$/.test(s.name) ? ` ${s.name.split(' ').pop()}` : ''}</span> <b title="Speed">⏵${s.speed}</b></div>` +
+      // Capital ships carry too many shields and hull points for a row of pips: counts, in the same colours.
+      `<div class="pips"><span class="sh" title="Shields">●${shields}</span> <span class="hu" title="Hull">■${left}</span>${crits ? `<span class="st" title="Critical damage"> ⚠${crits}</span>` : ''}</div>`;
     for (const z of ZONES) {
       const n = s.shields[z], el = v.shields[z];
       if (!el) continue;
@@ -415,6 +441,103 @@ export class FleetScene {
 
   clearShips() {
     for (const id of [...this.views.keys()]) this.removeView(id);
+  }
+
+  // ---------------- rings, odds, the action ring (as in the squadron game) ----------------
+
+  /** Coloured rings under units: green for yours to choose or acting, red for targets. Others are cleared. */
+  setRings(colors: Record<string, number>) {
+    for (const [id, v] of this.views) {
+      const c = colors[id];
+      v.ring.visible = c !== undefined;
+      v.label.element.classList.toggle('sel', c !== undefined);
+      if (c !== undefined) (v.ring.material as THREE.MeshBasicMaterial).color.setHex(c);
+    }
+  }
+
+  /** An odds line on units' name plates (attack targets), or none. */
+  setOdds(odds: Record<string, string>) {
+    for (const [id, v] of this.views) {
+      const el = v.label.element.querySelector<HTMLElement>('.odds');
+      if (!el) continue;
+      const html = odds[id];
+      el.hidden = !html;
+      if (html) el.innerHTML = html;
+    }
+  }
+
+  private chips = new THREE.Group();
+  private chipsKey = '';
+  clearChips() {
+    for (const c of [...this.chips.children]) { if (c instanceof CSS2DObject) c.element.remove(); c.removeFromParent(); }
+    this.chipsKey = '';
+    this.hideTip();
+  }
+
+  /**
+   * The squadron game's action ring: icon buttons around a unit, on the lower arc so its name plate stays clear.
+   * Holding a button (or resting the mouse on it) shows what it does.
+   */
+  showRadial(pose: Pose, items: RadialItem[], opts: { key?: string; caption?: string } = {}) {
+    if (opts.key !== undefined && opts.key === this.chipsKey) return;
+    this.clearChips();
+    this.chipsKey = opts.key ?? '';
+    if (!items.length) return;
+    const el = document.createElement('div');
+    el.className = 'radial';
+    const n = items.length, from = 75, to = 285;
+    const arc = ((to - from) * Math.PI) / 180;
+    el.style.setProperty('--r', `${Math.max(88, n > 1 ? (62 * (n - 1)) / arc : 0).toFixed(0)}px`);
+    items.forEach((it, i) => {
+      const deg = it.angle ?? (n === 1 ? 180 : from + ((to - from) * i) / (n - 1));
+      const rad = (deg * Math.PI) / 180;
+      const b = document.createElement('button');
+      b.className = `rad-item ${it.cls ?? ''}${it.active ? ' active' : ''}`;
+      b.style.setProperty('--x', `${Math.sin(rad).toFixed(3)}`);
+      b.style.setProperty('--y', `${(-Math.cos(rad)).toFixed(3)}`);
+      b.disabled = !!it.disabled;
+      b.setAttribute('aria-label', it.title ?? it.label);
+      b.innerHTML = `${it.icon}<span class="rad-label">${it.label}</span>${it.badge !== undefined ? `<span class="rad-badge">${it.badge}</span>` : ''}`;
+      let held = false, timer = 0;
+      const tip = () => this.showTip(b, it.title ?? it.label, it.help);
+      b.addEventListener('pointerdown', (e) => { held = false; clearTimeout(timer); if (e.pointerType !== 'mouse') timer = window.setTimeout(() => { held = true; tip(); }, 450); });
+      b.addEventListener('pointerup', () => { clearTimeout(timer); if (held) this.hideTip(2500); });
+      b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); timer = window.setTimeout(tip, 350); } it.onHover?.(true); });
+      b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); this.hideTip(); } it.onHover?.(false); });
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } this.hideTip(); if (!b.disabled) it.onClick(); });
+      el.appendChild(b);
+    });
+    if (opts.caption) {
+      const c = document.createElement('div');
+      c.className = 'rad-caption';
+      c.innerHTML = opts.caption + (n > 1 && items.some((it) => it.help) && matchMedia('(hover: none)').matches ? ' <span class="rad-help-hint">· hold a button for help</span>' : '');
+      el.appendChild(c);
+    }
+    const obj = new CSS2DObject(el);
+    obj.position.copy(toV3(pose.x, pose.y, 14));
+    this.chips.add(obj);
+  }
+
+  private tipEl: HTMLDivElement | null = null;
+  private tipTimer = 0;
+  showTip(anchor: HTMLElement, title: string, help?: string) {
+    if (!help) return;
+    clearTimeout(this.tipTimer);
+    if (!this.tipEl) { this.tipEl = document.createElement('div'); this.tipEl.id = 'radtip'; document.body.appendChild(this.tipEl); }
+    const t = this.tipEl;
+    t.innerHTML = `<b>${title}</b><div>${help}</div>`;
+    t.hidden = false;
+    const r = anchor.getBoundingClientRect(), w = Math.min(280, innerWidth - 24);
+    t.style.width = `${w}px`;
+    t.style.left = `${Math.min(innerWidth - w - 12, Math.max(12, r.left + r.width / 2 - w / 2))}px`;
+    const h = t.offsetHeight;
+    t.style.top = `${r.top - h - 10 >= 8 ? r.top - h - 10 : Math.min(innerHeight - h - 8, r.bottom + 10)}px`;
+  }
+  hideTip(delay = 0) {
+    clearTimeout(this.tipTimer);
+    const go = () => { if (this.tipEl) this.tipEl.hidden = true; };
+    if (delay) this.tipTimer = window.setTimeout(go, delay); else go();
   }
 
   // ---------------- obstacles and deployment ----------------
@@ -456,7 +579,10 @@ export class FleetScene {
       const def = sqDefOf(q);
       const left = def.hull - q.damage;
       const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
-      v.label.element.innerHTML = `<div class="fl-label sq ${q.owner}${opts.active === q.id ? ' active' : ''}${opts.activated?.(q) ? ' done' : ''}"><b>${q.name.replace(/ (Squadron|Swarm)/, '')}</b><span class="fl-hull">${pips}</span></div>`;
+      void pips;
+      v.label.element.classList.toggle('done', !!opts.activated?.(q));
+      v.label.element.querySelector('.info')!.innerHTML =
+        `<div class="${q.owner}"><span class="nm">${q.name.split(' ')[0]}</span><span class="nms">${q.name.split(' ')[0]}</span> <b title="Speed">${def.speed}</b></div><div class="pips"><span class="hu">${'■'.repeat(left)}</span></div>`;
     }
   }
 
@@ -492,11 +618,14 @@ export class FleetScene {
     }
     model.position.y = 16;
     root.add(model);
-    const lbl = label('fl-anchor');
-    lbl.position.set(0, 26, 0);
+    const lbl = label('label sq', '<div class="info"></div><div class="odds" hidden></div>');
+    lbl.center.set(0.5, 1);
+    lbl.position.set(0, 30, 0);
     root.add(lbl);
+    const selRing = unitRing(SQUADRON_RADIUS + 3);
+    root.add(selRing);
     this.scene.add(root);
-    const v: ShipView = { root, model, base, label: lbl, shields: {}, phase: Math.random() * 6, lift: 16, mid: 16, reach: SQUADRON_RADIUS + 4 };
+    const v: ShipView = { root, model, base, label: lbl, shields: {}, ring: selRing, phase: Math.random() * 6, lift: 16, mid: 16, reach: SQUADRON_RADIUS + 4 };
     this.views.set(q.id, v);
     return v;
   }

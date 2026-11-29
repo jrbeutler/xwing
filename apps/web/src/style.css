@@ -797,3 +797,15 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-coach-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 2px; }
 .fl-coach p { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
 @media (max-width: 720px) { .fl-coach { top: calc(52px + env(safe-area-inset-top, 0px)); font-size: 13px; } }
+#fleet .label.done { opacity: .6; }
+#fleet .label.acting { border-color: var(--accent); }
+.fl-unit { display: block; width: 100%; text-align: left; cursor: pointer; background: #0d1526; color: var(--text); font: inherit; }
+.fl-unit:hover, .fl-unit.sel { border-color: var(--accent); }
+.fl-unit small { display: block; color: var(--muted); font-size: 12px; }
+.fl-sight { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.fl-sight-row { display: flex; align-items: center; gap: 8px; }
+.fl-sight-main { flex: 1; min-width: 0; }
+.fl-sight-name { font-weight: 700; }
+.fl-sight .gs-nav { width: 36px; height: 44px; border-radius: 8px; border: 1px solid var(--line); background: #0d1526; color: var(--text); font-size: 20px; cursor: pointer; }
+.fl-sight .gs-nav:disabled { opacity: .35; cursor: default; }
+#fleet .bar-buttons { margin-top: 8px; }
