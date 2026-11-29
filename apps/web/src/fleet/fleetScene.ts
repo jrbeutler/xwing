@@ -266,6 +266,22 @@ export class FleetScene {
   }
 
   /**
+   * Look down on a move from high above: the ship and room for its ruler at top speed, so bends are easy to read.
+   * Portrait phones aim lower so the panel along the bottom doesn't cover it.
+   */
+  focusMove(s: FleetShip, reach: number) {
+    const v = this.views.get(s.id);
+    const size = (v ? v.reach * 2 : 200) + reach;
+    const ahead = reach * 0.45;
+    const target = toV3(s.pose.x + Math.cos(s.pose.h) * ahead, s.pose.y + Math.sin(s.pose.h) * ahead, 0);
+    const d = 260 + size * 1.5;
+    if (this.host.clientWidth > 900) target.x += d * 0.15;
+    if ((this.camera.aspect || 1) < 1) target.z += d * 0.2;
+    const pos = target.clone().add(new THREE.Vector3(0, d * 0.92, d * 0.42));
+    return this.glide(pos, target, 650);
+  }
+
+  /**
    * A low cinematic shot of an attack: from beside and behind the attacker, looking past it at the target.
    * Resolves to a function that glides back to where the camera was.
    */
@@ -452,14 +468,30 @@ export class FleetScene {
   clearChips() {
     for (const c of [...this.chips.children]) { if (c instanceof CSS2DObject) c.element.remove(); c.removeFromParent(); }
     this.chipsKey = '';
+    if (this.hiddenLabel) { this.hiddenLabel.style.visibility = ''; this.hiddenLabel = null; }
     this.hideTip();
+  }
+  private hiddenLabel: HTMLElement | null = null;
+  /** Hide a unit's name plate until the next clearChips (it would sit on the ghost or the ring). */
+  hideLabelOf(id: string) {
+    const v = this.views.get(id);
+    if (!v) return;
+    if (this.hiddenLabel && this.hiddenLabel !== v.label.element) this.hiddenLabel.style.visibility = '';
+    v.label.element.style.visibility = 'hidden';
+    this.hiddenLabel = v.label.element;
+  }
+  /** A point in the scene, in page pixels. */
+  private screen(v: THREE.Vector3) {
+    const p = v.clone().project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
   }
 
   /**
    * The squadron game's action ring: icon buttons around a unit, on the lower arc so its name plate stays clear.
    * Holding a button (or resting the mouse on it) shows what it does.
    */
-  showRadial(pose: Pose, items: RadialItem[], opts: { key?: string; caption?: string } = {}) {
+  showRadial(pose: Pose, items: RadialItem[], opts: { key?: string; caption?: string; unitId?: string } = {}) {
     if (opts.key !== undefined && opts.key === this.chipsKey) return;
     this.clearChips();
     this.chipsKey = opts.key ?? '';
@@ -468,7 +500,20 @@ export class FleetScene {
     el.className = 'radial';
     const n = items.length, from = 75, to = 285;
     const arc = ((to - from) * Math.PI) / 180;
-    el.style.setProperty('--r', `${Math.max(88, n > 1 ? (62 * (n - 1)) / arc : 0).toFixed(0)}px`);
+    // Clear of the unit's hull on screen, so no button sits on the model; its name plate hides meanwhile.
+    const view = opts.unitId ? this.views.get(opts.unitId) : undefined;
+    let clear = 0;
+    if (view) {
+      const c = this.screen(toV3(pose.x, pose.y, 14));
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const q = this.screen(toV3(pose.x + dx * view.reach, pose.y + dy * view.reach, 14));
+        clear = Math.max(clear, Math.hypot(q.x - c.x, q.y - c.y));
+      }
+      view.label.element.style.visibility = 'hidden';
+      this.hiddenLabel = view.label.element;
+    }
+    const r = Math.min(Math.max(88, clear + 30, n > 1 ? (62 * (n - 1)) / arc : 0), Math.min(innerWidth, innerHeight) * 0.42);
+    el.style.setProperty('--r', `${r.toFixed(0)}px`);
     items.forEach((it, i) => {
       const deg = it.angle ?? (n === 1 ? 180 : from + ((to - from) * i) / (n - 1));
       const rad = (deg * Math.PI) / 180;
@@ -754,25 +799,32 @@ export class FleetScene {
   showRuler(s: FleetShip, clicks: number[], limits: number[], bad = false) {
     this.clearRuler();
     const { l } = BASES[defOf(s).size];
-    const col = bad ? 0xff5a5a : GHOST_BLUE;
-    const strip = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+    // Amber, so it stands out against the blue ship models and the blue ghost.
+    const col = bad ? 0xff5a5a : 0xffc24a;
+    // Drawn over everything: ship models overhang their bases and would hide the tool.
+    const strip = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    const lineMat = (opacity: number) => new THREE.LineBasicMaterial({ color: col, transparent: true, opacity, depthTest: false, depthWrite: false });
     let h = s.pose.h;
     let f = { x: s.pose.x + Math.cos(h) * l / 2, y: s.pose.y + Math.sin(h) * l / 2 };
-    const half = 7;
+    const half = 9;
     clicks.forEach((c, j) => {
       // How far this joint may bend, either way, from the heading it comes in on.
       const lim = limits[j] ?? 0;
       for (let k = -lim; k <= lim; k++) {
         const hk = h + k * YAW_CLICK;
         const g = new THREE.BufferGeometry().setFromPoints([toV3(f.x, f.y, 1.2), toV3(f.x + Math.cos(hk) * SPEED_SEGMENT * 0.55, f.y + Math.sin(hk) * SPEED_SEGMENT * 0.55, 1.2)]);
-        this.rulerGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: k === 0 ? 0.25 : 0.4 })));
+        const whisker = new THREE.Line(g, lineMat(k === 0 ? 0.45 : 0.8));
+        whisker.renderOrder = 30;
+        this.rulerGroup.add(whisker);
       }
       h += c * YAW_CLICK;
       const e = { x: f.x + Math.cos(h) * SPEED_SEGMENT, y: f.y + Math.sin(h) * SPEED_SEGMENT };
       const nx = -Math.sin(h) * half, ny = Math.cos(h) * half;
       const quad = [{ x: f.x + nx, y: f.y + ny }, { x: e.x + nx, y: e.y + ny }, { x: e.x - nx, y: e.y - ny }, { x: f.x - nx, y: f.y - ny }];
-      this.rulerGroup.add(flatShape(quad, 1.6, strip));
-      this.rulerGroup.add(lineLoop(quad, 1.7, col, 0.9));
+      const seg = flatShape(quad, 1.6, strip);
+      const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(quad.map((p) => toV3(p.x, p.y, 1.7))), lineMat(1));
+      seg.renderOrder = edge.renderOrder = 31;
+      this.rulerGroup.add(seg, edge);
       const tag = label(`fl-joint${c ? ' bent' : ''}${bad ? ' bad' : ''}`, String(j + 1));
       tag.position.copy(toV3(f.x, f.y, 3));
       this.rulerGroup.add(tag);

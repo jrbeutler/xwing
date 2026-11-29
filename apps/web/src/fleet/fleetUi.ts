@@ -2,7 +2,7 @@
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
   ADJACENT, BASES, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
-  maneuverOptions, legalManeuver, MAX_CLICKS, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
+  maneuverOptions, legalManeuver, MAX_CLICKS, SPEED_SEGMENT, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
@@ -72,6 +72,8 @@ const KEYWORD_HELP: Record<Keyword, string> = {
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
 
+/** The screen angle halfway between two (degrees clockwise from screen-up), the short way round. */
+const midBearing = (a: number, b: number) => { const d = ((b - a + 540) % 360) - 180; return (a + d / 2 + 360) % 360; };
 /** How to read a popup: hold on a phone, hover with a mouse. */
 const holdHint = () => matchMedia('(hover: none)').matches ? 'Hold a token to see what it does.' : 'Rest the mouse on a token to see what it does.';
 
@@ -321,10 +323,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
     <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button></header>
-    <aside class="fl-panel"><div class="fl-decision"></div><div class="fl-card"></div></aside>
+    <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log"></section>
     <div class="fl-banner"></div>
-    <div class="fl-coach" hidden></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
       <button class="opt" data-m="ring" title="Actions and attacks in a ring around the ship, instead of buttons in the panel">Ring menu: <b>Off</b></button>
@@ -741,8 +742,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   /** Desktops always use the ring; phones only with the ☰ Menu's Ring menu setting (shared with the fighter game). */
   const useRing = () => !compactUi() || ringSetting();
   /** Action buttons: the ring around the unit, or tiles in the panel on phones. */
-  function actionChoice(pose: FleetShip['pose'], items: RadialItem[], caption: string, into: HTMLElement) {
-    if (useRing()) { scene.showRadial(pose, items, { caption }); if (compactUi()) void scene.focusShip({ pose } as FleetShip); return; }
+  function actionChoice(pose: FleetShip['pose'], items: RadialItem[], caption: string, into: HTMLElement, unitId?: string) {
+    if (useRing()) { scene.showRadial(pose, items, { caption, unitId }); if (compactUi()) void scene.focusShip({ pose } as FleetShip); return; }
     scene.clearChips();
     const row = document.createElement('div');
     row.className = 'bar-buttons grid';
@@ -837,12 +838,12 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
             angle: scene.screenBearing(ship.pose, ship.pose.h + { front: 0, left: Math.PI / 2, right: -Math.PI / 2, rear: Math.PI }[z]),
           };
         });
-        // Hold sits in the gap between the rear and the right-hand zone buttons.
+        // Hold sits halfway (on screen) between the rear and the right-hand zone buttons.
         items.push({ icon: ICONS.holdFire, label: fired ? 'Done' : 'Hold', title: fired ? 'Done firing: move' : 'Hold fire: move', cls: 'danger', onClick: hold,
-          angle: scene.screenBearing(ship.pose, ship.pose.h - (3 * Math.PI) / 4) });
+          angle: midBearing(scene.screenBearing(ship.pose, ship.pose.h + Math.PI), scene.screenBearing(ship.pose, ship.pose.h - Math.PI / 2)) });
         decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
           <p class="hint">Pick a hull zone to fire from on the ring around your ship${compactUi() ? ' (hold a button for help)' : ' (hover one to see its targets)'}. Each zone's percentage is its best shot: the chance to break through a target's shields. Each zone fires once; a ship fires up to twice.</p>`;
-        actionChoice(ship.pose, items, 'Fire from which hull zone?', decisionEl);
+        actionChoice(ship.pose, items, 'Fire from which hull zone?', decisionEl, ship.id);
         return;
       }
       // Step 2: targets for that zone get red rings and odds on their plates; tap one, or cycle with ‹ ›.
@@ -1115,6 +1116,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       q<HTMLButtonElement>('#fl-go')!.onclick = go;
     };
     scene.setRings({ [ship.id]: GREEN });
+    scene.hideLabelOf(ship.id);
+    if (scene.camMode === 'follow') void scene.focusMove(ship, maxSpeed() * SPEED_SEGMENT);
     draw();
   }
 
@@ -1199,7 +1202,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     if (useRing()) scene.showRadial(ship.pose, [
       { icon, label: 'Carry out', title: `Carry out ${info.name} now`, help: `${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.`, active: !sug?.bank, onClick: spend },
       { icon: ICONS.reload, label: 'Save', title: 'Save it as a token', help: `Keep it to ${info.token} on a later turn.`, active: !!sug?.bank, disabled: !bankable, onClick: bank },
-    ], { caption: `${info.name}: carry it out, or save it?` });
+    ], { caption: `${info.name}: carry it out, or save it?`, unitId: ship.id });
   }
 
   function renderRepair(ship: FleetShip, points: number, tokenPoints: number) {
@@ -1356,7 +1359,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
           { icon: ICONS.lasers, label: 'Attack', title: canAttack ? `Attack: ${opts.length} target${opts.length > 1 ? 's' : ''}` : 'Nothing right next to it to attack', help: 'Attack something right next to it. Then tap a ringed target.', disabled: !canAttack, active: sug.type === 'squadronAttack', onClick: () => { mode = 'attack'; draw(); } },
           { icon: ICONS.skip, label: a.moved || a.attacked ? 'Done' : 'Skip', title: a.moved || a.attacked ? 'Done with this squadron' : 'Skip this squadron', cls: 'danger', onClick: done },
         ];
-        actionChoice(q.pose, items, 'Move, attack, or done', decisionEl);
+        actionChoice(q.pose, items, 'Move, attack, or done', decisionEl, q.id);
         return;
       }
       if (mode === 'move') {

@@ -675,9 +675,9 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 [data-help] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 #radtip .hint { color: var(--muted); }
 /* Moving a ship: the maneuver tool on the table, and its controls in the panel. */
-.fl-joint { font: 700 11px/1 system-ui, sans-serif; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
-  background: #0a1120e6; color: #9fd0ff; border: 1.5px solid #4aa3ff; pointer-events: none; }
-.fl-joint.bent { background: #4aa3ff; color: #04101f; }
+.fl-joint { font: 700 12px/1 system-ui, sans-serif; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%;
+  background: #1a1205e6; color: #ffd27a; border: 1.5px solid #ffc24a; pointer-events: none; }
+.fl-joint.bent { background: #ffc24a; color: #1a1205; }
 .fl-joint.bad { border-color: #ff5a5a; color: #ffb3b3; }
 .fl-joint.bad.bent { background: #ff5a5a; color: #1a0505; }
 .fl-speedrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
@@ -819,12 +819,11 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-done { color: var(--accent); font-size: 12px; font-weight: 600; margin-left: 6px; }
 .fl-brief { font-size: 15px; line-height: 1.5; text-align: center; margin: 0; }
 .fl-goal { text-align: center; color: #ffd166; margin: 0; }
-.fl-coach { position: absolute; z-index: 4; left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(60px + env(safe-area-inset-top, 0px));
-  width: min(360px, calc(100vw - 24px)); background: #0c1830f2; border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+/* The coach tip sits at the top of the panel, never over the table. */
+.fl-coach { margin: 0 0 10px; background: #0c1830; border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; }
 .fl-coach-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 2px; }
 .fl-coach p { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
-@media (max-width: 720px) { .fl-coach { top: calc(52px + env(safe-area-inset-top, 0px)); font-size: 13px; } }
+@media (max-width: 720px) { .fl-coach { font-size: 13px; padding: 8px 10px; } .fl-coach p { margin: 4px 0 8px; } }
 #fleet .label.done { opacity: .6; }
 #fleet .label.acting { border-color: var(--accent); }
 .fl-unit { display: block; width: 100%; text-align: left; cursor: pointer; background: #0d1526; color: var(--text); font: inherit; }
