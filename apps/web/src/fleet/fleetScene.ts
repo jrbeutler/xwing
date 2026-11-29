@@ -368,21 +368,23 @@ export class FleetScene {
   }
 
   /**
-   * A low cinematic shot of an attack: from beside and behind the attacker, looking past it at the target.
-   * Resolves to a function that glides back to where the camera was.
+   * Frame an attack from high above: the attacker and its target both in view, from the near side, so the
+   * shot reads like the table rather than a close-up.
    */
-  async cinematic(a: Unit, b: Unit): Promise<() => Promise<void>> {
-    const saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
-    const pa = toV3(a.pose.x, a.pose.y, this.midOf(a.id)), pb = toV3(b.pose.x, b.pose.y, this.midOf(b.id));
-    const dir = pb.clone().sub(pa).setY(0).normalize();
-    const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    // Film from the side nearer the current camera, so the view doesn't flip.
-    if (side.dot(saved.pos.clone().sub(pa)) < 0) side.negate();
-    const reach = (this.views.get(a.id)?.reach ?? 60);
-    const pos = pa.clone().addScaledVector(dir, -reach * 1.6).addScaledVector(side, reach * 1.5).setY(this.midOf(a.id) + reach * 0.55);
-    const target = pa.clone().lerp(pb, 0.6).setY(this.midOf(b.id) * 0.8);
-    await this.glide(pos, target, 600);
-    return () => this.glide(saved.pos, saved.target, 550);
+  frameAttack(a: Unit, b: Unit) {
+    const va = this.views.get(a.id), vb = this.views.get(b.id);
+    const pa = toV3(a.pose.x, a.pose.y, 0), pb = toV3(b.pose.x, b.pose.y, 0);
+    const span = pa.distanceTo(pb) + (va?.reach ?? 60) + (vb?.reach ?? 60);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const aspect = this.camera.aspect || 1.6;
+    // Fit the pair across the narrower of the view's width and height, with margin.
+    const fit = (span * 0.65) / (Math.tan(fov / 2) * Math.min(aspect, 1));
+    const d = Math.max(520, fit);
+    const target = pa.clone().lerp(pb, 0.5);
+    if (this.host.clientWidth > 900) target.x += d * 0.15;
+    if (aspect < 1) target.z += d * 0.25;
+    const pos = target.clone().add(new THREE.Vector3(0, d * 0.82, d * 0.6));
+    return this.glide(pos, target, 600);
   }
 
   private glideId = 0;

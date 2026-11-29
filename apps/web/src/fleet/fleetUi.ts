@@ -366,7 +366,6 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     if (scene.camMode === 'follow' && focus) void scene.focusShip(focus); else void scene.overview(true);
   };
   /** During an attack in follow mode: how to glide back after the damage. */
-  let restoreCam: (() => Promise<void>) | null = null;
   const decisionEl = $('.fl-decision'), cardEl = $('.fl-card'), logEl = $('.fl-log'), bannerEl = $('.fl-banner');
   const roundEl = $('.fl-round'), turnEl = $('.fl-turn'), menuEl = $('.fl-menu');
   wireHelp(root, scene);
@@ -527,8 +526,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         scene.clearOverlay();
         scene.highlightTarget(a, e.from, TEAM[a.owner] ?? 0xffffff, 0.35);
         scene.highlightTarget(d, e.zone, 0xff5a5a, 0.5);
-        // Ship attacks get the cinematic shot; squadron skirmishes stay in the current view.
-        if (scene.camMode === 'follow' && e.from) restoreCam = await scene.cinematic(a, d);
+        // Ship attacks pull back to show both ships from above; squadron skirmishes stay in the current view.
+        if (scene.camMode === 'follow' && e.from) await scene.frameAttack(a, d);
         await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => shotLook(a, d, x.color)), e.dice.map((x) => x.face === 'blank'));
         const how = e.from ? `fires its ${ZONE_NAME[e.from]} guns at` : 'attacks';
         log(`${shipName(e.attacker)} ${how} ${aimName(e.defender, e.zone)} (${e.from ? `${e.range} range` : 'close'}${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
@@ -604,7 +603,6 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         if (e.zone || !isSq(e.defender) || e.hull) banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
         syncScene();
         scene.clearOverlay();
-        if (restoreCam) { await pause(500); const back = restoreCam; restoreCam = null; await back(); }
         break;
       }
       case 'moved': {
