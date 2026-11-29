@@ -594,9 +594,10 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         const used = e.spent.map((sp) => sp.kind === 'redirect' ? `Redirect to ${ZONE_NAME[sp.zone!]}` : sp.kind === 'evade' ? (sp.reroll ? `Evade (a hit re-aimed: ${SHOT[sp.reroll].word})` : 'Evade (dodged the heaviest hit)') : TOKEN_NAME[sp.kind]);
         const sh = Object.entries(e.shields).map(([z, n]) => `${n} on ${ZONE_NAME[z as Zone]} shields`);
         const parts = [...sh, ...(e.hull ? [`<b class="fl-hulldmg">${e.hull} hull</b>`] : [])];
+        const atk = unitById(e.attacker);
         await Promise.all([
-          ...Object.keys(e.shields).map((z) => scene.impact(d, z as Zone, false)),
-          ...(e.hull ? [scene.impact(d, e.zone, true)] : []),
+          ...Object.keys(e.shields).map((z) => scene.impact(d, z as Zone, false, atk)),
+          ...(e.hull ? [scene.impact(d, e.zone, true, atk, e.hull >= 2)] : []),
         ]);
         log(`${used.length ? `${used.join(', ')}. ` : ''}${e.total ? parts.join(', ') : 'No damage'}.`);
         if (Object.keys(e.shields).length) coach('shieldsHit');

@@ -127,14 +127,36 @@ function buildStation(poly: { x: number; z: number }[]): THREE.Group {
   return hold;
 }
 
+/** How long a shield hit ripples across its slice (seconds). */
+const RIPPLE_S = 0.75;
 /** A soft energy shell: brightest at its rim (fresnel), additive, seen from both sides. */
 function bubbleMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(0x6fb8ff) }, uOpacity: { value: 0 }, uBoost: { value: 1 } },
-    vertexShader: `varying vec3 vN; varying vec3 vV;
-      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; uniform float uBoost; varying vec3 vN; varying vec3 vV;
-      void main() { float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2); gl_FragColor = vec4(uColor * (0.35 + rim * 1.4) * uBoost, min(1.0, uOpacity * (0.18 + rim * 0.82))); }`,
+    uniforms: {
+      uColor: { value: new THREE.Color(0x6fb8ff) }, uOpacity: { value: 0 }, uBoost: { value: 1 },
+      // A shield hit, as in the squadron game: a bright spot where it struck and a ring rippling out (uT 0..1).
+      uHit: { value: new THREE.Vector3(1, 0, 0) }, uT: { value: 0 }, uRipple: { value: 0 },
+    },
+    vertexShader: `attribute vec3 aDir; varying vec3 vN; varying vec3 vV; varying vec3 vD; varying vec3 vP;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vD = aDir; vP = position; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; uniform float uBoost; uniform vec3 uHit; uniform float uT; uniform float uRipple;
+      varying vec3 vN; varying vec3 vV; varying vec3 vD; varying vec3 vP;
+      void main() {
+        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float a = uOpacity * (0.18 + rim * 0.82);
+        vec3 c = uColor * (0.35 + rim * 1.4) * uBoost;
+        if (uRipple > 0.5) {
+          float ang = acos(clamp(dot(normalize(vD), normalize(uHit)), -1.0, 1.0)) / 3.14159;
+          float fade = 1.0 - uT;
+          float hex = 0.5 + 0.5 * sin(vP.x * 0.25) * sin(vP.y * 0.25) * sin(vP.z * 0.25);
+          float ring = exp(-pow((ang - uT * 0.9) * 9.0, 2.0)) * fade;
+          float spot = exp(-ang * ang * 90.0) * (1.0 - smoothstep(0.0, 0.5, uT)) * 2.5;
+          float r = spot + ring * (0.5 + hex * 0.9) + rim * 0.3 * fade;
+          a = max(a, r);
+          c = uColor * 2.2;
+        }
+        gl_FragColor = vec4(c, min(1.0, a));
+      }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
 }
@@ -144,12 +166,13 @@ function bubbleMaterial() {
  */
 function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number, cy: number) {
   const gap = 0.08, au = 18, ev = 10, e0 = -0.35, e1 = Math.PI / 2;
-  const pos: number[] = [], idx: number[] = [];
+  const pos: number[] = [], dirs: number[] = [], idx: number[] = [];
   for (let j = 0; j <= ev; j++) {
     const e = e0 + ((e1 - e0) * j) / ev;
     for (let i = 0; i <= au; i++) {
       const a = a1 + gap + ((a2 - a1 - 2 * gap) * i) / au;
       pos.push(Math.cos(a) * Math.cos(e) * rx, cy + Math.sin(e) * ry, -Math.sin(a) * Math.cos(e) * rz);
+      dirs.push(Math.cos(a) * Math.cos(e), Math.sin(e), -Math.sin(a) * Math.cos(e));
     }
   }
   for (let j = 0; j < ev; j++) for (let i = 0; i < au; i++) {
@@ -158,6 +181,7 @@ function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number,
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aDir', new THREE.Float32BufferAttribute(dirs, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   return new THREE.Mesh(g, bubbleMaterial());
@@ -408,6 +432,7 @@ export class FleetScene {
 
   private addView(s: FleetShip): ShipView {
     const root = new THREE.Group();
+    root.userData.owner = s.owner;
     const color = TEAM[s.owner] ?? 0xffffff;
     const { model, engines } = buildShip(`fleet-${s.typeId}`, color, s.owner === 'p1' ? 'blue' : 'red');
     // The engine glow scales with model length: on capital ships keep it a glow, not a ball of light.
@@ -467,6 +492,7 @@ export class FleetScene {
       shields[z].position.set(p[0], 2, -p[1]);
     }
     base.visible = basesShown();
+    root.userData.bubble = { rx, ry, rz, cy };
     this.scene.add(root);
     const v: ShipView = { root, model, base, label: lbl, shields, ring, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2, bubble };
     this.views.set(s.id, v);
@@ -717,6 +743,7 @@ export class FleetScene {
     const def = sqDefOf(q);
     const color = TEAM[q.owner] ?? 0xffffff;
     const root = new THREE.Group();
+    root.userData.owner = q.owner;
     const base = new THREE.Group();
     const disc = new THREE.Mesh(new THREE.CircleGeometry(SQUADRON_RADIUS, 32), new THREE.MeshBasicMaterial({ color: 0x0a1222, transparent: true, opacity: 0.8, depthWrite: false }));
     disc.rotation.x = -Math.PI / 2;
@@ -825,8 +852,8 @@ export class FleetScene {
 
   /** Lit slices: ship id → zone → colour (a target, or the zone a ship fires from). Cleared with the overlay. */
   private bubbleLit = new Map<string, Partial<Record<Zone, number>>>();
-  /** Slices flashing from a hit: until when (clock seconds). */
-  private bubbleFlash = new Map<string, Partial<Record<Zone, number>>>();
+  /** Slices rippling from a shield hit: until when (clock seconds), and where it struck (ship-local direction). */
+  private bubbleFlash = new Map<string, Partial<Record<Zone, { until: number; dir: THREE.Vector3 }>>>();
   lightBubble(id: string, zone: Zone, color: number) {
     this.bubbleLit.set(id, { ...this.bubbleLit.get(id), [zone]: color });
   }
@@ -841,8 +868,19 @@ export class FleetScene {
       const lit = this.bubbleLit.get(id), flash = this.bubbleFlash.get(id);
       for (const z of ZONES) {
         const m = v.bubble[z], u = m.material.uniforms;
-        const hit = flash?.[z] !== undefined && flash[z]! > t ? (flash[z]! - t) / 0.9 : 0;
-        if (hit > 0) { u.uColor.value.setHex(0x9fdcff); u.uOpacity.value = 0.6 + hit * 1.2; u.uBoost.value = 1.4 + hit; m.visible = true; continue; }
+        const f = flash?.[z];
+        if (f && f.until > t) {
+          u.uColor.value.setHex(0x5ab8ff);
+          const left = (f.until - t) * this.speed / RIPPLE_S;
+          u.uOpacity.value = 0.25 * left;
+          u.uBoost.value = 1;
+          u.uRipple.value = 1;
+          u.uT.value = 1 - left;
+          u.uHit.value.copy(f.dir);
+          m.visible = true;
+          continue;
+        }
+        u.uRipple.value = 0;
         if (lit?.[z] !== undefined) {
           u.uColor.value.setHex(lit[z]!);
           u.uOpacity.value = 0.95 + 0.35 * Math.sin(t * 5);
@@ -1128,37 +1166,195 @@ export class FleetScene {
     }));
   }
 
-  /** A flash where damage landed: blue on shields, orange on the hull. */
-  async impact(s: Unit, zone: Zone | null, hull: boolean) {
-    // Shields taking it: that slice of the bubble flares.
-    if (!hull && zone && isShip(s)) this.bubbleFlash.set(s.id, { ...this.bubbleFlash.get(s.id), [zone]: this.clock.elapsedTime + 0.9 });
-    const q = aimPoint(s, zone);
-    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(hull ? 0xff8a3d : 0x6fb8ff, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    flash.position.copy(toV3(q.x, q.y, this.midOf(s.id)));
-    this.fx.add(flash);
-    await this.frames(480, (t) => { flash.scale.setScalar(30 + t * 90); flash.material.opacity = 1 - t; });
-    flash.removeFromParent();
-    flash.material.dispose();
+  /**
+   * Damage landing, as in the squadron game. Shields: that zone's slice of the bubble flares where the shot
+   * struck (facing `from`) and a ring ripples across it, with sparks skittering off. Hull: a burst of sparks
+   * and a flash on top of the hull, and the model jolts (`big` for heavy damage).
+   */
+  async impact(s: Unit, zone: Zone | null, hull: boolean, from?: Unit | null, big = false) {
+    const v = this.views.get(s.id);
+    if (!v) return;
+    const bub = v.root.userData.bubble as { rx: number; ry: number; rz: number; cy: number } | undefined;
+    if (!hull && zone && isShip(s) && bub) {
+      // The struck point: towards the attacker (or the middle of the zone), on the bubble's surface.
+      const [a1, a2] = arcAngles(defOf(s), zone);
+      let dir = new THREE.Vector3(Math.cos((a1 + a2) / 2), 0.3, -Math.sin((a1 + a2) / 2));
+      if (from) {
+        const w = toV3(from.pose.x, from.pose.y, this.midOf(from.id));
+        const loc = v.root.worldToLocal(w.clone()).sub(new THREE.Vector3(0, bub.cy, 0));
+        dir = new THREE.Vector3(loc.x / bub.rx, Math.max(0.1, loc.y / bub.ry), loc.z / bub.rz);
+      }
+      dir.normalize();
+      this.bubbleFlash.set(s.id, { ...this.bubbleFlash.get(s.id), [zone]: { until: this.clock.elapsedTime + RIPPLE_S / this.speed, dir } });
+      const at = v.root.localToWorld(new THREE.Vector3(dir.x * bub.rx, bub.cy + dir.y * bub.ry, dir.z * bub.rz));
+      this.flash(at, 0x5ab8ff, 300, 300);
+      const pts = this.shotFx.burst(this.shotFx.local(at), hot(0x9fdcff, 2.6), 12, 26, 3.5);
+      await this.frames(RIPPLE_S * 1000, (t) => pts.update(Math.min(1, t * 2)));
+      pts.dispose();
+      return;
+    }
+    // Hull: sparks on top of the hull (from the centre a big model would hide them), and a jolt.
+    const top = v.root.position.clone().setY(v.lift + (v.mid - v.lift) * 2 - 4);
+    if (zone && isShip(s)) {
+      const q = aimPoint(s, zone);
+      top.x = (top.x + toV3(q.x, q.y).x) / 2;
+      top.z = (top.z + toV3(q.x, q.y).z) / 2;
+    }
+    const color = big ? 0xffd27a : 0xffa040;
+    const lt = this.shotFx.local(top);
+    const pts = this.shotFx.burst(lt, hot(color, 2.5), big ? 52 : 26, big ? 90 : 55, big ? 7 : 5);
+    const flare = this.shotFx.glow(lt, hot(big ? 0xffe0a0 : color, big ? 4 : 3), big ? 40 : 22);
+    this.flash(top, color, big ? 1100 : 500, big ? 500 : 300);
+    void this.shake(s.id, big ? 450 : 300, (big ? 5 : 3) * Math.max(1, v.reach / 40));
+    const size = big ? 40 : 22;
+    await this.frames(big ? 650 : 480, (t) => {
+      pts.update(t);
+      flare.scale.setScalar(size * (1 + t * 2.5));
+      flare.material.opacity = (1 - t) * (1 - t);
+    });
+    pts.dispose();
+    this.shotFx.drop(flare);
   }
 
-  /** A ship blows up and is gone. */
+  /** Jolt a model (hull hit). The idle bob keeps its height. */
+  async shake(id: string, ms = 300, amp = 3) {
+    const v = this.views.get(id);
+    if (!v || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    await this.frames(ms, (t) => {
+      const k = amp * (1 - t);
+      v.model.position.x = (Math.random() - 0.5) * k * 2;
+      v.model.position.z = (Math.random() - 0.5) * k * 2;
+    });
+    v.model.position.x = v.model.position.z = 0;
+  }
+
+  /**
+   * A unit blows up, as in the squadron game: for a ship, secondary blasts ripple across the hull first; then a
+   * white-hot core, licks of fire, dark smoke, a ring racing out across the table, flying debris and a
+   * shockwave, and wreckage that tumbles onto the table and fades.
+   */
   async explode(id: string) {
     const v = this.views.get(id);
     if (!v) return;
     v.root.userData.dying = true;
+    v.label.element.style.visibility = 'hidden';
+    for (const z of ZONES) { const el = v.shields[z]?.element; if (el) el.style.visibility = 'hidden'; }
+    const ship = !!v.root.userData.bubble;
+    // Sized to the model: a fighter group about as the squadron game's medium ships, capital ships bigger.
+    const k = Math.min(3, Math.max(1.2, v.reach / 45));
     const at = v.root.position.clone().setY(v.mid);
-    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(0xffb35c, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    flash.position.copy(at);
-    this.fx.add(flash);
-    await this.frames(1200, (t) => {
-      flash.scale.setScalar(60 + t * v.reach * 4);
-      flash.material.opacity = 1 - t;
-      v.model.scale.setScalar(Math.max(0.01, 1 - t));
-      v.model.rotation.z = t * 0.6;
+    if (ship) {
+      for (let i = 0; i < 3; i++) {
+        const p = new THREE.Vector3((Math.random() - 0.5) * v.reach * 1.4, v.mid + 6, (Math.random() - 0.5) * v.reach * 0.4);
+        void this.shotFx.fireballAt(v.root.localToWorld(p), 0.9 + k * 0.15);
+        void this.shake(id, 260, 4 * k / 2);
+        await this.wait(200);
+      }
+    }
+    const tex = glowTexture();
+    const sprite = (color: THREE.Color, blending: THREE.Blending = THREE.AdditiveBlending) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, blending, depthWrite: false, transparent: true }));
+      sp.position.copy(at);
+      this.fx.add(sp);
+      return sp;
+    };
+    const core = sprite(hot(0xfff2d0, 6));
+    const fire = Array.from({ length: ship ? 9 : 6 }, () => {
+      const sp = sprite(hot(Math.random() < 0.5 ? 0xff7a2a : 0xffb347, 3));
+      sp.userData.off = new THREE.Vector3().randomDirection().multiplyScalar(14 * k);
+      return sp;
     });
-    flash.removeFromParent();
-    flash.material.dispose();
+    const smoke = Array.from({ length: 5 }, () => {
+      const sp = sprite(new THREE.Color(0x1a1a22), THREE.NormalBlending);
+      sp.userData.off = new THREE.Vector3().randomDirection().multiplyScalar(22 * k).setY(Math.random() * 10 * k);
+      return sp;
+    });
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 64), this.shotFx.additive(hot(0xffc27a, 2.5)));
+    wave.rotation.x = -Math.PI / 2;
+    wave.position.copy(at).setY(2);
+    this.fx.add(wave);
+    const debris = this.shotFx.burst(this.shotFx.local(at), hot(0xffd08a, 3), ship ? 120 : 70, (140 * k) / this.shotFx.scale, 6);
+    this.flash(at, 0xff9944, 4000 * k, 900 * Math.min(k, 2));
+    void this.wreckage(v, at, k);
+    if (ship) void this.shotFx.shockwaveAt(at, 0xffffff, k / 2);
+    await this.frames(1100 * (ship ? 1.45 : 1), (t) => {
+      const e = 1 - Math.pow(1 - t, 3);
+      core.scale.setScalar((30 + 90 * Math.min(1, t * 4)) * k);
+      core.material.opacity = Math.max(0, 1 - t * 3);
+      fire.forEach((f, i) => {
+        f.position.copy(at).addScaledVector(f.userData.off, e * (1.5 + i * 0.2));
+        f.scale.setScalar((20 + 70 * e) * k);
+        f.material.opacity = (1 - t) * (1 - t);
+      });
+      smoke.forEach((sm) => {
+        sm.position.copy(at).addScaledVector(sm.userData.off, e * 1.8);
+        sm.scale.setScalar((30 + 90 * e) * k);
+        sm.material.opacity = 0.7 * Math.sin(Math.min(1, t * 1.4) * Math.PI);
+      });
+      wave.scale.setScalar((10 + 130 * e) * k);
+      (wave.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - t * 1.6);
+      debris.update(t);
+      v.root.scale.setScalar(Math.max(0.001, 1 - t * 2.5));
+      v.model.rotation.y += 0.15;
+    });
+    for (const sp of [core, ...fire, ...smoke]) { sp.removeFromParent(); sp.material.dispose(); }
+    wave.removeFromParent();
+    wave.geometry.dispose();
+    debris.dispose();
     this.removeView(id);
+  }
+
+  /**
+   * Wreckage, as in the squadron game: hull fragments thrown out that tumble onto the table, skid, settle and
+   * fade after a few seconds. Scenery: on its own clock, not awaited.
+   */
+  private async wreckage(v: ShipView, at: THREE.Vector3, k: number) {
+    const n = Math.round(14 * Math.min(k, 3));
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8a909a, metalness: 0.7, roughness: 0.5, flatShading: true, transparent: true });
+    const burnt = new THREE.MeshStandardMaterial({ color: 0x26262a, metalness: 0.4, roughness: 0.85, flatShading: true, transparent: true });
+    const team = new THREE.MeshStandardMaterial({ color: TEAM[v.root.userData.owner as string] ?? 0xffffff, metalness: 0.4, roughness: 0.4, flatShading: true, transparent: true });
+    const geos = [new THREE.TetrahedronGeometry(1), new THREE.BoxGeometry(1.6, 0.35, 1), new THREE.BoxGeometry(2.2, 0.5, 0.5)];
+    const parts = Array.from({ length: n }, (_, i) => {
+      const m = new THREE.Mesh(geos[i % geos.length], i % 5 === 0 ? team : i % 2 ? burnt : metal);
+      const size = (2.5 + Math.random() * 4) * Math.sqrt(k) * 1.4;
+      m.scale.setScalar(size);
+      m.position.copy(at).add(new THREE.Vector3().randomDirection().multiplyScalar(4 * k));
+      this.fx.add(m);
+      const a = Math.random() * Math.PI * 2, sp = (40 + Math.random() * 90) * k;
+      return {
+        m, rest: size * 0.3,
+        vel: new THREE.Vector3(Math.cos(a) * sp, 25 + Math.random() * 45 * k, Math.sin(a) * sp),
+        spin: new THREE.Vector3().randomDirection().multiplyScalar(4 + Math.random() * 8),
+      };
+    });
+    const life = 7, fadeFrom = 4.5;
+    let last = performance.now(), age = 0;
+    await new Promise<void>((done) => {
+      const step = () => {
+        const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        age += dt;
+        for (const p of parts) {
+          p.vel.y -= 160 * k * dt;
+          p.m.position.addScaledVector(p.vel, dt);
+          if (p.m.position.y < p.rest) {
+            p.m.position.y = p.rest;
+            p.vel.y = Math.abs(p.vel.y) > 20 ? -p.vel.y * 0.3 : 0;
+            p.vel.x *= 0.6; p.vel.z *= 0.6;
+            p.spin.multiplyScalar(0.5);
+          }
+          if (p.m.position.y <= p.rest + 0.01 && p.vel.y === 0) { p.vel.x *= 1 - 1.2 * dt; p.vel.z *= 1 - 1.2 * dt; p.spin.multiplyScalar(1 - 2.5 * dt); }
+          p.m.rotation.x += p.spin.x * dt; p.m.rotation.y += p.spin.y * dt; p.m.rotation.z += p.spin.z * dt;
+        }
+        const fade = age < fadeFrom ? 1 : Math.max(0, 1 - (age - fadeFrom) / (life - fadeFrom));
+        metal.opacity = burnt.opacity = team.opacity = fade;
+        if (age < life) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
+    });
+    for (const p of parts) p.m.removeFromParent();
+    geos.forEach((g) => g.dispose());
+    [metal, burnt, team].forEach((m) => m.dispose());
   }
 
   /** Glide the camera to look at a point on the table (keeps the current angle and distance). */
