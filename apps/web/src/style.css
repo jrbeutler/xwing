@@ -786,3 +786,14 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-cards { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .fl-dcard { border: 1px solid #7a3d12; background: #2a160c; border-radius: 6px; padding: 4px 8px; font-size: 12px; display: flex; flex-direction: column; }
 .fl-dcard small { color: #e8c3a5; }
+/* fleet academy */
+.fl-academy-btn { margin-bottom: 4px; }
+.fl-done { color: var(--accent); font-size: 12px; font-weight: 600; margin-left: 6px; }
+.fl-brief { font-size: 15px; line-height: 1.5; text-align: center; margin: 0; }
+.fl-goal { text-align: center; color: #ffd166; margin: 0; }
+.fl-coach { position: absolute; z-index: 4; left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(60px + env(safe-area-inset-top, 0px));
+  width: min(360px, calc(100vw - 24px)); background: #0c1830f2; border: 1px solid var(--accent); border-radius: 12px; padding: 12px 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+.fl-coach-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 2px; }
+.fl-coach p { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
+@media (max-width: 720px) { .fl-coach { top: calc(52px + env(safe-area-inset-top, 0px)); font-size: 13px; } }

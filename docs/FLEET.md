@@ -510,6 +510,42 @@ so it gets a scale factor in content.
     stops.
   - **Log**: lines for fires and obstacle effects.
 
+## Fleet Academy (the tutorial)
+
+The fleet battle's flight school (`apps/web/src/fleet/academy.ts`), reached from the top of the Fleet battle
+screen. It has six lessons, one idea each:
+
+| # | Lesson | Teaches |
+|---|---|---|
+| 1 | Hull zones and firing | Activating, zones, shields, ranges. The enemy is a drone that never fires |
+| 2 | Speed and turning | The dots, speed, Navigate, the edge. The drone crosses ahead of you |
+| 3 | Orders | The orders panel, reveal, Concentrate Fire, Repair, tokens |
+| 4 | Taking fire | Defense tokens, lock-ons, critical damage. Survive four rounds against a Tyrant |
+| 5 | Squadrons | Squadron phase, engagement, bombers, the Squadron order |
+| 6 | Full battle | Deployment, obstacles, everything, on a 4'×3' table |
+
+- **A lesson** is data: a fixed set-up (fleets, placements, starting speeds, table, rounds), the enemy (a
+  drone or the AI), a goal (destroy, survive or win on points), and coach tips keyed to the first time a
+  decision or event comes up (`CoachOn`).
+- **Orders before lesson 3**: lessons 1 and 2 give and carry out the player's orders for them
+  (`autoOrders`).
+- **Coach cards** queue when several trigger at once.
+- **Debrief**: Next lesson, Try again, or back to the list. Completed lessons are remembered
+  (`xw-fleet-academy`).
+- **Tuning**: in simulation the AI playing your side meets each goal at these rates.
+
+  | Lesson | AI meets the goal |
+  |---|---|
+  | 1 Hull zones and firing | 12 of 12 |
+  | 2 Speed and turning | 6 of 12 |
+  | 3 Orders | 12 of 12 |
+  | 4 Taking fire | 12 of 12 |
+  | 5 Squadrons | 8 of 12 |
+  | 6 Full battle | 8 of 12 |
+
+  Lesson 2's drone starts slow and crosses ahead; lesson 5 is won on points against a Cutter, not by
+  sinking a Marauder.
+
 ## Build steps
 
 0. **Core split** (built): `packages/core` with the RNG, geometry, obstacles, roller and contract types; the squadron

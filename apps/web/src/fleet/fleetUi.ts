@@ -9,6 +9,7 @@ import {
 import { FleetScene, loadFleetModels, setTableSize } from './fleetScene';
 import { ask } from '../dialog';
 import { handoff, hideHandoff } from '../handoff';
+import { LESSONS, academyDone, markLesson, type CoachOn, type Lesson } from './academy';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', right: 'right side', rear: 'rear' };
@@ -168,6 +169,8 @@ export function openFleet(back: () => void) {
     const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && fleetPoints(choice.fleets[p], choice.squadrons[p]) <= choice.budget);
     root.innerHTML = `<div class="menu-inner fl-setup">
       <h1 class="menu-title">Fleet battle</h1>
+      <button class="menu-choice primary fl-academy-btn" id="fl-academy"><b>${academyDone().length ? `Fleet Academy · ${academyDone().length} of ${LESSONS.length} lessons done` : 'New to fleet battles? Start the Fleet Academy'}</b>
+        <span>Six short lessons, one idea each, with a coach to walk you through.</span></button>
       <p class="hint menu-sub">Capital ships and their squadrons over six rounds. Each ship fires from two of its four hull zones, then flies on at its speed; squadrons fight after the ships. Destroy the most fleet points to win.</p>
       <div class="fl-row">
         <div class="fl-seg"><button class="opt mini ${choice.versus === 'ai' ? 'confirm' : ''}" data-vs="ai">vs AI</button><button class="opt mini ${choice.versus === 'human' ? 'confirm' : ''}" data-vs="human">2 players</button></div>
@@ -201,6 +204,7 @@ export function openFleet(back: () => void) {
     });
     root.querySelector<HTMLButtonElement>('#fl-back')!.onclick = () => { root.remove(); back(); };
     root.querySelector<HTMLButtonElement>('#fl-start')!.onclick = () => { saveChoice(choice); root.remove(); void startBattle(choice, back); };
+    root.querySelector<HTMLButtonElement>('#fl-academy')!.onclick = () => { root.remove(); openAcademy(back); };
   };
   draw();
 }
@@ -209,7 +213,61 @@ export function openFleet(back: () => void) {
 // The battle
 // ---------------------------------------------------------------------------
 
-async function startBattle(choice: FleetChoice, back: () => void) {
+// ---------------------------------------------------------------------------
+// Fleet Academy: the lesson list and briefings (lessons in academy.ts)
+// ---------------------------------------------------------------------------
+
+function menuScreen(id: string, html: string) {
+  document.getElementById(id)?.remove();
+  const root = document.createElement('div');
+  root.id = id;
+  root.className = 'menu-screen';
+  root.innerHTML = `<div class="menu-inner">${html}</div>`;
+  document.body.appendChild(root);
+  return root;
+}
+
+/** The lessons, with what each teaches and which are done. */
+export function openAcademy(back: () => void) {
+  const done = academyDone();
+  const next = LESSONS.find((l) => !done.includes(l.id));
+  const root = menuScreen('fleet-academy', `
+    <h1 class="menu-title">Fleet Academy</h1>
+    <p class="hint menu-sub">Learn fleet battles one idea at a time. A coach explains each new thing the first time it comes up.</p>
+    <div class="menu-choices">${LESSONS.map((l, i) => `
+      <button class="menu-choice ${l === next ? 'primary' : ''}" data-lesson="${l.id}">
+        <b>${i + 1}. ${esc(l.title)} ${done.includes(l.id) ? '<span class="fl-done">✓ done</span>' : ''}</b>
+        <span>${esc(l.teaches)}</span>
+      </button>`).join('')}
+    </div>
+    <div class="fl-row"><button class="opt mini" id="fa-back">Back</button></div>`);
+  root.querySelectorAll<HTMLButtonElement>('[data-lesson]').forEach((b) => b.onclick = () => { root.remove(); openBriefing(LESSONS.find((l) => l.id === b.dataset.lesson)!, back); });
+  root.querySelector<HTMLButtonElement>('#fa-back')!.onclick = () => { root.remove(); openFleet(back); };
+}
+
+function openBriefing(lesson: Lesson, back: () => void) {
+  const n = LESSONS.indexOf(lesson) + 1;
+  const root = menuScreen('fleet-briefing', `
+    <p class="hint menu-sub">Fleet Academy · lesson ${n} of ${LESSONS.length}</p>
+    <h1 class="menu-title">${esc(lesson.title)}</h1>
+    <p class="fl-brief">${lesson.briefing}</p>
+    <p class="fl-goal"><b>Goal:</b> ${esc(lesson.goal.text)}</p>
+    <div class="fl-row"><button class="opt mini" id="fb-back">Lessons</button><button class="go" id="fb-go">Start</button></div>`);
+  root.querySelector<HTMLButtonElement>('#fb-back')!.onclick = () => { root.remove(); openAcademy(back); };
+  root.querySelector<HTMLButtonElement>('#fb-go')!.onclick = () => {
+    root.remove();
+    const t = lesson.setup.table ?? { w: 1829, h: 914 };
+    const table = (Object.keys(TABLE_SIZES) as TableSize[]).find((k) => TABLE_SIZES[k].w === t.w) ?? '6x3';
+    const choice: FleetChoice = {
+      versus: 'ai', budget: 999, table, fleets: lesson.setup.fleets as FleetChoice['fleets'],
+      squadrons: { p1: lesson.setup.squadrons?.p1 ?? [], p2: lesson.setup.squadrons?.p2 ?? [] },
+      obstacles: !!lesson.setup.obstacles, deploy: !!lesson.setup.deploy,
+    };
+    void startBattle(choice, () => openAcademy(back), lesson);
+  };
+}
+
+async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesson) {
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
@@ -217,6 +275,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     <aside class="fl-panel"><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log"></section>
     <div class="fl-banner"></div>
+    <div class="fl-coach" hidden></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
       <button class="opt" data-m="leave">Leave battle</button>
@@ -249,8 +308,38 @@ async function startBattle(choice: FleetChoice, back: () => void) {
 
   const players = [
     { id: 'p1', name: choice.versus === 'ai' ? 'You' : 'Player 1', faction: 'coalition' as const },
-    { id: 'p2', name: choice.versus === 'ai' ? 'AI' : 'Player 2', faction: 'syndicate' as const },
+    { id: 'p2', name: lesson ? 'Enemy' : choice.versus === 'ai' ? 'AI' : 'Player 2', faction: 'syndicate' as const },
   ];
+  // ---- the coach (Fleet Academy lessons) ----
+  const coachEl = $('.fl-coach');
+  const coached = new Set<CoachOn>();
+  /** Tips waiting behind the one on screen (two can trigger at once, e.g. the start of a lesson and its first decision). */
+  const coachQueue: Lesson['tips'] = [];
+  const showTip = (tip: Lesson['tips'][number]) => {
+    coachEl.innerHTML = `<div class="fl-coach-kicker">Coach${coachQueue.length ? ` · ${coachQueue.length} more` : ''}</div><b>${tip.title}</b><p>${tip.text}</p><button class="opt mini" id="fl-coach-ok">${coachQueue.length ? 'Next' : 'Got it'}</button>`;
+    coachEl.hidden = false;
+    coachEl.querySelector<HTMLButtonElement>('#fl-coach-ok')!.onclick = () => {
+      const next = coachQueue.shift();
+      if (next) showTip(next); else coachEl.hidden = true;
+    };
+  };
+  const coach = (on: CoachOn) => {
+    if (!lesson || coached.has(on)) return;
+    const tip = lesson.tips.find((t) => t.on === on);
+    if (!tip) return;
+    coached.add(on);
+    if (coachEl.hidden) showTip(tip);
+    else { coachQueue.push(tip); coachEl.querySelector('.fl-coach-kicker')!.textContent = `Coach · ${coachQueue.length} more`; coachEl.querySelector<HTMLButtonElement>('#fl-coach-ok')!.textContent = 'Next'; }
+  };
+  /** The enemy's decisions: the normal AI, or a drone that never fires. */
+  const enemyDecide = (st: FleetState): FleetCommand => {
+    const p = st.pending!;
+    if (lesson?.enemy === 'drone') {
+      if (p.kind === 'attack') return { type: 'endAttacks', player: p.player };
+      if (p.kind === 'squadron') return p.canMove ? fleetDecide(st) : { type: 'squadronDone', player: p.player };
+    }
+    return fleetDecide(st);
+  };
   const isAi = (pid: PlayerId) => choice.versus === 'ai' && pid === 'p2';
   let state: FleetState;
   let shown = 0;
@@ -262,7 +351,15 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   const pendingPlayer = () => { const p = state.pending; return !p ? null : p.kind === 'commands' ? p.players[0] : p.player; };
 
   const newGame = () => {
-    state = createFleetGame({ seed: (Math.random() * 2 ** 31) | 0, players, fleets: choice.fleets, squadrons: choice.squadrons, table: { w: table.w, h: table.h }, obstacles: choice.obstacles, deploy: choice.deploy });
+    const seed = (Math.random() * 2 ** 31) | 0;
+    state = lesson
+      ? createFleetGame({ seed, players, ...lesson.setup })
+      : createFleetGame({ seed, players, fleets: choice.fleets, squadrons: choice.squadrons, table: { w: table.w, h: table.h }, obstacles: choice.obstacles, deploy: choice.deploy });
+    if (lesson?.place) for (const [id, pose] of Object.entries(lesson.place)) { const u = unitById(id); if (u) u.pose = { ...pose }; }
+    if (lesson?.speeds) for (const [id, v] of Object.entries(lesson.speeds)) { const u = state.ships.find((x) => x.id === id); if (u) u.speed = v; }
+    coached.clear();
+    coachQueue.length = 0;
+    coachEl.hidden = true;
     shown = 0;
     scene.clearShips();
     scene.clearOverlay();
@@ -331,7 +428,9 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     switch (e.type) {
       case 'round':
         if (e.round > 1) { banner(`Round ${e.round}`, 'round'); log(`<b>Round ${e.round}</b>`, true); await pause(700); }
-        else log('<b>Round 1</b>', true);
+        else { log('<b>Round 1</b>', true); coach('start'); }
+        if (e.round === 2) coach('round2');
+        if (e.round === state.maxRounds && e.round > 1) coach('lastRound');
         break;
       case 'activate': {
         log(`${shipName(e.shipId)} activates.`);
@@ -352,6 +451,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         break;
       }
       case 'squadronPhase':
+        coach('squadronPhase');
         banner('SQUADRONS', 'round');
         log('<b>Squadrons</b>: players take turns, two squadrons each. Each moves or attacks.', true);
         if (scene.camMode === 'follow') void scene.overview(true);
@@ -378,6 +478,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       case 'obstacle': {
         const what = { asteroid: 'an asteroid field: a damage card', debris: 'a debris field: 2 damage (shields first)', station: 'the station: repairs' }[e.kind];
         log(`${shipName(e.shipId)} ends on ${what}.`);
+        coach('obstacle');
         await scene.impact(unitById(e.shipId), null, e.kind !== 'station');
         syncScene();
         break;
@@ -387,6 +488,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
         const c = DAMAGE_CARDS[e.card];
         log(`<b class="fl-hulldmg">Critical damage</b> on ${shipName(e.shipId)}: <b>${c.name}</b>. ${c.text}`);
         banner(`CRITICAL: ${c.name.toUpperCase()}`, 'hull', 1800);
+        coach('damageCard');
         await pause(600);
         break;
       }
@@ -413,6 +515,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
           ...(e.hull ? [scene.impact(d, e.zone, true)] : []),
         ]);
         log(`${used.length ? `${used.join(', ')}. ` : ''}${e.total ? parts.join(', ') : 'No damage'}.`);
+        if (Object.keys(e.shields).length) coach('shieldsHit');
         if (e.zone || !isSq(e.defender) || e.hull) banner(e.total ? (e.hull ? `${e.hull} HULL DAMAGE` : 'SHIELDS HIT') : 'NO DAMAGE', e.hull ? 'hull' : '');
         syncScene();
         scene.clearOverlay();
@@ -475,12 +578,22 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     if (!alive) return;
     syncScene();
     hud();
-    if (state.phase === 'over') { decisionEl.innerHTML = ''; showCard(); return showOver(); }
+    if (state.phase === 'over') { decisionEl.innerHTML = ''; showCard(); return lesson ? showLessonOver() : showOver(); }
     const p = state.pending!;
+    // Lessons before orders are taught: the player's orders are given and carried out for them.
+    if (lesson?.autoOrders) {
+      const order = lesson.autoOrders;
+      if (p.kind === 'commands' && p.players.includes('p1')) {
+        const dials = Object.fromEntries(state.ships.filter((sh) => sh.owner === 'p1' && !sh.destroyed).map((sh) => [sh.id, Array(Math.max(0, defOf(sh).command - sh.dials.length)).fill(order)]));
+        act({ type: 'setDials', player: 'p1', dials });
+        return;
+      }
+      if (p.kind === 'reveal' && p.player === 'p1') { act({ type: 'reveal', player: 'p1', bank: false }); return; }
+    }
     if (p.kind === 'commands') {
       if (scene.camMode === 'follow' && state.round > 1 && p.players.length === state.players.length) void scene.overview(true);
       const ai = p.players.find(isAi);
-      if (ai) { act(fleetDecide({ ...state, pending: { kind: 'commands', players: [ai] } })); return; }
+      if (ai) { act(enemyDecide({ ...state, pending: { kind: 'commands', players: [ai] } })); return; }
       const who = p.players[0];
       if (choice.versus === 'human') {
         viewer = null;
@@ -498,7 +611,7 @@ async function startBattle(choice: FleetChoice, back: () => void) {
       decisionEl.innerHTML = `<h2><span class="p2c">${esc(players[1].name)}</span> is thinking…</h2>`;
       showCard();
       await pause(350);
-      if (alive) act(fleetDecide(state));
+      if (alive) act(enemyDecide(state));
       return;
     }
     renderDecision();
@@ -526,6 +639,13 @@ async function startBattle(choice: FleetChoice, back: () => void) {
     scene.onBoardHover = null;
     scene.boardFirst = false;
     scene.onShip = (id) => { cardShip = id; showCard(); };
+    const coachFor: Partial<Record<string, CoachOn>> = {
+      deploy: 'deploy', commands: 'orders', activate: 'activate', reveal: 'reveal', repair: 'repair', reroll: 'refire', attack: 'attack',
+      locks: 'locks', defend: 'defend', maneuver: 'maneuver', squadronCommand: 'squadronCommand', squadron: 'squadron',
+    };
+    const on = coachFor[p.kind];
+    if (on) coach(on);
+    if (p.kind === 'squadron' && isEngaged(state, unitById(p.squadronId) as FleetSquadron)) coach('engaged');
     if (p.kind === 'deploy') renderDeploy(unitById(p.unitId));
     else if (p.kind === 'commands') renderCommands(p.players[0]);
     else if (p.kind === 'reveal') renderReveal(shipById(state, p.shipId), p.command);
@@ -1067,6 +1187,36 @@ async function startBattle(choice: FleetChoice, back: () => void) {
   }
 
   // ---- the end ----
+  /** The end of a lesson: did you meet the goal? Then on to the next one, or try again. */
+  function showLessonOver() {
+    const l = lesson!;
+    const mine = state.ships.filter((x) => x.owner === 'p1');
+    const theirs = state.ships.filter((x) => x.owner === 'p2');
+    const ok = l.goal.kind === 'destroy' ? theirs.every((x) => x.destroyed)
+      : l.goal.kind === 'survive' ? mine.some((x) => !x.destroyed)
+        : state.result?.winner === 'p1';
+    if (ok) markLesson(l.id);
+    const i = LESSONS.indexOf(l);
+    const next = LESSONS[i + 1];
+    coachEl.hidden = true;
+    const el = document.createElement('div');
+    el.id = 'fleet-over';
+    el.className = 'menu-screen';
+    el.innerHTML = `<div class="menu-inner">
+      <p class="hint menu-sub">Fleet Academy · lesson ${i + 1} of ${LESSONS.length}</p>
+      <h1 class="menu-title">${ok ? 'Lesson complete' : 'Not this time'}</h1>
+      <p class="fl-brief">${ok ? (next ? `Well done. Next: <b>${esc(next.title)}</b> (${esc(next.teaches)}).` : 'You\'ve finished the Fleet Academy. Build your own fleet and take on the AI from the Fleet battle screen.') : `The goal was: ${esc(l.goal.text)} Try again: the coach will be there.`}</p>
+      <div class="fl-row"><button class="opt mini" id="fo-lessons">Lessons</button><button class="opt mini" id="fo-retry">Try again</button>
+        ${ok && next ? '<button class="go" id="fo-next">Next lesson</button>' : ok ? '<button class="go" id="fo-done">Fleet battle</button>' : ''}</div>
+    </div>`;
+    document.body.appendChild(el);
+    const close = () => { el.remove(); alive = false; scene.dispose(); root.remove(); };
+    el.querySelector<HTMLButtonElement>('#fo-lessons')!.onclick = () => { close(); back(); };
+    el.querySelector<HTMLButtonElement>('#fo-retry')!.onclick = () => { el.remove(); newGame(); };
+    el.querySelector<HTMLButtonElement>('#fo-next')?.addEventListener('click', () => { close(); openBriefing(next!, () => back()); });
+    el.querySelector<HTMLButtonElement>('#fo-done')?.addEventListener('click', () => { close(); back(); });
+  }
+
   function showOver() {
     const r = state.result!;
     const name = (pid: PlayerId) => players.find((p) => p.id === pid)!.name;
