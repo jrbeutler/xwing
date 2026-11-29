@@ -6,7 +6,7 @@ import {
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
-import { FleetScene, basesShown, loadFleetModels, setTableSize } from './fleetScene';
+import { FleetScene, TEAM, basesShown, loadFleetModels, setTableSize } from './fleetScene';
 import type { ShotLook } from '@xw/engine';
 import { ask } from '../dialog';
 import { ICONS } from '../icons';
@@ -525,7 +525,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       case 'attack': {
         const a = unitById(e.attacker), d = unitById(e.defender);
         scene.clearOverlay();
-        scene.highlightTarget(a, e.from, 0xffffff, 0.35);
+        scene.highlightTarget(a, e.from, TEAM[a.owner] ?? 0xffffff, 0.35);
         scene.highlightTarget(d, e.zone, 0xff5a5a, 0.5);
         // Ship attacks get the cinematic shot; squadron skirmishes stay in the current view.
         if (scene.camMode === 'follow' && e.from) restoreCam = await scene.cinematic(a, d);
@@ -828,12 +828,12 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         // Step 1: the weapons ring. Each zone shows how many guns it has; zones with nothing in reach are greyed.
         scene.setRings({ [ship.id]: GREEN });
         scene.setOdds({});
-        for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.25);
+        for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, TEAM[ship.owner] ?? 0xffffff, 0.25);
         // Each zone shows its best shot: the chance to break through a target's shields (or destroy a squadron).
         const bestPct = (z: Zone) => Math.max(0, ...opts.filter((o) => o.from === z).map((o) => throughPct(o)));
         const preview = (z: Zone | null) => {
           scene.clearOverlay();
-          if (!z) { scene.setRings({ [ship.id]: GREEN }); scene.setOdds({}); for (const zz of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, zz, 0xffffff, 0.25); return; }
+          if (!z) { scene.setRings({ [ship.id]: GREEN }); scene.setOdds({}); for (const zz of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, zz, TEAM[ship.owner] ?? 0xffffff, 0.25); return; }
           const list = opts.filter((o) => o.from === z);
           scene.showArc(ship, z);
           scene.setRings({ [ship.id]: GREEN, ...Object.fromEntries(list.map((o) => [o.target, RED])) });

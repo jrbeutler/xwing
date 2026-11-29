@@ -851,11 +851,12 @@ export class FleetScene {
   // ---------------- shield bubbles ----------------
 
   /** Lit slices: ship id → zone → colour (a target, or the zone a ship fires from). Cleared with the overlay. */
-  private bubbleLit = new Map<string, Partial<Record<Zone, number>>>();
+  private bubbleLit = new Map<string, Partial<Record<Zone, { color: number; strong: boolean }>>>();
   /** Slices rippling from a shield hit: until when (clock seconds), and where it struck (ship-local direction). */
   private bubbleFlash = new Map<string, Partial<Record<Zone, { until: number; dir: THREE.Vector3 }>>>();
-  lightBubble(id: string, zone: Zone, color: number) {
-    this.bubbleLit.set(id, { ...this.bubbleLit.get(id), [zone]: color });
+  /** `strong`: a target (a bold pulse); otherwise the zone a ship fires from (a soft glow that doesn't fill the screen). */
+  lightBubble(id: string, zone: Zone, color: number, strong = true) {
+    this.bubbleLit.set(id, { ...this.bubbleLit.get(id), [zone]: { color, strong } });
   }
   /**
    * Slices only show while something is aimed at them (a strong pulse in the target or firing colour) or while
@@ -881,10 +882,11 @@ export class FleetScene {
           continue;
         }
         u.uRipple.value = 0;
-        if (lit?.[z] !== undefined) {
-          u.uColor.value.setHex(lit[z]!);
-          u.uOpacity.value = 0.95 + 0.35 * Math.sin(t * 5);
-          u.uBoost.value = 1.8;
+        const l = lit?.[z];
+        if (l) {
+          u.uColor.value.setHex(l.color);
+          u.uOpacity.value = l.strong ? 0.95 + 0.35 * Math.sin(t * 5) : 0.28 + 0.06 * Math.sin(t * 3);
+          u.uBoost.value = l.strong ? 1.8 : 0.8;
           m.visible = true;
           continue;
         }
@@ -942,7 +944,8 @@ export class FleetScene {
 
   /** Fill one hull zone of a ship. */
   highlightZone(s: FleetShip, zone: Zone, color: number, opacity = 0.5) {
-    this.lightBubble(s.id, zone, hot(color, 1).getHex());
+    // Bold for a target (drawn at 0.5 and up), soft for the zone a ship fires from.
+    this.lightBubble(s.id, zone, hot(color, 1).getHex(), opacity >= 0.5);
     if (!basesShown()) return;
     const poly = zonePolygon(s, s.pose, zone);
     if (poly.length >= 3) this.overlay.add(flatShape(poly, 1.6, new THREE.MeshBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity, depthWrite: false })));
