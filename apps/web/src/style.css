@@ -809,3 +809,5 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-sight .gs-nav { width: 36px; height: 44px; border-radius: 8px; border: 1px solid var(--line); background: #0d1526; color: var(--text); font-size: 20px; cursor: pointer; }
 .fl-sight .gs-nav:disabled { opacity: .35; cursor: default; }
 #fleet .bar-buttons { margin-top: 8px; }
+/* fleet: a zone's best-shot percentage on the action ring (a wider badge than a charge count) */
+.rad-item.pct .rad-badge { width: auto; min-width: 22px; padding: 0 4px; border-radius: 9px; font-size: 10px; right: -12px; }

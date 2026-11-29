@@ -519,6 +519,15 @@ export class FleetScene {
     this.chips.add(obj);
   }
 
+  /** Which way a heading on the table points on screen, in degrees clockwise from screen-up (for placing ring buttons). */
+  screenBearing(pose: Pose, h: number): number {
+    const a = toV3(pose.x, pose.y, 14).project(this.camera);
+    const b = toV3(pose.x + Math.cos(h) * 60, pose.y + Math.sin(h) * 60, 14).project(this.camera);
+    // NDC x spans the width and y the height: scale x by the aspect to compare them in pixels.
+    const dx = (b.x - a.x) * (this.camera.aspect || 1), dy = b.y - a.y;
+    return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+  }
+
   private tipEl: HTMLDivElement | null = null;
   private tipTimer = 0;
   showTip(anchor: HTMLElement, title: string, help?: string) {

@@ -690,7 +690,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     for (const it of items) {
       const el = document.createElement('button');
       el.className = it.cls === 'danger' ? 'danger' : it.active ? 'primary' : '';
-      el.innerHTML = `${it.icon}<span>${it.label}</span>${it.badge !== undefined ? `<small>${it.badge}</small>` : ''}`;
+      el.innerHTML = `${it.icon}<span>${it.label}</span>${it.badge !== undefined ? `<small>${it.badge}${it.cls === 'pct' ? ' best shot' : ''}</small>` : ''}`;
       el.disabled = !!it.disabled;
       el.onclick = it.onClick;
       row.appendChild(el);
@@ -737,7 +737,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       zone = z;
       const list = zoneOpts();
       const sug = suggested.type === 'attack' && suggested.from === z ? list.find((x) => x.o.target === suggested.target && x.o.zone === suggested.zone) : undefined;
-      sel = (sug ?? list[0]).i;
+      sel = (sug ?? list.reduce((b, x) => (throughPct(x.o) > throughPct(b.o) ? x : b), list[0])).i;
       draw();
     };
     const draw = () => {
@@ -748,30 +748,47 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         scene.setRings({ [ship.id]: GREEN });
         scene.setOdds({});
         for (const z of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, z, 0xffffff, 0.25);
+        // Each zone shows its best shot: the chance to break through a target's shields (or destroy a squadron).
+        const bestPct = (z: Zone) => Math.max(0, ...opts.filter((o) => o.from === z).map((o) => throughPct(o)));
+        const preview = (z: Zone | null) => {
+          scene.clearOverlay();
+          if (!z) { scene.setRings({ [ship.id]: GREEN }); scene.setOdds({}); for (const zz of new Set(opts.map((o) => o.from))) scene.highlightZone(ship, zz, 0xffffff, 0.25); return; }
+          const list = opts.filter((o) => o.from === z);
+          scene.showArc(ship, z);
+          scene.setRings({ [ship.id]: GREEN, ...Object.fromEntries(list.map((o) => [o.target, RED])) });
+          scene.setOdds(Object.fromEntries(list.map((o) => [o.target, oddsShort(bestFor(list, o.target))])));
+        };
+        const sugZone = suggested.type === 'attack' ? suggested.from : null;
         const items: RadialItem[] = ZONES.map((z) => {
           const n = opts.filter((o) => o.from === z).length;
           const guns = gunCount(zoneDiceOf(ship, z));
+          const firedHere = state.active!.fired.includes(z);
           return {
-            icon: ICONS.lasers, label: ZONE_NAME[z].replace(' side', ''), badge: guns, disabled: !n || state.active!.fired.includes(z),
-            title: n ? `Fire from the ${ZONE_NAME[z]}: ${n} target${n > 1 ? 's' : ''}` : state.active!.fired.includes(z) ? `The ${ZONE_NAME[z]} has fired` : `Nothing in the ${ZONE_NAME[z]} arc`,
-            help: `Fire the ${ZONE_NAME[z]} hull zone's guns (${guns}). Then tap a ringed enemy: its plate shows your odds.`,
+            icon: ICONS.lasers, label: ZONE_NAME[z].replace(' side', ''), badge: n && !firedHere ? `${bestPct(z)}%` : undefined,
+            disabled: !n || firedHere, active: z === sugZone, cls: 'pct',
+            title: n && !firedHere ? `Fire from the ${ZONE_NAME[z]}: best shot ${bestPct(z)}%` : firedHere ? `The ${ZONE_NAME[z]} has fired` : `Nothing in the ${ZONE_NAME[z]} arc`,
+            help: n && !firedHere
+              ? `${guns} gun${guns > 1 ? 's' : ''}, ${n} target${n > 1 ? 's' : ''} in reach. ${bestPct(z)}% is its best shot: the chance to break through a target's shields (or destroy a squadron). Then tap a ringed enemy.`
+              : firedHere ? 'Each hull zone fires once per turn.' : 'No enemy is inside this zone\'s arc and in range.',
+            onHover: (on) => preview(on ? z : null),
             onClick: () => pickZone(z),
+            // Each button sits in its zone's direction on screen: Front at the bow, Rear behind.
+            angle: scene.screenBearing(ship.pose, ship.pose.h + { front: 0, left: Math.PI / 2, right: -Math.PI / 2, rear: Math.PI }[z]),
           };
         });
-        items.push({ icon: ICONS.holdFire, label: fired ? 'Done' : 'Hold', title: fired ? 'Done firing: move' : 'Hold fire: move', cls: 'danger', onClick: hold });
+        // Hold sits in the gap between the rear and the right-hand zone buttons.
+        items.push({ icon: ICONS.holdFire, label: fired ? 'Done' : 'Hold', title: fired ? 'Done firing: move' : 'Hold fire: move', cls: 'danger', onClick: hold,
+          angle: scene.screenBearing(ship.pose, ship.pose.h - (3 * Math.PI) / 4) });
         decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
-          <p class="hint">Pick a hull zone to fire from${compactUi() ? '' : ' (the ring around your ship)'}. Each zone fires once. Long-range guns fire at any range, medium at medium or close, close-range guns only up close.</p>`;
-        actionChoice(ship.pose, items, 'Pick a hull zone to fire from', decisionEl);
+          <p class="hint">Pick a hull zone to fire from${compactUi() ? ' below' : ' on the ring around your ship (hover one to see its targets)'}. Each zone's percentage is its best shot: the chance to break through a target's shields. Each zone fires once; a ship fires up to twice.</p>`;
+        actionChoice(ship.pose, items, 'Fire from which hull zone?', decisionEl);
         return;
       }
       // Step 2: targets for that zone get red rings and odds on their plates; tap one, or cycle with ‹ ›.
       const list = zoneOpts();
       const o = opts[sel], t = unitById(o.target);
       scene.setRings({ [ship.id]: GREEN, ...Object.fromEntries(list.map((x) => [x.o.target, x.o.target === o.target ? RED : DIM_RED])) });
-      scene.setOdds(Object.fromEntries(list.filter((x, k) => list.findIndex((y) => y.o.target === x.o.target) === k).map((x) => {
-        const best = list.filter((y) => y.o.target === x.o.target)[0];
-        return [x.o.target, oddsShort(best.o)];
-      })));
+      scene.setOdds(Object.fromEntries(list.map((x) => [x.o.target, oddsShort(x.o.target === o.target ? o : bestFor(list.map((y) => y.o), x.o.target))])));
       scene.showArc(ship, zone);
       scene.highlightTarget(t, o.zone, 0xff5a5a, 0.55);
       scene.showLine(ship, zone, t, o.zone);
@@ -801,15 +818,23 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       sel = list[(cur + 1) % list.length].i;
       draw();
     };
-    // Straight to the suggested zone's targets when there is one; the ring stays a Back away.
-    if (suggested.type === 'attack') pickZone(suggested.from); else draw();
+    // Always start on the ring: pick the hull zone (the suggested one is highlighted), then the target.
+    draw();
   }
 
+  /** A shot's headline number: the chance to break through the shields facing it (hull damage), or to destroy a squadron. */
+  function throughPct(o: { pool: DicePool; target: string; zone: Zone | null }) {
+    const shields = o.zone ? (unitById(o.target) as FleetShip).shields[o.zone] : 0;
+    return Math.round(damageOdds(o.pool, o.zone ? shields : (sqDefOf(unitById(o.target) as FleetSquadron).hull - unitById(o.target).damage) - 1).through * 100);
+  }
+  /** The best of a zone's options against one target (its zones can differ). */
+  function bestFor<T extends { pool: DicePool; target: string; zone: Zone | null }>(list: T[], target: string): T {
+    return list.filter((o) => o.target === target).reduce((b, o) => (throughPct(o) > throughPct(b) ? o : b));
+  }
   /** The odds line on a target's name plate. */
   function oddsShort(o: { pool: DicePool; target: string; zone: Zone | null }) {
     const shields = o.zone ? (unitById(o.target) as FleetShip).shields[o.zone] : 0;
-    const odds = damageOdds(o.pool, o.zone ? shields : (sqDefOf(unitById(o.target) as FleetSquadron).hull - unitById(o.target).damage) - 1);
-    return `<b>${Math.round(odds.through * 100)}%</b> ${o.zone ? (shields ? 'through' : 'hull') : 'kill'}`;
+    return `<b>${throughPct(o)}%</b> ${o.zone ? (shields ? 'through' : 'hull') : 'kill'}`;
   }
 
   /** "4 guns · likely 2–4 damage · 70% to break through 3 shields". */
