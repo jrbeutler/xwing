@@ -338,6 +338,10 @@ so it gets a scale factor in content.
     effects (`apps/web/src/shotFx.ts`, scaled up 2.6×): red dice fire turbolasers (lasers in the side's colour),
     blue dice ion arcs, black dice missiles; a ship's fire at squadrons and fighters' attacks are lasers, and
     bombers attacking a ship launch torpedoes.
+    **Shield bubbles (prototype)**: each ship has an ellipsoid energy shell cut into one slice per hull zone
+    (its arc). Idle slices glow faintly, brighter with more shields left, and vanish at 0; a targeted zone
+    pulses red, the zone a ship fires from in its team colour; a slice taking shield damage flares. Shield
+    counts float just outside the bubble. ☰ Menu → **Bases** hides the bases to try playing without them.
     The squadron `BattleScene` pauses while a fleet battle is open.
 - **Tests** (`packages/fleet/test/fleet.test.ts`): zones split the base and the targeting points lie inside them,
   arcs and line of sight, range dice, obstruction, die faces, the tool, maneuver options, overlaps, leaving the

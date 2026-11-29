@@ -6,7 +6,7 @@ import {
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
-import { FleetScene, loadFleetModels, setTableSize } from './fleetScene';
+import { FleetScene, basesShown, loadFleetModels, setTableSize } from './fleetScene';
 import type { ShotLook } from '@xw/engine';
 import { ask } from '../dialog';
 import { ICONS } from '../icons';
@@ -341,6 +341,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
       <button class="opt" data-m="ring" title="Actions and attacks in a ring around the ship, instead of buttons in the panel">Ring menu: <b>Off</b></button>
+      <button class="opt" data-m="bases" title="The bases under the ships; the shield bubbles show the hull zones without them">Bases: <b>On</b></button>
       <button class="opt" data-m="leave">Leave battle</button>
     </div>`;
   document.body.appendChild(root);
@@ -449,8 +450,11 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   root.addEventListener('pointerdown', (e) => { if (!menuEl.hidden && !menuEl.contains(e.target as Node) && !(e.target as HTMLElement).closest('.fl-menubtn')) menuEl.hidden = true; });
   const drawRingBtn = () => { $('[data-m="ring"]').innerHTML = `Ring menu: <b>${ringSetting() ? 'On' : 'Off'}</b>`; };
   drawRingBtn();
+  const drawBasesBtn = () => { $('[data-m="bases"]').innerHTML = `Bases: <b>${basesShown() ? 'On' : 'Off'}</b>`; };
+  drawBasesBtn();
   menuEl.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => b.onclick = async () => {
     const m = b.dataset.m;
+    if (m === 'bases') { scene.setBasesShown(!basesShown()); drawBasesBtn(); return; }
     if (m === 'speed') { scene.speed = scene.speed === 1 ? 2 : 1; b.innerHTML = `Animation speed: <b>${scene.speed}×</b>`; return; }
     if (m === 'ring') {
       const on = !ringSetting();

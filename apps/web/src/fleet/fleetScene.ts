@@ -62,6 +62,9 @@ interface ShipView {
   mid: number;
   /** Half the model's length, for picking. */
   reach: number;
+  /** The shield bubble: one curved slice per hull zone, and each zone's full shields (for its brightness). */
+  bubble?: Record<Zone, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>;
+  maxShields?: Record<Zone, number>;
 }
 
 const flatShape = (pts: Vec2[], y: number, mat: THREE.Material) => {
@@ -124,6 +127,44 @@ function buildStation(poly: { x: number; z: number }[]): THREE.Group {
   hold.add(g);
   return hold;
 }
+
+/** A soft energy shell: brightest at its rim (fresnel), additive, seen from both sides. */
+function bubbleMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(0x6fb8ff) }, uOpacity: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying vec3 vN; varying vec3 vV;
+      void main() { float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2); gl_FragColor = vec4(uColor * (0.35 + rim * 1.4), uOpacity * (0.18 + rim * 0.82)); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
+/**
+ * One zone's slice of an ellipsoid shell around the ship (ship-local: +x forward, -z to its left), spanning the
+ * zone's arc around the hull, from a little below the waist up over the top. Small gaps keep the four apart.
+ */
+function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number, cy: number) {
+  const gap = 0.08, au = 18, ev = 10, e0 = -0.35, e1 = Math.PI / 2;
+  const pos: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= ev; j++) {
+    const e = e0 + ((e1 - e0) * j) / ev;
+    for (let i = 0; i <= au; i++) {
+      const a = a1 + gap + ((a2 - a1 - 2 * gap) * i) / au;
+      pos.push(Math.cos(a) * Math.cos(e) * rx, cy + Math.sin(e) * ry, -Math.sin(a) * Math.cos(e) * rz);
+    }
+  }
+  for (let j = 0; j < ev; j++) for (let i = 0; i < au; i++) {
+    const k = j * (au + 1) + i;
+    idx.push(k, k + 1, k + au + 1, k + 1, k + au + 2, k + au + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, bubbleMaterial());
+}
+/** Whether the bases (plate, zone lines, outline) are drawn; the shield bubble shows the zones without them. */
+export const basesShown = () => { try { return localStorage.getItem('xw-fleet-bases') !== 'off'; } catch { return true; } };
 
 export class FleetScene {
   renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -221,6 +262,7 @@ export class FleetScene {
       this.sky.rotation.y += dt * 0.004;
       for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
       this.controls.update();
+      this.drawBubbles(t);
       this.composer.render();
       this.labels.render(this.scene, this.camera);
       // The label renderer stacks by distance: the action ring must stay above every name plate.
@@ -410,10 +452,33 @@ export class FleetScene {
       root.add(o);
       return [z, o];
     })) as Record<Zone, CSS2DObject>;
+    // The shield bubble: a slice per zone, wrapped round the model (and at least the base).
+    const rx = Math.max(l / 2, (box.max.x - box.min.x) / 2) * 1.12, rz = Math.max(w / 2, (box.max.z - box.min.z) / 2) * 1.35;
+    const ry = (box.max.y - box.min.y) * 0.75 + 8, cy = lift + (box.min.y + box.max.y) / 2;
+    const bubble = Object.fromEntries(ZONES.map((z) => {
+      const [a1, a2] = arcAngles(def, z);
+      const m = bubbleSlice(a1, a2, rx, ry, rz, cy);
+      m.renderOrder = 5;
+      root.add(m);
+      return [z, m];
+    })) as Record<Zone, THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>;
+    // Shield counts float just outside the bubble, level with the table.
+    for (const z of ZONES) {
+      const p = { front: [rx + 10, 0], rear: [-rx - 10, 0], left: [0, rz + 10], right: [0, -rz - 10] }[z];
+      shields[z].position.set(p[0], 2, -p[1]);
+    }
+    base.visible = basesShown();
     this.scene.add(root);
-    const v: ShipView = { root, model, base, label: lbl, shields, ring, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2 };
+    const maxShields = Object.fromEntries(ZONES.map((z) => [z, def.zones[z].shields])) as Record<Zone, number>;
+    const v: ShipView = { root, model, base, label: lbl, shields, ring, phase: Math.random() * 6, lift, mid: lift + (box.min.y + box.max.y) / 2, reach: (box.max.x - box.min.x) / 2, bubble, maxShields };
     this.views.set(s.id, v);
     return v;
+  }
+
+  /** Show or hide every ship's base (the shield bubble stays). */
+  setBasesShown(on: boolean) {
+    try { localStorage.setItem('xw-fleet-bases', on ? 'on' : 'off'); } catch { /* storage unavailable */ }
+    for (const v of this.views.values()) v.base.visible = on;
   }
 
   /** Show or hide a unit, labels included (the label renderer ignores a hidden parent). */
@@ -441,6 +506,7 @@ export class FleetScene {
       `<div class="${s.owner}"><span class="nm">${s.name}</span><span class="nms">${s.name.split(' ')[0]}${/ \d+$/.test(s.name) ? ` ${s.name.split(' ').pop()}` : ''}</span> <b title="Speed">⏵${s.speed}</b></div>` +
       // Capital ships carry too many shields and hull points for a row of pips: counts, in the same colours.
       `<div class="pips"><span class="sh" title="Shields">●${shields}</span> <span class="hu" title="Hull">■${left}</span>${crits ? `<span class="st" title="Critical damage"> ⚠${crits}</span>` : ''}</div>`;
+    v.root.userData.shieldsLeft = { ...s.shields };
     for (const z of ZONES) {
       const n = s.shields[z], el = v.shields[z];
       if (!el) continue;
@@ -758,6 +824,39 @@ export class FleetScene {
     this.overlay.add(disc);
   }
 
+  // ---------------- shield bubbles ----------------
+
+  /** Lit slices: ship id → zone → colour (a target, or the zone a ship fires from). Cleared with the overlay. */
+  private bubbleLit = new Map<string, Partial<Record<Zone, number>>>();
+  /** Slices flashing from a hit: until when (clock seconds). */
+  private bubbleFlash = new Map<string, Partial<Record<Zone, number>>>();
+  lightBubble(id: string, zone: Zone, color: number) {
+    this.bubbleLit.set(id, { ...this.bubbleLit.get(id), [zone]: color });
+  }
+  /** Idle: each slice glows faintly, brighter the more shields it has left (none: gone). Lit: pulses. Hit: flares. */
+  private drawBubbles(t: number) {
+    for (const [id, v] of this.views) {
+      if (!v.bubble || !v.maxShields) continue;
+      const left = (v.root.userData.shieldsLeft ?? {}) as Partial<Record<Zone, number>>;
+      const lit = this.bubbleLit.get(id), flash = this.bubbleFlash.get(id);
+      for (const z of ZONES) {
+        const m = v.bubble[z], u = m.material.uniforms;
+        const frac = v.maxShields[z] ? (left[z] ?? v.maxShields[z]) / v.maxShields[z] : 0;
+        const hit = flash?.[z] !== undefined && flash[z]! > t ? (flash[z]! - t) / 0.9 : 0;
+        if (hit > 0) { u.uColor.value.setHex(0x9fdcff); u.uOpacity.value = 0.45 + hit * 0.9; m.visible = true; continue; }
+        if (lit?.[z] !== undefined) {
+          u.uColor.value.setHex(lit[z]!);
+          u.uOpacity.value = 0.42 + 0.18 * Math.sin(t * 5);
+          m.visible = true;
+          continue;
+        }
+        u.uColor.value.setHex(0x6fb8ff);
+        u.uOpacity.value = 0.04 + 0.1 * frac;
+        m.visible = frac > 0;
+      }
+    }
+  }
+
   /** Highlight what an attack is aimed at: a hull zone, or a whole squadron. */
   highlightTarget(u: Unit, zone: Zone | null, color: number, opacity = 0.5) {
     if (isShip(u) && zone) this.highlightZone(u, zone, color, opacity);
@@ -767,6 +866,7 @@ export class FleetScene {
   // ---------------- overlays ----------------
 
   clearOverlay() {
+    this.bubbleLit.clear();
     for (const c of [...this.overlay.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
   }
 
@@ -788,6 +888,8 @@ export class FleetScene {
 
   /** Fill one hull zone of a ship. */
   highlightZone(s: FleetShip, zone: Zone, color: number, opacity = 0.5) {
+    this.lightBubble(s.id, zone, hot(color, 1).getHex());
+    if (!basesShown()) return;
     const poly = zonePolygon(s, s.pose, zone);
     if (poly.length >= 3) this.overlay.add(flatShape(poly, 1.6, new THREE.MeshBasicMaterial({ color: hot(color, 1.3), transparent: true, opacity, depthWrite: false })));
   }
@@ -1012,6 +1114,8 @@ export class FleetScene {
 
   /** A flash where damage landed: blue on shields, orange on the hull. */
   async impact(s: Unit, zone: Zone | null, hull: boolean) {
+    // Shields taking it: that slice of the bubble flares.
+    if (!hull && zone && isShip(s)) this.bubbleFlash.set(s.id, { ...this.bubbleFlash.get(s.id), [zone]: this.clock.elapsedTime + 0.9 });
     const q = aimPoint(s, zone);
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(hull ? 0xff8a3d : 0x6fb8ff, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     flash.position.copy(toV3(q.x, q.y, this.midOf(s.id)));
