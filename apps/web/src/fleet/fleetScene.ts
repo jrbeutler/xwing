@@ -280,6 +280,8 @@ export class FleetScene {
     const target = toV3(s.pose.x, s.pose.y, (v?.mid ?? 10) * 0.5);
     // A wide screen keeps a panel on the right: look a little right of the ship so it sits left of centre.
     if (this.host.clientWidth > 900) target.x += d * 0.18;
+    // A portrait phone keeps a panel along the bottom: aim below the ship so it (and its ring) sits above it.
+    if ((this.camera.aspect || 1) < 1) target.z += d * 0.32;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8));
     return this.glide(pos, target, 650);
   }

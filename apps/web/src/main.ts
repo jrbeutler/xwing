@@ -192,7 +192,12 @@ function showStart() {
 function showFleet() {
   leaveMission();
   scene.paused = true;
-  openFleet(showStart);
+  openFleet(() => {
+    // The fleet game's ☰ Menu can change the shared Ring menu setting.
+    try { ringMenu = localStorage.getItem('xw-phone-controls') === 'ring'; } catch { /* storage unavailable */ }
+    ringBox.checked = ringMenu;
+    showStart();
+  });
 }
 
 /** Straight into a fight: the last squad flown (or a random one) against a fresh AI squad, deployed automatically. */

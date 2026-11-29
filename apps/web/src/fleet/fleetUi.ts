@@ -15,6 +15,8 @@ import { LESSONS, academyDone, markLesson, type CoachOn, type Lesson } from './a
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', right: 'right side', rear: 'rear' };
+/** The fighter game's ☰ Menu "Ring menu" phone setting; both games share it. */
+const ringSetting = () => { try { return localStorage.getItem('xw-phone-controls') === 'ring'; } catch { return false; } };
 const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Redirect', evade: 'Evade', contain: 'Contain', scatter: 'Scatter' };
 const TOKEN_HELP: Record<DefenseKind, string> = {
   brace: 'Halve the damage (rounded up).',
@@ -280,6 +282,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     <div class="fl-coach" hidden></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
+      <button class="opt" data-m="ring" title="Actions and attacks in a ring around the ship, instead of buttons in the panel">Ring menu: <b>Off</b></button>
       <button class="opt" data-m="leave">Leave battle</button>
     </div>`;
   document.body.appendChild(root);
@@ -383,9 +386,20 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   };
   $('.fl-menubtn').onclick = (e) => { e.stopPropagation(); menuEl.hidden = !menuEl.hidden; };
   root.addEventListener('pointerdown', (e) => { if (!menuEl.hidden && !menuEl.contains(e.target as Node) && !(e.target as HTMLElement).closest('.fl-menubtn')) menuEl.hidden = true; });
+  const drawRingBtn = () => { $('[data-m="ring"]').innerHTML = `Ring menu: <b>${ringSetting() ? 'On' : 'Off'}</b>`; };
+  drawRingBtn();
   menuEl.querySelectorAll<HTMLButtonElement>('[data-m]').forEach((b) => b.onclick = async () => {
     const m = b.dataset.m;
     if (m === 'speed') { scene.speed = scene.speed === 1 ? 2 : 1; b.innerHTML = `Animation speed: <b>${scene.speed}×</b>`; return; }
+    if (m === 'ring') {
+      const on = !ringSetting();
+      try { localStorage.setItem('xw-phone-controls', on ? 'ring' : 'bar'); } catch { /* storage unavailable */ }
+      drawRingBtn();
+      menuEl.hidden = true;
+      // Switch the decision on screen over now.
+      if (state.pending && !busy) { scene.clearChips(); renderDecision(); }
+      return;
+    }
     menuEl.hidden = true;
     if (m === 'leave' && (state.phase === 'over' || await ask('Leave this battle?', 'Leave'))) leave();
   });
@@ -680,9 +694,11 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   // ---- shared bits, as in the squadron game: rings, the action ring (desktop) or tiles (phones) ----
   const GREEN = 0x7cf0c5, RED = 0xff4d4d, DIM_RED = 0x8a3030;
   const compactUi = () => document.documentElement.classList.contains('compact');
-  /** Action buttons: a ring around the unit on desktops; on phones, big tiles in the panel (`into`). */
+  /** Desktops always use the ring; phones only with the ☰ Menu's Ring menu setting (shared with the fighter game). */
+  const useRing = () => !compactUi() || ringSetting();
+  /** Action buttons: the ring around the unit, or tiles in the panel on phones. */
   function actionChoice(pose: FleetShip['pose'], items: RadialItem[], caption: string, into: HTMLElement) {
-    if (!compactUi()) { scene.showRadial(pose, items, { caption }); return; }
+    if (useRing()) { scene.showRadial(pose, items, { caption }); if (compactUi()) void scene.focusShip({ pose } as FleetShip); return; }
     scene.clearChips();
     const row = document.createElement('div');
     row.className = 'bar-buttons grid';
@@ -780,7 +796,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         items.push({ icon: ICONS.holdFire, label: fired ? 'Done' : 'Hold', title: fired ? 'Done firing: move' : 'Hold fire: move', cls: 'danger', onClick: hold,
           angle: scene.screenBearing(ship.pose, ship.pose.h - (3 * Math.PI) / 4) });
         decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: attack ${fired + 1} of 2</h2>
-          <p class="hint">Pick a hull zone to fire from${compactUi() ? ' below' : ' on the ring around your ship (hover one to see its targets)'}. Each zone's percentage is its best shot: the chance to break through a target's shields. Each zone fires once; a ship fires up to twice.</p>`;
+          <p class="hint">Pick a hull zone to fire from on the ring around your ship${compactUi() ? ' (hold a button for help)' : ' (hover one to see its targets)'}. Each zone's percentage is its best shot: the chance to break through a target's shields. Each zone fires once; a ship fires up to twice.</p>`;
         actionChoice(ship.pose, items, 'Fire from which hull zone?', decisionEl);
         return;
       }
@@ -1075,7 +1091,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     decisionEl.querySelector<HTMLButtonElement>('#fl-spend')!.onclick = spend;
     scene.setRings({ [ship.id]: GREEN });
     const icon = { navigate: ICONS.boost, concentrate: ICONS.focus, repair: ICONS.repair, squadron: ICONS.coordinate }[c];
-    if (!compactUi()) scene.showRadial(ship.pose, [
+    if (useRing()) scene.showRadial(ship.pose, [
       { icon, label: 'Carry out', title: `Carry out ${info.name} now`, help: `${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.`, active: !sug?.bank, onClick: spend },
       { icon: ICONS.reload, label: 'Save', title: 'Save it as a token', help: `Keep it to ${info.token} on a later turn.`, active: !!sug?.bank, disabled: !bankable, onClick: bank },
     ], { caption: `${info.name}: carry it out, or save it?` });
