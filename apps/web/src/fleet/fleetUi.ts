@@ -2,7 +2,7 @@
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
   ADJACENT, BASES, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
-  maneuverOptions, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
+  maneuverOptions, legalManeuver, MAX_CLICKS, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
@@ -414,7 +414,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     shown = 0;
     scene.clearShips();
     scene.clearOverlay();
-    scene.clearDots();
+    scene.clearMove();
     logEl.innerHTML = '';
     scene.setObstacles(state.obstacles);
     syncScene();
@@ -688,8 +688,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     scene.setRings({});
     scene.setOdds({});
     scene.clearOverlay();
-    scene.clearDots();
-    scene.onDot = scene.onHoverDot = null;
+    scene.clearMove();
     scene.onBoard = null;
     scene.onBoardHover = null;
     scene.boardFirst = false;
@@ -701,11 +700,10 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   function renderDecision() {
     const p = state.pending!;
     scene.clearOverlay();
-    scene.clearDots();
+    scene.clearMove();
     scene.clearChips();
     scene.setRings({});
     scene.setOdds({});
-    scene.onDot = scene.onHoverDot = null;
     scene.onBoard = null;
     scene.onBoardHover = null;
     scene.boardFirst = false;
@@ -1008,106 +1006,116 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
 
   function renderManeuver(ship: FleetShip) {
     const sug = chooseManeuver(state, ship);
+    const def = defOf(ship);
     const tokenHeld = hasToken(ship, 'navigate');
     let useToken = sug.useToken;
-    let opts: { speed: number; clicks: number[]; mv: ReturnType<typeof resolveManeuver>; full: ReturnType<typeof toolPath> }[] = [];
-    let sel = -1;
-    const isSug = (o: typeof opts[number]) => useToken === sug.useToken && o.speed === sug.speed && o.clicks.join() === sug.clicks.join();
-    // One dot per distinct end position (fewest clicks kept), coloured by speed.
-    const build = () => {
-      const all = maneuverOptions(ship, navigateAllowance(state, ship, useToken)).map((m) => ({ ...m, mv: resolveManeuver(state, ship, m.clicks), full: toolPath(ship, ship.pose, m.clicks) }));
-      all.sort((x, y) => x.clicks.reduce((a, c) => a + Math.abs(c), 0) - y.clicks.reduce((a, c) => a + Math.abs(c), 0));
-      opts = [];
-      for (const o of all) if (!opts.some((q) => Math.hypot(q.full.final.x - o.full.final.x, q.full.final.y - o.full.final.y) < 3 && Math.abs(q.full.final.h - o.full.final.h) < 0.05)) opts.push(o);
-      const color = (o: typeof all[number]) => (o.mv.offTable ? 0xff5a5a : o.speed < ship.speed ? 0x4aa3ff : o.speed > ship.speed ? 0xffd166 : 0xf2f5fa);
-      // Each dot marks where the bow ends up: moves that differ only in heading would otherwise share a dot.
-      const half = BASES[defOf(ship).size].l / 2;
-      scene.setDots(opts.map((o) => ({ pose: { x: o.full.final.x + Math.cos(o.full.final.h) * half, y: o.full.final.y + Math.sin(o.full.final.h) * half, h: o.full.final.h }, color: color(o) })));
-      sel = opts.findIndex(isSug);
-      if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
+    let speed = sug.speed;
+    let clicks = [...sug.clicks];
+    const nav = () => navigateAllowance(state, ship, useToken);
+    const legal = (sp: number, cl: number[]) => legalManeuver(ship, sp, cl, nav());
+    const minSpeed = () => Math.max(0, ship.speed - nav().speed);
+    const maxSpeed = () => Math.min(shipTopSpeed(ship), ship.speed + nav().speed);
+    const chart = (sp: number) => (sp ? def.speedChart[sp - 1] : []);
+    /** How far each joint may bend right now: its chart limit, plus Navigate's extra click if no other joint has it. */
+    const limits = () => chart(speed).map((base, j) => {
+      const bonusFree = nav().yaw && base < MAX_CLICKS && clicks.every((c, k) => k === j || Math.abs(c) <= chart(speed)[k]);
+      return base + (bonusFree ? 1 : 0);
+    });
+    /** Change speed, keeping each joint's bend where it still fits. */
+    const setSpeed = (sp: number) => {
+      const next: number[] = [];
+      for (let j = 0; j < sp; j++) {
+        const want = clicks[j] ?? 0;
+        const tryIt = [...next, want, ...Array(sp - j - 1).fill(0)];
+        next.push(legal(sp, tryIt) ? want : Math.max(-chart(sp)[j], Math.min(chart(sp)[j], want)));
+      }
+      speed = sp;
+      clicks = next;
     };
     /** How far a move turns: heading change, then how far it slides sideways (positive = to the ship's left). */
-    const turnOf = (o: typeof opts[number]) => {
-      const f = o.full.final, h = ship.pose.h;
-      const dh = Math.atan2(Math.sin(f.h - h), Math.cos(f.h - h));
-      const side = -Math.sin(h) * (f.x - ship.pose.x) + Math.cos(h) * (f.y - ship.pose.y);
+    const turnOf = (final: { x: number; y: number; h: number }) => {
+      const h = ship.pose.h;
+      const dh = Math.atan2(Math.sin(final.h - h), Math.cos(final.h - h));
+      const side = -Math.sin(h) * (final.x - ship.pose.x) + Math.cos(h) * (final.y - ship.pose.y);
       return dh + side * 0.0005;
     };
-    /** The helm's next pick: one more turn to a side at this speed, or a speed up or down keeping the turn. */
-    const helmPick = (dir: 'left' | 'right' | 'faster' | 'slower'): number => {
-      const cur = opts[sel];
-      if (!cur) return opts.findIndex((o) => o.speed === ship.speed);
-      const t = turnOf(cur);
-      if (dir === 'left' || dir === 'right') {
-        let best = -1, bd = Infinity;
-        opts.forEach((o, i) => {
-          if (o.speed !== cur.speed) return;
-          const d = (turnOf(o) - t) * (dir === 'left' ? 1 : -1);
-          if (d > 1e-4 && d < bd) { bd = d; best = i; }
-        });
-        return best;
-      }
-      const sp = cur.speed + (dir === 'faster' ? 1 : -1);
-      let best = -1, bd = Infinity;
-      opts.forEach((o, i) => { if (o.speed === sp && Math.abs(turnOf(o) - t) < bd) { bd = Math.abs(turnOf(o) - t); best = i; } });
-      return best;
+    /** Every distinct move at this speed, from hardest right to hardest left: the quick-turn slider's stops. */
+    const quickTurns = () => {
+      const all = maneuverOptions(ship, nav()).filter((m) => m.speed === speed)
+        .map((m) => ({ clicks: m.clicks, final: toolPath(ship, ship.pose, m.clicks).final }));
+      all.sort((x, y) => x.clicks.reduce((a, c) => a + Math.abs(c), 0) - y.clicks.reduce((a, c) => a + Math.abs(c), 0));
+      const out: typeof all = [];
+      for (const o of all) if (!out.some((q) => Math.hypot(q.final.x - o.final.x, q.final.y - o.final.y) < 3 && Math.abs(q.final.h - o.final.h) < 0.05)) out.push(o);
+      return out.sort((a, b) => turnOf(a.final) - turnOf(b.final));
     };
-    const arrow = '<svg class="helm-arrow" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
-    const go = () => {
-      const o = opts[sel];
-      if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks, ...(useToken ? { useToken: true } : {}) });
-    };
-    /** Steering buttons just ahead of the bow: Left / Right turn one more click, Faster / Slower change speed, Set in the middle. */
-    const helm = () => {
-      const half = BASES[defOf(ship).size].l / 2, p = ship.pose;
-      const bow = { x: p.x + Math.cos(p.h) * half, y: p.y + Math.sin(p.h) * half, h: p.h };
-      const o = opts[sel];
-      const step = (dir: 'left' | 'right' | 'faster' | 'slower', label: string, title: string, help: string, fwd: number, side: number) => {
-        const i = helmPick(dir);
-        return { icon: arrow, label, title: i < 0 ? `${title}: not possible` : title, help, fwd, side, disabled: i < 0, onClick: () => { sel = i; draw(); show(null); } };
-      };
-      const nav = navigateAllowance(state, ship, useToken);
-      const speedHelp = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'} this turn; the new speed stays for the next rounds.` : 'Only a Navigate order (or token) changes speed, so this needs one.';
-      scene.showHelm(bow, [
-        step('faster', 'Faster', 'Speed up', speedHelp, 1, 0),
-        step('slower', 'Slower', 'Slow down', speedHelp, -1, 0),
-        step('left', 'Left', 'Turn more to the left', 'Turn one more click to the ship\'s left. Big ships turn slowly: how far depends on the speed.', 0, -1),
-        step('right', 'Right', 'Turn more to the right', 'Turn one more click to the ship\'s right. Big ships turn slowly: how far depends on the speed.', 0, 1),
-        { icon: `<b class="helm-speed">${o ? o.speed : '–'}</b>`, label: 'Set', title: o ? `Set this move (speed ${o.speed})` : 'Set move', help: 'Fly to where the blue ghost is. The number is the speed.', cls: 'helm-go', active: true, disabled: !o, fwd: 0, side: 0, onClick: go },
-      ]);
-    };
-    const show = (i: number | null) => {
-      const k = i ?? sel;
-      scene.markDot(k);
-      if (k < 0) { scene.clearGhost(); return; }
-      const o = opts[k];
-      scene.showGhost(ship, o.mv.final, o.mv.path, o.mv.offTable);
-    };
+    const bendWord = (c: number) => (c === 0 ? 'straight' : `${c > 0 ? '↰' : '↱'} ${Math.abs(c)}`);
+    const go = () => act({ type: 'maneuver', player: ship.owner, speed, clicks, ...(useToken ? { useToken: true } : {}) });
     const draw = () => {
-      const o = opts[sel];
-      const nav = navigateAllowance(state, ship, useToken);
-      const notes = !o ? '' : [
-        o.mv.offTable ? '<b class="fl-warn">Ends off the table: the ship is lost.</b>' : '',
-        o.mv.collided ? `<b class="fl-warn">Ends on ${shipName(o.mv.collided)}: stops ${o.mv.shortened} short, and both ships take 1 damage.</b>` : '',
+      const mv = resolveManeuver(state, ship, clicks);
+      const bad = mv.offTable || !!mv.collided;
+      const lim = limits();
+      scene.showRuler(ship, clicks, lim, bad);
+      scene.showGhost(ship, mv.final, mv.path, bad);
+      const n = nav();
+      const isSug = useToken === sug.useToken && speed === sug.speed && clicks.join() === sug.clicks.join();
+      const notes = [
+        mv.offTable ? '<b class="fl-warn">Ends off the table: the ship is lost.</b>' : '',
+        mv.collided ? `<b class="fl-warn">Runs into ${shipName(mv.collided)}: stops ${mv.shortened} short, and both ships take 1 damage.</b>` : '',
       ].filter(Boolean).join('<br>');
-      const navText = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'}${nav.yaw ? ' and turn one joint an extra click' : ''}.` : 'Without Navigate it keeps its speed.';
+      const speedHelp = n.speed
+        ? `Navigate lets this ship change speed by ${n.speed === 1 ? '1' : 'up to 2'} now. The new speed stays for the next rounds. Top speed ${shipTopSpeed(ship)}.`
+        : 'Ships keep their speed. Only a Navigate order (or a Navigate token) changes it, so plan turns ahead.';
+      const jointHelp = 'Each joint of the ruler bends a few clicks left or right. How far depends on the ship and its speed: faster ships bend less. The faint lines on the table show the joint\'s range. Bending early makes a wide sweep; bending late a short hook; left then right slides sideways.';
+      const turns = speed ? quickTurns() : [];
+      const t = turnOf(toolPath(ship, ship.pose, clicks).final);
+      let at = 0;
+      turns.forEach((q, k) => { if (Math.abs(turnOf(q.final) - t) < Math.abs(turnOf(turns[at].final) - t)) at = k; });
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
-        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Steer with the buttons in front of the ship, or tap a dot (each is where the bow ends up):
-          <span class="fl-key slow">slower</span> <span class="fl-key same">same speed</span> <span class="fl-key fast">faster</span>.</p>
+        <div class="fl-speedrow">
+          <button class="opt mini" id="fl-slow" ${speed > minSpeed() ? '' : 'disabled'} aria-label="Slower">−</button>
+          <span class="fl-speed-now" data-tip="Speed" data-help="${esc(speedHelp)}">Speed <b>${speed}</b>${speed !== ship.speed ? ` <small>(was ${ship.speed})</small>` : ''}</span>
+          <button class="opt mini" id="fl-fast" ${speed < maxSpeed() ? '' : 'disabled'} aria-label="Faster">+</button>
+          <small class="hint">${n.speed ? 'Navigate: speed can change' : 'needs Navigate to change'}</small>
+        </div>
         ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
-        ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${isSug(o) ? ' <small>suggested</small>' : ''}</div>` : ''}
+        ${speed ? `<div class="fl-joints" style="--n:${speed}">${clicks.map((c, j) => `
+          <div class="fl-jointctl">
+            <small data-tip="Joint ${j + 1}" data-help="${esc(jointHelp)}">Joint ${j + 1}</small>
+            <div class="fl-jrow">
+              <button class="opt mini" data-j="${j}" data-d="1" ${legal(speed, clicks.map((x, k) => (k === j ? x + 1 : x))) ? '' : 'disabled'} aria-label="Joint ${j + 1} left">◀</button>
+              <b>${bendWord(c)}</b>
+              <button class="opt mini" data-j="${j}" data-d="-1" ${legal(speed, clicks.map((x, k) => (k === j ? x - 1 : x))) ? '' : 'disabled'} aria-label="Joint ${j + 1} right">▶</button>
+            </div>
+            <div class="fl-pips">${Array.from({ length: lim[j] * 2 + 1 }, (_, k) => lim[j] - k).map((v) => `<i class="${v === c ? 'on' : ''}${Math.abs(v) > chart(speed)[j] ? ' nav' : ''}"></i>`).join('')}</div>
+          </div>`).join('')}</div>
+        ${turns.length > 1 ? `<label class="fl-quick"><span>Quick turn</span><span class="hint">left</span><input type="range" id="fl-quick" min="0" max="${turns.length - 1}" value="${turns.length - 1 - at}" step="1"><span class="hint">right</span></label>` : ''}`
+        : '<p class="hint">Speed 0: the ship holds its position.</p>'}
         ${notes ? `<p>${notes}</p>` : ''}
-        <button class="go" id="fl-go" ${o ? '' : 'disabled'}>Set move</button>`;
-      decisionEl.querySelector<HTMLInputElement>('#fl-navtok')?.addEventListener('change', (e) => { useToken = (e.target as HTMLInputElement).checked; build(); draw(); show(null); });
-      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = go;
-      helm();
+        <div class="fl-row">${isSug ? '<small class="hint">suggested move</small>' : '<button class="opt mini" id="fl-sug">Suggested</button>'}<button class="go" id="fl-go">Set move</button></div>`;
+      const q = <T extends HTMLElement>(sel: string) => decisionEl.querySelector<T>(sel);
+      q<HTMLButtonElement>('#fl-slow')!.onclick = () => { setSpeed(speed - 1); draw(); };
+      q<HTMLButtonElement>('#fl-fast')!.onclick = () => { setSpeed(speed + 1); draw(); };
+      q<HTMLInputElement>('#fl-navtok')?.addEventListener('change', (e) => {
+        useToken = (e.target as HTMLInputElement).checked;
+        setSpeed(Math.max(minSpeed(), Math.min(maxSpeed(), speed)));
+        draw();
+      });
+      decisionEl.querySelectorAll<HTMLButtonElement>('[data-j]').forEach((b) => b.onclick = () => {
+        const j = Number(b.dataset.j), d = Number(b.dataset.d);
+        clicks = clicks.map((x, k) => (k === j ? x + d : x));
+        draw();
+      });
+      q<HTMLInputElement>('#fl-quick')?.addEventListener('input', (e) => {
+        const v = Number((e.target as HTMLInputElement).value);
+        clicks = [...turns[turns.length - 1 - v].clicks];
+        draw();
+      });
+      const sugBtn = q<HTMLButtonElement>('#fl-sug');
+      if (sugBtn) sugBtn.onclick = () => { useToken = sug.useToken; speed = sug.speed; clicks = [...sug.clicks]; draw(); };
+      q<HTMLButtonElement>('#fl-go')!.onclick = go;
     };
-    scene.onDot = (i) => { sel = i; draw(); show(null); };
-    scene.onHoverDot = (i) => show(i);
     scene.setRings({ [ship.id]: GREEN });
-    build();
     draw();
-    show(null);
   }
 
   // ---- commands ----

@@ -1,5 +1,5 @@
 // Three.js view of a fleet battle: the table (6'×3' or smaller), capital ships on their bases with hull zones and shields,
-// arcs, maneuver dots, and the animations for moves and shots. No rules: it draws what the engine says.
+// arcs, the maneuver tool, and the animations for moves and shots. No rules: it draws what the engine says.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, DEPLOY_ZONE, FLEET_SHIPS, RANGE, SQUADRON_RADIUS, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  BASES, DEPLOY_ZONE, FLEET_SHIPS, RANGE, SPEED_SEGMENT, SQUADRON_RADIUS, YAW_CLICK, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
@@ -122,24 +122,6 @@ function buildStation(poly: { x: number; z: number }[]): THREE.Group {
   return hold;
 }
 
-/** A round dot with a dark rim (tinted by vertex colour), and a white ring for the chosen dot. */
-let dotTex: THREE.Texture | null = null, ringTex: THREE.Texture | null = null;
-function circleTexture(draw: (g: CanvasRenderingContext2D) => void) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-const dotTexture = () => (dotTex ??= circleTexture((g) => {
-  g.fillStyle = 'rgba(5,8,15,0.9)'; g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#ffffff'; g.beginPath(); g.arc(32, 32, 22, 0, Math.PI * 2); g.fill();
-}));
-const ringTexture = () => (ringTex ??= circleTexture((g) => {
-  g.strokeStyle = '#ffffff'; g.lineWidth = 7; g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.stroke();
-}));
-
 export class FleetScene {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   labels = new CSS2DRenderer();
@@ -151,14 +133,11 @@ export class FleetScene {
   private clock = new THREE.Clock();
   private views = new Map<string, ShipView>();
   private overlay = new THREE.Group();
-  private dotsGroup = new THREE.Group();
+  private rulerGroup = new THREE.Group();
   private ghost = new THREE.Group();
   private fx = new THREE.Group();
   private running = true;
   speed = 1;
-  private dots: { pos: THREE.Vector3; index: number }[] = [];
-  onDot: ((index: number) => void) | null = null;
-  onHoverDot: ((index: number | null) => void) | null = null;
   onShip: ((id: string) => void) | null = null;
   /** The pointer moving over the table (board coordinates), when set. */
   onBoardHover: ((p: Vec2) => void) | null = null;
@@ -205,7 +184,7 @@ export class FleetScene {
     rim.position.set(600, 300, -700);
     this.scene.add(rim);
     this.buildTable();
-    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.dotsGroup, this.ghost, this.fx, this.chips);
+    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.rulerGroup, this.ghost, this.fx, this.chips);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
@@ -221,7 +200,6 @@ export class FleetScene {
       this.sky.rotation.y += dt * 0.004;
       for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
       this.controls.update();
-      this.helm?.place();
       this.composer.render();
       this.labels.render(this.scene, this.camera);
       // The label renderer stacks by distance: the action ring must stay above every name plate.
@@ -474,7 +452,6 @@ export class FleetScene {
   clearChips() {
     for (const c of [...this.chips.children]) { if (c instanceof CSS2DObject) c.element.remove(); c.removeFromParent(); }
     this.chipsKey = '';
-    this.helm = null;
     this.hideTip();
   }
 
@@ -529,44 +506,6 @@ export class FleetScene {
     b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } this.hideTip(); if (!b.disabled) it.onClick(); });
     return b;
   }
-
-  /**
-   * The helm: steering buttons on the table just ahead of a ship's bow, laid out in the ship's own frame
-   * (`fwd` steps ahead, `side` steps to its right), so Faster is always further ahead and Left on its left.
-   * They follow the camera every frame. Shares the chips layer, so clearChips clears it.
-   */
-  showHelm(bow: Pose, items: (RadialItem & { fwd: number; side: number })[], opts: { key?: string } = {}) {
-    if (opts.key !== undefined && opts.key === this.chipsKey) return;
-    this.clearChips();
-    this.chipsKey = opts.key ?? '';
-    const el = document.createElement('div');
-    el.className = 'radial helm';
-    el.style.setProperty('--r', '1px');
-    const buttons = items.map((it) => {
-      const b = this.radButton(it);
-      el.appendChild(b);
-      return { b, it };
-    });
-    const obj = new CSS2DObject(el);
-    obj.position.copy(toV3(bow.x, bow.y, 14));
-    this.chips.add(obj);
-    this.helm = { bow, place: () => {
-      const deg = this.screenBearing(bow, bow.h), r = (deg * Math.PI) / 180;
-      const fx = Math.sin(r), fy = -Math.cos(r); // ahead, on screen (y down)
-      const rx = -fy, ry = fx; // the ship's right, on screen
-      const step = 60, ahead = 92;
-      for (const { b, it } of buttons) {
-        const f = ahead + it.fwd * step, sd = it.side * step;
-        b.style.setProperty('--x', (fx * f + rx * sd).toFixed(1));
-        b.style.setProperty('--y', (fy * f + ry * sd).toFixed(1));
-        // Arrows point where their button sits.
-        const arrow = b.querySelector<SVGElement>('svg.helm-arrow');
-        if (arrow) arrow.style.transform = `rotate(${deg + Math.atan2(sd, it.fwd * step) * 180 / Math.PI}deg)`;
-      }
-    } };
-    this.helm.place();
-  }
-  private helm: { bow: Pose; place: () => void } | null = null;
 
   /** Which way a heading on the table points on screen, in degrees clockwise from screen-up (for placing ring buttons). */
   screenBearing(pose: Pose, h: number): number {
@@ -805,49 +744,50 @@ export class FleetScene {
     }), 2, hot(color, 1.5).getHex()));
   }
 
-  // ---------------- maneuver dots ----------------
+  // ---------------- the maneuver tool ----------------
 
   /**
-   * Dots at each end position, drawn as crisp points of fixed screen size on top of everything (models overhang
-   * their bases and would hide them), in plain colours that stay below the bloom threshold.
+   * The maneuver tool laid on the table from the ship's bow, as on the tabletop: one segment per point of speed,
+   * bent at each numbered joint by its clicks. Faint whiskers at each joint show how far it may bend (`limits`).
+   * Red when the move ends off the table or on another ship.
    */
-  setDots(points: { pose: Pose; color: number }[]) {
-    this.clearDots();
-    const pos = new Float32Array(points.length * 3), col = new Float32Array(points.length * 3);
-    points.forEach((p, index) => {
-      const v = toV3(p.pose.x, p.pose.y, 2.5);
-      pos.set([v.x, v.y, v.z], index * 3);
-      const c = new THREE.Color(p.color).multiplyScalar(0.85);
-      col.set([c.r, c.g, c.b], index * 3);
-      this.dots.push({ pos: v, index });
+  showRuler(s: FleetShip, clicks: number[], limits: number[], bad = false) {
+    this.clearRuler();
+    const { l } = BASES[defOf(s).size];
+    const col = bad ? 0xff5a5a : GHOST_BLUE;
+    const strip = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+    let h = s.pose.h;
+    let f = { x: s.pose.x + Math.cos(h) * l / 2, y: s.pose.y + Math.sin(h) * l / 2 };
+    const half = 7;
+    clicks.forEach((c, j) => {
+      // How far this joint may bend, either way, from the heading it comes in on.
+      const lim = limits[j] ?? 0;
+      for (let k = -lim; k <= lim; k++) {
+        const hk = h + k * YAW_CLICK;
+        const g = new THREE.BufferGeometry().setFromPoints([toV3(f.x, f.y, 1.2), toV3(f.x + Math.cos(hk) * SPEED_SEGMENT * 0.55, f.y + Math.sin(hk) * SPEED_SEGMENT * 0.55, 1.2)]);
+        this.rulerGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: k === 0 ? 0.25 : 0.4 })));
+      }
+      h += c * YAW_CLICK;
+      const e = { x: f.x + Math.cos(h) * SPEED_SEGMENT, y: f.y + Math.sin(h) * SPEED_SEGMENT };
+      const nx = -Math.sin(h) * half, ny = Math.cos(h) * half;
+      const quad = [{ x: f.x + nx, y: f.y + ny }, { x: e.x + nx, y: e.y + ny }, { x: e.x - nx, y: e.y - ny }, { x: f.x - nx, y: f.y - ny }];
+      this.rulerGroup.add(flatShape(quad, 1.6, strip));
+      this.rulerGroup.add(lineLoop(quad, 1.7, col, 0.9));
+      const tag = label(`fl-joint${c ? ' bent' : ''}${bad ? ' bad' : ''}`, String(j + 1));
+      tag.position.copy(toV3(f.x, f.y, 3));
+      this.rulerGroup.add(tag);
+      f = e;
     });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.dotPoints = new THREE.Points(geo, new THREE.PointsMaterial({
-      size: document.documentElement.classList.contains('compact') ? 20 : 15, sizeAttenuation: false, map: dotTexture(), vertexColors: true, transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false,
-    }));
-    this.dotPoints.renderOrder = 20;
-    this.dotsGroup.add(this.dotPoints);
   }
-  private dotPoints: THREE.Points | null = null;
-  private dotMark: THREE.Points | null = null;
-  clearDots() {
-    for (const o of [this.dotPoints, this.dotMark]) if (o) { o.removeFromParent(); o.geometry.dispose(); }
-    this.dotPoints = this.dotMark = null;
-    this.dots = [];
-    this.clearGhost();
+  clearRuler() {
+    for (const c of [...this.rulerGroup.children]) {
+      if (c instanceof CSS2DObject) c.element.remove();
+      else (c as THREE.Mesh).geometry?.dispose();
+      c.removeFromParent();
+    }
   }
-  /** Ring the chosen (or hovered) dot. */
-  markDot(index: number | null) {
-    if (this.dotMark) { this.dotMark.removeFromParent(); this.dotMark.geometry.dispose(); this.dotMark = null; }
-    const d = this.dots.find((x) => x.index === index);
-    if (!d) return;
-    const geo = new THREE.BufferGeometry().setFromPoints([d.pos]);
-    this.dotMark = new THREE.Points(geo, new THREE.PointsMaterial({ size: document.documentElement.classList.contains('compact') ? 34 : 27, sizeAttenuation: false, map: ringTexture(), transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false, color: 0xffffff }));
-    this.dotMark.renderOrder = 21;
-    this.dotsGroup.add(this.dotMark);
-  }
+  /** Put away the tool and the ghost. */
+  clearMove() { this.clearRuler(); this.clearGhost(); }
 
   /** A see-through copy of the ship at where a move ends, its base outline, and the path it flies there. */
   showGhost(s: FleetShip, pose: Pose, path: Pose[], bad = false) {
@@ -889,8 +829,6 @@ export class FleetScene {
       const p = this.boardPoint(e.clientX, e.clientY);
       if (p) { this.onBoard(p); return; }
     }
-    const dot = this.dotAt(e.clientX, e.clientY);
-    if (dot !== null) { this.onDot?.(dot); return; }
     const ship = this.shipAt(e.clientX, e.clientY);
     if (ship) { this.onShip?.(ship); return; }
     const p = this.boardPoint(e.clientX, e.clientY);
@@ -899,21 +837,6 @@ export class FleetScene {
   private move(e: PointerEvent) {
     if (e.pointerType !== 'mouse' || this.downAt) return;
     if (this.onBoardHover) { const p = this.boardPoint(e.clientX, e.clientY); if (p) this.onBoardHover(p); }
-    this.onHoverDot?.(this.dotAt(e.clientX, e.clientY));
-  }
-  private screen(v: THREE.Vector3) {
-    const p = v.clone().project(this.camera);
-    const r = this.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
-  }
-  private dotAt(x: number, y: number): number | null {
-    let best: number | null = null, bd = 28;
-    for (const d of this.dots) {
-      const s = this.screen(d.pos);
-      const dd = Math.hypot(s.x - x, s.y - y);
-      if (dd < bd) { bd = dd; best = d.index; }
-    }
-    return best;
   }
   private boardPoint(x: number, y: number): Vec2 | null {
     const r = this.renderer.domElement.getBoundingClientRect();

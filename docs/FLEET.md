@@ -16,8 +16,8 @@ Decisions so far:
 - **A capital ship in a squadron battle is to scale with the fighters**: huge, a moving piece of terrain
   hundreds of mm long on the 3'×3' table (see **Capital ships in squadron battles**). It's the same ship
   definition with a different geometry scale; it isn't the fleet-table token.
-- **Movement uses dots to start**: the fighter game's "dots where you can end up" picker. The engine models
-  speed and yaw clicks underneath, so a jointed-tool UI can come later without engine changes.
+- **Movement uses the jointed tool**: the ruler is drawn on the table and each joint is bent from the panel.
+  (Dots for every end pose came first; they hid why moves were limited and were hard to hit on a phone.)
 - **Shared code**: the seeded RNG, geometry, obstacles and the engine contract move into `packages/core`; dice
   faces, combat, movement and phases are the fleet engine's own.
 - **Original content**: our own factions (Coalition, Syndicate), ship classes, upgrades and names, with the
@@ -48,7 +48,7 @@ conventions**), with the board 1829 mm wide.
    has no ships left to activate, the other activates the rest. A ship's activation:
    1. **Reveal** the top dial: spend it now, or bank it as a token.
    2. **Attack**: up to two attacks, each from a different hull zone.
-   3. **Maneuver**: move at its current speed (dots).
+   3. **Maneuver**: move at its current speed (the maneuver ruler).
 3. **Squadron** (build step 3): players alternate, activating two squadrons at a time; each squadron moves *or*
    attacks. Squadrons activated earlier by a Squadron command sit this phase out.
 4. **Status**: exhausted defense tokens are readied. The first player keeps the initiative all battle.
@@ -89,19 +89,18 @@ the ten library models. Stats are placeholders for a balance pass, done by simul
 - A move at speed *s* is a path of *s* segments joined end to end. At each joint the ship may turn up to the
   chart's clicks (`speedChart[s-1][j]`), left or right, each joint on its own (S-curves are legal). The ship ends
   at the end of the last segment, facing along it, so the swept path is well defined.
-- **Dots**: every legal combination of speed (current, or ±1 with Navigate) and clicks per joint is an end pose.
-  Each one gets a dot, coloured by speed, with the swept path shown while it's highlighted. Poses that land
-  within a few mm of each other are merged, and a ringed dot hides the alternative, as in the fighter game.
-  Navigate's extra click is folded in: the dots already include it when the ship spends Navigate.
-- **The helm**: steering buttons on the table just ahead of the moving ship's bow, laid out in the ship's own
-  frame and following the camera: **Left** / **Right** step to the next end pose at this speed that turns further
-  that way, **Faster** / **Slower** change speed by 1 keeping the turn as close as possible (greyed out without
-  Navigate), and the middle button shows the speed and **Sets** the move. The dots stay for picking directly.
+- **The maneuver ruler**: the tool is drawn on the table from the bow, one segment per point of speed, with
+  numbered joints and faint lines showing how far each joint may bend (the speed chart, plus Navigate's extra
+  click on one joint). The panel has speed **− / +** (only with Navigate), one **◀ ▶** control per joint with
+  its clicks and range pips (amber pips are Navigate's extra click), a **Quick turn** slider that runs through
+  every distinct end pose at this speed from hard left to hard right, **Suggested**, and **Set move**. The blue
+  ghost and its path follow every change; the ruler and ghost turn red for a move that ends off the table or
+  runs into a ship. Joint controls only allow legal bends (`legalManeuver`). Nothing on the table is a button.
 - **Overlaps**: if the final position overlaps another ship, the move is shortened a speed at a time until it
   doesn't. The ship and the ship it hit each take 1 face-down damage. Squadrons in the way are moved aside
   automatically (the engine picks the nearest free spot; the tabletop has the opponent place them).
-- **Off the table**: a ship that would end even partly off the table is destroyed. The planning dots mark those
-  moves, as the fighter game does for retreats.
+- **Off the table**: a ship that would end even partly off the table is destroyed. The ruler and ghost turn
+  red for those moves.
 - **Obstacles** (step 4): asteroids deal a face-down damage card, debris 2 damage to shields or hull, and a
   station repairs. Same obstacle shapes and code as the squadron game, at fleet size.
 
@@ -211,8 +210,8 @@ case. Simultaneous planning, the hot-seat hand-over screen and online play reuse
 
 | Tabletop | Here |
 |---|---|
-| Rulers, maneuver tool, arc lines on bases | Measured by the engine; arcs, ranges and targetable zones drawn on demand; dots for moves |
-| Choosing tool clicks by hand | Dots for every legal end pose; Navigate's extra options folded in |
+| Rulers, maneuver tool, arc lines on bases | Measured by the engine; arcs, ranges and targetable zones drawn on demand; the maneuver ruler drawn for moves |
+| Choosing tool clicks by hand | ◀ ▶ per joint and a Quick turn slider; only legal bends allowed |
 | Physical dials and tokens | Stack queue on the ship card, "same as last" default |
 | Defender decides tokens with dice on the table | A prompt with a suggested set and **Best defense**; the AI and auto-defend use the same function |
 | Engineering-point bookkeeping | A repair panel with a suggested plan |

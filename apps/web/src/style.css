@@ -674,11 +674,31 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 /* A held finger on a token or order chip asks for its help popup: no text selection or browser menu. */
 [data-help] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 #radtip .hint { color: var(--muted); }
-/* The helm: steering buttons just ahead of the moving ship's bow. */
-.helm .rad-item { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
-.helm .helm-arrow { width: 26px; height: 26px; transition: none; }
-.helm .rad-item.helm-go { width: 62px; height: 62px; margin: -31px 0 0 -31px; }
-.helm .helm-speed { font-size: 20px; line-height: 1; }
+/* Moving a ship: the maneuver tool on the table, and its controls in the panel. */
+.fl-joint { font: 700 11px/1 system-ui, sans-serif; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%;
+  background: #0a1120e6; color: #9fd0ff; border: 1.5px solid #4aa3ff; pointer-events: none; }
+.fl-joint.bent { background: #4aa3ff; color: #04101f; }
+.fl-joint.bad { border-color: #ff5a5a; color: #ffb3b3; }
+.fl-joint.bad.bent { background: #ff5a5a; color: #1a0505; }
+.fl-speedrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.fl-speedrow .opt.mini { min-width: 44px; min-height: 40px; font-size: 18px; font-weight: 700; text-align: center; }
+.fl-speed-now { font-size: 15px; }
+.fl-speed-now b { font-size: 20px; color: var(--accent); }
+.fl-speedrow .hint { margin: 0; }
+.fl-joints { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 6px; margin: 6px 0; }
+.fl-jointctl { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; min-width: 0; }
+.fl-jointctl small { color: var(--muted); font-size: 11px; }
+.fl-jrow { display: flex; align-items: center; gap: 4px; width: 100%; justify-content: space-between; }
+.fl-jrow .opt.mini { min-width: 36px; min-height: 40px; padding: 0 6px; text-align: center; font-size: 15px; }
+.fl-jrow b { font-size: 13px; white-space: nowrap; }
+.fl-pips { display: flex; gap: 3px; }
+.fl-pips i { width: 7px; height: 7px; border-radius: 50%; background: #24324f; }
+.fl-pips i.nav { background: #3a3220; }
+.fl-pips i.on { background: var(--accent); }
+.fl-quick { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.fl-quick .hint { margin: 0; }
+.fl-quick input { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; }
+.fl-row .hint { margin: 0; }
 .fl-tokens.small .fl-token { padding: 3px 8px; font-size: 12px; cursor: default; }
 .fl-preview { font-size: 13px; }
 .fl-hulldmg { color: #ffb37a; }
