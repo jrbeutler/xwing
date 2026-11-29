@@ -9,74 +9,18 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { loadShipModels } from './shipAsset';
+import { ArcRibbon, ION, SHOT_TIMING, ShotFx, jagged } from './shotFx';
+export { SHOT_TIMING };
 import { GHOST_BLUE, hologram, arcTime, bakeBoardTexture, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot } from './visuals';
 import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type ShotLook, type ShipState, RANGE_RULES } from '@xw/engine';
 
 const HALF = BOARD_SIZE / 2;
 const FLY_HEIGHT = 18;
 /** Effect colours that mean the same thing whoever fires: ion is electric blue, jamming violet. */
-const ION = 0x7fd8ff, JAM = 0xc58bff;
-/** Flight time of one shot, and the gap between shots in a volley, per kind of weapon (ms at 1×). */
+const JAM = 0xc58bff;
 /** Camera angles for an attack: the gunner's view over the attacker's shoulder, or one of the cinematic ones. */
 export type AttackAngle = 'gunner' | 'reverse' | 'side' | 'low';
-export const SHOT_TIMING: Record<ShotLook, { flight: number; gap: number }> = {
-  laser: { flight: 170, gap: 110 }, ion: { flight: 300, gap: 170 }, rockets: { flight: 330, gap: 75 },
-  missile: { flight: 640, gap: 240 }, torpedo: { flight: 820, gap: 320 },
-};
 
-const UNIT_TUBE = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
-const UP = new THREE.Vector3(0, 1, 0);
-/**
- * A jagged electric arc thick enough to read on any screen (WebGL lines are one pixel wide): a run of
- * short tubes, each a hot core inside a coloured glow. `set` moves it to new points; the shared tube
- * geometry is never disposed.
- */
-class ArcRibbon extends THREE.Group {
-  private coreMat: THREE.MeshBasicMaterial;
-  private glowMat: THREE.MeshBasicMaterial;
-  private segs: { c: THREE.Mesh; g: THREE.Mesh }[] = [];
-  constructor(points: number, core: THREE.ColorRepresentation, glow: THREE.ColorRepresentation, private coreR: number, private glowR: number) {
-    super();
-    const mat = (color: THREE.ColorRepresentation) => new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.coreMat = mat(core);
-    this.glowMat = mat(glow);
-    for (let k = 0; k < points - 1; k++) {
-      const c = new THREE.Mesh(UNIT_TUBE, this.coreMat), g = new THREE.Mesh(UNIT_TUBE, this.glowMat);
-      c.frustumCulled = g.frustumCulled = false;
-      this.add(g, c);
-      this.segs.push({ c, g });
-    }
-    this.opacity = 0;
-  }
-  set(pts: THREE.Vector3[]) {
-    const d = new THREE.Vector3();
-    this.segs.forEach(({ c, g }, k) => {
-      const a = pts[k], b = pts[k + 1];
-      d.subVectors(b, a);
-      const len = d.length();
-      c.visible = g.visible = len > 0.01;
-      if (!c.visible) return;
-      d.divideScalar(len);
-      for (const [m, r] of [[c, this.coreR], [g, this.glowR]] as const) {
-        m.position.lerpVectors(a, b, 0.5);
-        m.quaternion.setFromUnitVectors(UP, d);
-        m.scale.set(r, len + r, r); // overlap a little so the bends have no gaps
-      }
-    });
-  }
-  set opacity(o: number) { this.coreMat.opacity = o; this.glowMat.opacity = o * 0.4; }
-  get opacity() { return this.coreMat.opacity; }
-  dispose() { this.removeFromParent(); this.coreMat.dispose(); this.glowMat.dispose(); }
-}
-/** Points along a jagged path from `a` to `b`: kinks up to `amp` off the straight line, ends fixed. */
-function jagged(a: THREE.Vector3, b: THREE.Vector3, n: number, amp: number, reach = 1) {
-  return Array.from({ length: n }, (_, k) => {
-    const f = (k / (n - 1)) * reach;
-    const p = new THREE.Vector3().lerpVectors(a, b, f);
-    if (k > 0 && k < n - 1) p.add(new THREE.Vector3().randomDirection().multiplyScalar(amp * (0.4 + Math.random() * 0.6) * Math.sin(Math.min(1, f) * Math.PI)));
-    return p;
-  });
-}
 /**
  * A pool of soft round particles drawn in one call: smoke, flames, vapour. Each particle lives in world
  * space (so a moving ship leaves a trail), drifts with its own velocity, grows and fades. Sizes are in
@@ -1793,11 +1737,23 @@ export class BattleScene {
     void this.tween(ms, (t) => { l.intensity = peak * (1 - t) * (1 - t); }).then(() => { l.intensity = 0; });
   }
 
-  private additive(color: THREE.ColorRepresentation, opacity = 1, map?: THREE.Texture) {
-    return new THREE.MeshBasicMaterial({ color, ...(map ? { map } : {}), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+  // ---------------- shots (docs/VFX.md, phase 1): the shared effects in shotFx.ts ----------------
+
+  private fxCache: ShotFx | null = null;
+  private get fx() { return (this.fxCache ??= new ShotFx(this.scene, (ms, fn) => this.tween(ms, fn), (at, c, p, ms) => this.flash(at, c, p, ms))); }
+  private additive(color: THREE.ColorRepresentation, opacity = 1, map?: THREE.Texture) { return this.fx.additive(color, opacity, map); }
+  private glow(at: THREE.Vector3, color: THREE.Color, size: number, opacity = 1) { return this.fx.glow(at, color, size, opacity); }
+  private drop(...objs: (THREE.Sprite | THREE.Mesh | THREE.Line | THREE.Points)[]) { this.fx.drop(...objs); }
+  private burst(origin: THREE.Vector3, color: THREE.Color, count: number, speed: number, size: number) { return this.fx.burst(origin, color, count, speed, size); }
+  private impactFlare(at: THREE.Vector3, color: number, scale: number) { return this.fx.impactFlare(at, color, scale); }
+  private crackle(at: THREE.Vector3, radius: number, ms: number) { return this.fx.crackle(at, radius, ms); }
+  private fireball(at: THREE.Vector3, scale: number) { return this.fx.fireball(at, scale); }
+  private shockwave(at: THREE.Vector3, color: number, scale: number) { return this.fx.shockwave(at, color, scale); }
+  /** One shot from the attacker to `end` (on the target for a hit, past it for a miss), resolving when it arrives. */
+  shot(kind: ShotLook, fromId: string, end: THREE.Vector3, color: number, hit: boolean, i = 0) {
+    return this.fx.shot(kind, (side = 0) => this.muzzle(fromId, side), end, color, hit, i);
   }
 
-  // ---------------- shots (docs/VFX.md, phase 1) ----------------
 
   /** A muzzle point on the attacker: its nose, nudged to one side (`side` -1..1) for twin guns. */
   private muzzle(shipId: string, side = 0): THREE.Vector3 | null {
@@ -1806,287 +1762,6 @@ export class BattleScene {
     if (!v || !p) return null;
     const h = v.root.rotation.y;
     return p.add(new THREE.Vector3(Math.sin(h), 0, Math.cos(h)).multiplyScalar(side * Math.min(10, v.reach * 0.22)));
-  }
-
-  /** A glowing sprite (additive) at `at`, added to the scene. */
-  private glow(at: THREE.Vector3, color: THREE.Color, size: number, opacity = 1) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity }));
-    sp.position.copy(at);
-    sp.scale.setScalar(size);
-    this.scene.add(sp);
-    return sp;
-  }
-  private drop(...objs: (THREE.Sprite | THREE.Mesh | THREE.Line | THREE.Points)[]) {
-    for (const o of objs) {
-      this.scene.remove(o);
-      o.geometry.dispose();
-      const m = o.material as THREE.Material | THREE.Material[];
-      (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
-    }
-  }
-
-  /**
-   * Smoke puffs left along a flight path: they hang where they were made, swell and fade. `add` drops one
-   * puff; `settle()` lets the last ones fade out (not awaited by the shot).
-   */
-  private smokeTrail(life: number, size: number, color = 0x8a8f99) {
-    const puffs: { sp: THREE.Sprite; born: number; drift: THREE.Vector3 }[] = [];
-    const tex = glowTexture();
-    let clock = 0;
-    const add = (at: THREE.Vector3, now: number) => {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, opacity: 0.45, depthWrite: false }));
-      sp.position.copy(at);
-      sp.scale.setScalar(size * 0.4);
-      this.scene.add(sp);
-      puffs.push({ sp, born: now, drift: new THREE.Vector3().randomDirection().multiplyScalar(4) });
-    };
-    const update = (now: number) => {
-      clock = now;
-      for (const p of puffs) {
-        const age = Math.min(1, (now - p.born) / life);
-        p.sp.scale.setScalar(size * (0.4 + age * 1.1));
-        p.sp.material.opacity = 0.45 * (1 - age) * (1 - age);
-        p.sp.position.addScaledVector(p.drift, 0.016);
-      }
-    };
-    const settle = () => this.tween(life, (t) => update(clock + t * life)).then(() => puffs.forEach((p) => this.drop(p.sp)));
-    return { add, update, settle };
-  }
-
-  /**
-   * One shot from the attacker to `end` (on the target for a hit, past it for a miss), resolving when it
-   * arrives. Each kind of weapon has its own look: lasers, ion arcs, missiles, rocket salvoes, torpedoes.
-   * `i` is the shot's number in the volley (alternates the guns, varies the paths).
-   */
-  async shot(kind: ShotLook, fromId: string, end: THREE.Vector3, color: number, hit: boolean, i = 0) {
-    const ms = SHOT_TIMING[kind].flight;
-    if (kind === 'laser') return this.laserShot(fromId, end, color, hit, i, ms);
-    if (kind === 'ion') return this.ionShot(fromId, end, hit, ms);
-    if (kind === 'missile') return this.missileShot(fromId, end, hit, i, ms, false);
-    if (kind === 'rockets') return this.missileShot(fromId, end, hit, i, ms, true);
-    return this.torpedoShot(fromId, end, color, hit, ms);
-  }
-
-  /** Laser: a white-hot core in a coloured glow with a short fading tail, from alternating guns. */
-  private async laserShot(fromId: string, end: THREE.Vector3, color: number, hit: boolean, i: number, ms: number) {
-    const start = this.muzzle(fromId, i % 2 ? 1 : -1);
-    if (!start) return;
-    const dir = end.clone().sub(start).normalize();
-    const len = 30;
-    const g = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, len, 6).rotateZ(Math.PI / 2), this.additive(hot(0xffffff, 3.2)));
-    const glow = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.6, len * 1.15, 10).rotateZ(Math.PI / 2), this.additive(hot(color, 2.6), 0.6));
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 2.6, len * 1.8, 8).rotateZ(Math.PI / 2), this.additive(hot(color, 1.6), 0.35));
-    tail.position.x = -len * 1.2; // trailing behind the bolt
-    g.add(core, glow, tail);
-    g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-    const flare = this.glow(start, hot(color, 4), 22);
-    this.flash(start, color, 380, 150);
-    void this.tween(150, (t) => { flare.scale.setScalar(22 * (1 + t)); flare.material.opacity = 1 - t; }).then(() => this.drop(flare));
-    this.scene.add(g);
-    await this.tween(ms, (t) => g.position.lerpVectors(start, end, t));
-    this.scene.remove(g);
-    [core, glow, tail].forEach((m) => { m.geometry.dispose(); (m.material as THREE.Material).dispose(); });
-    if (hit) void this.impactFlare(end, color, 1);
-  }
-
-  /** A quick flare and a few sparks where a shot lands; `scale` 1 for a laser, more for warheads. */
-  private async impactFlare(at: THREE.Vector3, color: number, scale: number) {
-    const core = this.glow(at, hot(0xfff4e0, 3.5), 10 * scale);
-    const ring = this.glow(at, hot(color, 2.4), 16 * scale, 0.8);
-    const pts = this.burst(at, hot(color, 2.6), Math.round(10 * scale), 30 * scale, 4);
-    await this.tween(260, (t) => {
-      core.scale.setScalar(10 * scale * (1 + t * 1.5)); core.material.opacity = 1 - t;
-      ring.scale.setScalar(16 * scale * (1 + t * 2)); ring.material.opacity = 0.8 * (1 - t);
-      pts.update(t);
-    });
-    this.drop(core, ring);
-    pts.dispose();
-  }
-
-  /**
-   * Ion cannon: a jagged arc of electricity that reaches out to the target, flickers, and fades. A hit
-   * crackles over the target.
-   */
-  private async ionShot(fromId: string, end: THREE.Vector3, hit: boolean, ms: number) {
-    const start = this.muzzle(fromId);
-    if (!start) return;
-    const n = 18;
-    // The main bolt, and a thinner second strand that wanders around it.
-    const main = new ArcRibbon(n, hot(0xeefaff, 3.2), hot(ION, 2.6), 1.1, 4.2);
-    const strand = new ArcRibbon(n, hot(0xd8f4ff, 2.4), hot(ION, 2), 0.6, 2.6);
-    this.scene.add(main, strand);
-    const amp = Math.min(12, end.distanceTo(start) * 0.045);
-    const muzzleGlow = this.glow(start, hot(ION, 3), 26);
-    let reach = 0, last = -1;
-    this.flash(start, ION, 500, 300);
-    await this.tween(ms, (t) => {
-      reach = Math.min(1, t * 2.2);
-      const step = Math.floor(t * 14); // re-jag the arc a dozen times while it lives
-      if (step !== last) {
-        last = step;
-        main.set(jagged(start, end, n, amp, reach));
-        strand.set(jagged(start, end, n, amp * 1.6, reach));
-      }
-      const fade = t > 0.75 ? (1 - t) / 0.25 : 1;
-      main.opacity = fade * (0.7 + Math.random() * 0.3);
-      strand.opacity = fade * (Math.random() < 0.7 ? 0.7 : 0.15);
-      muzzleGlow.material.opacity = fade * (0.6 + Math.random() * 0.4);
-    });
-    main.dispose();
-    strand.dispose();
-    this.drop(muzzleGlow);
-    if (hit) void this.crackle(end, 18, 480);
-  }
-
-  /** Little arcs of electricity flickering around a point (an ion hit, or an ionized ship). */
-  private async crackle(at: THREE.Vector3, radius: number, ms: number) {
-    const arcs = Array.from({ length: 3 }, () => {
-      const r = new ArcRibbon(6, hot(0xeefaff, 3), hot(ION, 2.4), 0.7, 2.6);
-      this.scene.add(r);
-      return r;
-    });
-    const core = this.glow(at, hot(ION, 2.4), 26);
-    const pts = this.burst(at, hot(ION, 2.6), 14, 26, 4);
-    this.flash(at, ION, 700, ms);
-    let last = -1;
-    await this.tween(ms, (t) => {
-      const step = Math.floor(t * 12);
-      if (step !== last) {
-        last = step;
-        for (const r of arcs) {
-          const a = new THREE.Vector3().randomDirection().multiplyScalar(radius).add(at), b = new THREE.Vector3().randomDirection().multiplyScalar(radius).add(at);
-          r.set(jagged(a, b, 6, 6));
-        }
-      }
-      arcs.forEach((r) => { r.opacity = (1 - t) * (Math.random() < 0.8 ? 1 : 0.2); });
-      core.scale.setScalar(26 * (1 + t)); core.material.opacity = 0.7 * (1 - t);
-      pts.update(t);
-    });
-    arcs.forEach((r) => r.dispose());
-    this.drop(core);
-    pts.dispose();
-  }
-
-  /**
-   * Missile: a body with a flickering exhaust drops off the launcher, curves in on the target and leaves
-   * smoke hanging behind it; a hit is a fireball. `rocket`: a small, fast, wobbling rocket from a salvo.
-   */
-  private async missileShot(fromId: string, end: THREE.Vector3, hit: boolean, i: number, ms: number, rocket: boolean) {
-    const start = this.muzzle(fromId, rocket ? ((i % 3) - 1) * 0.8 : i % 2 ? 0.8 : -0.8);
-    if (!start) return;
-    const s = rocket ? 0.6 : 1;
-    const body = new THREE.Mesh(new THREE.ConeGeometry(1.8 * s, 9 * s, 8), new THREE.MeshBasicMaterial({ color: 0xc9ced6 }));
-    const exhaust = this.glow(start, hot(0xffb060, 3), 14 * s);
-    const head = this.glow(start, hot(0xfff0d0, 2.2), 7 * s);
-    this.scene.add(body);
-    const smoke = this.smokeTrail(rocket ? 420 : 900, rocket ? 12 : 20);
-    const dir = end.clone().sub(start);
-    const dist = dir.length();
-    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize().multiplyScalar(i % 2 ? 1 : -1);
-    // Missiles drop away, then swing round onto the target; rockets fly nearly straight with a wobble.
-    const c1 = start.clone().addScaledVector(side, rocket ? 4 : dist * 0.22).add(new THREE.Vector3(0, rocket ? 0 : -6, 0));
-    const c2 = end.clone().addScaledVector(dir, -0.35).addScaledVector(side, rocket ? 0 : dist * 0.12).add(new THREE.Vector3(0, rocket ? 3 : dist * 0.1, 0));
-    const at = (t: number) => {
-      const u = 1 - t;
-      const p = start.clone().multiplyScalar(u * u * u).addScaledVector(c1, 3 * u * u * t).addScaledVector(c2, 3 * u * t * t).addScaledVector(end, t * t * t);
-      if (rocket) p.addScaledVector(side, Math.sin(t * Math.PI * 4 + i) * 2.5 * Math.sin(t * Math.PI));
-      return p;
-    };
-    this.flash(start, 0xffa040, rocket ? 160 : 320, 200);
-    let lastPuff = -1, now = 0;
-    await this.tween(ms, (t) => {
-      now = t * ms;
-      const p = at(t), ahead = at(Math.min(1, t + 0.02));
-      body.position.copy(p);
-      const v = ahead.clone().sub(p);
-      if (v.lengthSq() > 1e-6) body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize());
-      head.position.copy(p);
-      exhaust.position.copy(p).addScaledVector(v, -5 * s);
-      exhaust.scale.setScalar(14 * s * (0.75 + Math.random() * 0.5));
-      const puff = Math.floor(t * (rocket ? 10 : 22));
-      if (puff !== lastPuff) { lastPuff = puff; smoke.add(exhaust.position, now); }
-      smoke.update(now);
-    });
-    this.drop(body, exhaust, head);
-    void smoke.settle();
-    if (hit) void (rocket ? this.impactFlare(end, 0xff9a40, 1.3) : this.fireball(end, 1));
-    else void this.impactFlare(end, 0xffb060, rocket ? 0.6 : 0.9); // a miss self-destructs past the target
-  }
-
-  /** A small explosion: white core, licks of fire, smoke and sparks. `scale` 1 for a missile, more for a torpedo. */
-  private async fireball(at: THREE.Vector3, scale: number) {
-    const core = this.glow(at, hot(0xfff2d0, 5), 14 * scale);
-    const fire = Array.from({ length: 4 }, () => {
-      const sp = this.glow(at, hot(Math.random() < 0.5 ? 0xff7a2a : 0xffb347, 3), 12 * scale);
-      sp.userData.off = new THREE.Vector3().randomDirection().multiplyScalar(8 * scale);
-      return sp;
-    });
-    const pts = this.burst(at, hot(0xffc070, 3), Math.round(24 * scale), 50 * scale, 5);
-    this.flash(at, 0xff9944, 1200 * scale, 450);
-    await this.tween(520, (t) => {
-      const e = 1 - Math.pow(1 - t, 3);
-      core.scale.setScalar(14 * scale * (1 + e * 2.5)); core.material.opacity = Math.max(0, 1 - t * 2);
-      fire.forEach((f) => { f.position.copy(at).addScaledVector(f.userData.off, e * 1.6); f.scale.setScalar(12 * scale * (1 + e * 2)); f.material.opacity = (1 - t) * (1 - t); });
-      pts.update(t);
-    });
-    this.drop(core, ...fire);
-    pts.dispose();
-  }
-
-  /**
-   * Torpedo: a slow, heavy warhead that pulses as it comes, with a sparkling wake; a hit is a big flash with
-   * a shockwave ring (ion torpedoes crackle too). Proton warheads glow orange-white, ion ones blue.
-   */
-  private async torpedoShot(fromId: string, end: THREE.Vector3, color: number, hit: boolean, ms: number) {
-    const start = this.muzzle(fromId);
-    if (!start) return;
-    const ion = color === ION;
-    const tint = ion ? ION : 0xff8a3d;
-    const core = this.glow(start, hot(0xffffff, 4), 12);
-    const halo = this.glow(start, hot(tint, 2.6), 34, 0.85);
-    const wakeN = 26;
-    const wakePos = new Float32Array(wakeN * 3);
-    const wakeGeo = new THREE.BufferGeometry();
-    wakeGeo.setAttribute('position', new THREE.BufferAttribute(wakePos, 3));
-    const wake = new THREE.Points(wakeGeo, new THREE.PointsMaterial({ color: hot(tint, 2.2), size: 7, map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    wake.frustumCulled = false;
-    this.scene.add(wake);
-    const lift = new THREE.Vector3(0, start.distanceTo(end) * 0.06, 0);
-    const at = (t: number) => new THREE.Vector3().lerpVectors(start, end, t).addScaledVector(lift, Math.sin(t * Math.PI));
-    this.flash(start, tint, 700, 350);
-    await this.tween(ms, (t) => {
-      // Slow off the launcher, then accelerating in.
-      const e = t * t * (1.6 - 0.6 * t);
-      const p = at(e);
-      core.position.copy(p);
-      halo.position.copy(p);
-      halo.scale.setScalar(34 * (0.85 + 0.2 * Math.sin(t * 40)));
-      for (let k = 0; k < wakeN; k++) {
-        const q = at(Math.max(0, e - (k / wakeN) * 0.25)).add(new THREE.Vector3().randomDirection().multiplyScalar(k * 0.35));
-        wakePos.set([q.x, q.y, q.z], k * 3);
-      }
-      wakeGeo.attributes.position.needsUpdate = true;
-    });
-    this.drop(core, halo, wake);
-    if (!hit) { void this.impactFlare(end, tint, 1.2); return; }
-    void this.shockwave(end, tint, 1);
-    void this.fireball(end, 1.7);
-    if (ion) void this.crackle(end, 24, 650);
-  }
-
-  /** A flat ring racing out along the table from a blast. */
-  private async shockwave(at: THREE.Vector3, color: number, scale: number) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), this.additive(hot(color, 2.4)));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.copy(at);
-    this.scene.add(ring);
-    await this.tween(600, (t) => {
-      const e = 1 - Math.pow(1 - t, 3);
-      ring.scale.setScalar(8 + 90 * scale * e);
-      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.9;
-    });
-    this.drop(ring);
   }
 
   /**
@@ -2688,27 +2363,6 @@ export class BattleScene {
     pts.dispose();
     this.scene.remove(flash);
     flash.material.dispose();
-  }
-
-  /** Points flying out from `origin`, slowing as they go. Call update(t) per frame, then dispose(). */
-  private burst(origin: THREE.Vector3, color: THREE.Color, count: number, speed: number, size: number) {
-    const pos = new Float32Array(count * 3);
-    const vel = Array.from({ length: count }, () => new THREE.Vector3().randomDirection().multiplyScalar(speed * (0.4 + Math.random())));
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ color, size, map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const pts = new THREE.Points(geo, mat);
-    pts.frustumCulled = false; // bounds would come from the all-zero start positions
-    this.scene.add(pts);
-    return {
-      update: (t: number) => {
-        const k = 1 - (1 - t) * (1 - t); // ease out
-        vel.forEach((vv, i) => pos.set([origin.x + vv.x * k, origin.y + vv.y * k, origin.z + vv.z * k], i * 3));
-        geo.attributes.position.needsUpdate = true;
-        mat.opacity = 1 - t;
-      },
-      dispose: () => { this.scene.remove(pts); geo.dispose(); mat.dispose(); },
-    };
   }
 
   /** Where a ship's model rests within its root (shake and jink offset from here). */

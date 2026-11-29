@@ -334,7 +334,10 @@ so it gets a scale factor in content.
     banners and the end screen.
   - `fleetScene.ts`: its own Three.js view of the 6'×3' table. It draws the library models on bases with zone
     lines, shield badges per zone, name plates with hull pips and speed, arcs banded by range, target zones,
-    lines of sight, move dots with a ghost and its path, bolts coloured by die, impacts and explosions.
+    lines of sight, the maneuver ruler with a ghost and its path, impacts and explosions. Shots use the squadron game's weapon
+    effects (`apps/web/src/shotFx.ts`, scaled up 2.6×): red dice fire turbolasers (lasers in the side's colour),
+    blue dice ion arcs, black dice missiles; a ship's fire at squadrons and fighters' attacks are lasers, and
+    bombers attacking a ship launch torpedoes.
     The squadron `BattleScene` pauses while a fleet battle is open.
 - **Tests** (`packages/fleet/test/fleet.test.ts`): zones split the base and the targeting points lie inside them,
   arcs and line of sight, range dice, obstruction, die faces, the tool, maneuver options, overlaps, leaving the

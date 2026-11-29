@@ -7,6 +7,7 @@ import {
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
 } from '@xw/fleet';
 import { FleetScene, loadFleetModels, setTableSize } from './fleetScene';
+import type { ShotLook } from '@xw/engine';
 import { ask } from '../dialog';
 import { ICONS } from '../icons';
 import type { RadialItem } from '../scene';
@@ -72,6 +73,17 @@ const KEYWORD_HELP: Record<Keyword, string> = {
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
 
+/**
+ * Each die as a weapon, drawn with the squadron game's effects: red dice are turbolasers, blue dice ion cannons,
+ * black dice missile batteries; a ship's flak at squadrons is lasers; fighters fire lasers, and bombers attacking
+ * a ship launch torpedoes.
+ */
+function shotLook(a: FleetShip | FleetSquadron, d: FleetShip | FleetSquadron, color: DieColor): ShotLook {
+  const ship = (u: FleetShip | FleetSquadron) => 'shields' in u;
+  if (!ship(a)) return ship(d) && hasKeyword(a as FleetSquadron, 'bomber') ? 'torpedo' : 'laser';
+  if (!ship(d)) return 'laser';
+  return color === 'blue' ? 'ion' : color === 'black' ? 'missile' : 'laser';
+}
 /** The screen angle halfway between two (degrees clockwise from screen-up), the short way round. */
 const midBearing = (a: number, b: number) => { const d = ((b - a + 540) % 360) - 180; return (a + d / 2 + 360) % 360; };
 /** How to read a popup: hold on a phone, hover with a mouse. */
@@ -336,6 +348,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   const table = TABLE_SIZES[choice.table] ?? TABLE_SIZES['6x3'];
   setTableSize(table);
   const scene = new FleetScene($('.fl-view'));
+  // Dev builds only: lets a test slow the animations down to look at them.
+  if (import.meta.env.DEV) (window as unknown as { fleetScene?: FleetScene }).fleetScene = scene;
   const viewBtn = $<HTMLButtonElement>('.fl-viewbtn');
   try { if (localStorage.getItem('xw-fleet-cam') === 'overview') scene.camMode = 'overview'; } catch { /* storage unavailable */ }
   const drawViewBtn = () => {
@@ -511,7 +525,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         scene.highlightTarget(d, e.zone, 0xff5a5a, 0.5);
         // Ship attacks get the cinematic shot; squadron skirmishes stay in the current view.
         if (scene.camMode === 'follow' && e.from) restoreCam = await scene.cinematic(a, d);
-        await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => x.color), e.dice.map((x) => x.face === 'blank'));
+        await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => shotLook(a, d, x.color)), e.dice.map((x) => x.face === 'blank'));
         const how = e.from ? `fires its ${ZONE_NAME[e.from]} guns at` : 'attacks';
         log(`${shipName(e.attacker)} ${how} ${aimName(e.defender, e.zone)} (${e.from ? `${e.range} range` : 'close'}${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
         break;

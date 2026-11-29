@@ -15,6 +15,8 @@ import {
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
 import type { RadialItem } from '../scene';
+import { ION, SHOT_TIMING, ShotFx } from '../shotFx';
+import type { ShotLook } from '@xw/engine';
 import { GHOST_BLUE, bakeBoardTexture, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
@@ -22,7 +24,8 @@ let W: number = TABLE.w, H: number = TABLE.h;
 export function setTableSize(t: Table) { W = t.w; H = t.h; }
 export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
 export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
-const DIE_HEX: Record<DieColor, number> = { red: 0xff4d4d, blue: 0x4aa3ff, black: 0xd8dde8 };
+/** Laser colours by side, as in the squadron game: red for the first player, green for the second. */
+const LASER: Record<string, number> = { p1: 0xff4d4d, p2: 0x52ff7a };
 const SHIP_HEIGHT = 14;
 /**
  * How long a hull's model is drawn, in mm, from its story length. Like tabletop miniatures the models overhang their
@@ -136,6 +139,18 @@ export class FleetScene {
   private rulerGroup = new THREE.Group();
   private ghost = new THREE.Group();
   private fx = new THREE.Group();
+  /** The squadron game's weapon effects, scaled up for capital ships. */
+  private shotFx!: ShotFx;
+  private flashes: THREE.PointLight[] = [];
+  private flashIdx = 0;
+  /** Briefly light up the surroundings from a point (pooled lights, held above the effect). */
+  private flash(at: THREE.Vector3, color: number, peak: number, ms: number) {
+    const l = this.flashes[this.flashIdx++ % this.flashes.length];
+    if (!l) return;
+    l.position.copy(at).y += 60;
+    l.color.setHex(color);
+    void this.frames(ms, (t) => { l.intensity = peak * 3 * (1 - t) * (1 - t); }).then(() => { l.intensity = 0; });
+  }
   private running = true;
   speed = 1;
   onShip: ((id: string) => void) | null = null;
@@ -184,6 +199,12 @@ export class FleetScene {
     rim.position.set(600, 300, -700);
     this.scene.add(rim);
     this.buildTable();
+    for (let k = 0; k < 4; k++) {
+      const l = new THREE.PointLight(0xffffff, 0, 900, 1.6);
+      this.scene.add(l);
+      this.flashes.push(l);
+    }
+    this.shotFx = new ShotFx(this.fx, (ms, fn) => this.frames(ms, fn), (at, c, p, ms) => this.flash(at, c, p, ms), 2.6);
     this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.rulerGroup, this.ghost, this.fx, this.chips);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
@@ -962,26 +983,30 @@ export class FleetScene {
 
   private midOf(id: string) { return this.views.get(id)?.mid ?? SHIP_HEIGHT; }
 
-  /** Bolts from one zone to another, coloured by the dice; a flash on shields or sparks on the hull. */
-  async animateShots(a: Unit, az: Zone | null, b: Unit, bz: Zone | null, colors: DieColor[], misses: boolean[] = []) {
+  /**
+   * The volley from one zone to another, with the squadron game's weapon effects: `looks` says each shot's
+   * weapon (lasers in the firing side's colour, as in the squadron game; ion arcs; missiles; torpedoes).
+   * Misses streak past the target. Shield and hull flashes come after, from `impact`.
+   */
+  async animateShots(a: Unit, az: Zone | null, b: Unit, bz: Zone | null, looks: ShotLook[], misses: boolean[] = []) {
     const p = aimPoint(a, az), q = aimPoint(b, bz);
     const from = toV3(p.x, p.y, this.midOf(a.id)), to = toV3(q.x, q.y, this.midOf(b.id));
-    const shots = colors.map((c, i) => ({ c, delay: i * 120, miss: !!misses[i] }));
     const dir = to.clone().sub(from).normalize();
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    await Promise.all(shots.map(async ({ c, delay, miss }) => {
-      await this.wait(delay);
-      const bolt = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(DIE_HEX[c], 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      bolt.scale.set(22, 22, 1);
-      this.fx.add(bolt);
+    const spread = Math.min(40, (this.views.get(a.id)?.reach ?? 30) * 0.3);
+    const muzzle = (s = 0) => from.clone().addScaledVector(side, s * spread);
+    const laser = LASER[a.owner] ?? 0xff4d4d;
+    let delay = 0;
+    await Promise.all(looks.map(async (look, i) => {
+      const start = delay;
+      delay += SHOT_TIMING[look].gap;
+      await this.wait(start);
+      const miss = !!misses[i];
       const jitter = new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 14);
-      // A miss streaks past the target: off to one side and on beyond it.
       const end = miss
-        ? to.clone().addScaledVector(side, (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 30)).addScaledVector(dir, 120).add(jitter)
+        ? to.clone().addScaledVector(side, (i % 2 ? -1 : 1) * (30 + Math.random() * 30)).addScaledVector(dir, 120).add(jitter)
         : to.clone().add(jitter);
-      await this.frames(miss ? 480 : 340, (t) => bolt.position.lerpVectors(from, end, t));
-      bolt.removeFromParent();
-      bolt.material.dispose();
+      await this.shotFx.shot(look, muzzle, end, look === 'ion' ? ION : laser, !miss, i);
     }));
   }
 
