@@ -93,6 +93,10 @@ the ten library models. Stats are placeholders for a balance pass, done by simul
   Each one gets a dot, coloured by speed, with the swept path shown while it's highlighted. Poses that land
   within a few mm of each other are merged, and a ringed dot hides the alternative, as in the fighter game.
   Navigate's extra click is folded in: the dots already include it when the ship spends Navigate.
+- **The helm**: steering buttons on the table just ahead of the moving ship's bow, laid out in the ship's own
+  frame and following the camera: **Left** / **Right** step to the next end pose at this speed that turns further
+  that way, **Faster** / **Slower** change speed by 1 keeping the turn as close as possible (greyed out without
+  Navigate), and the middle button shows the speed and **Sets** the move. The dots stay for picking directly.
 - **Overlaps**: if the final position overlaps another ship, the move is shortened a speed at a time until it
   doesn't. The ship and the ship it hit each take 1 face-down damage. Squadrons in the way are moved aside
   automatically (the engine picks the nearest free spot; the tabletop has the opponent place them).
@@ -139,7 +143,8 @@ attacks into its own arc and is attacked through it.
    - **Contain**: the critical effect doesn't apply.
 
    A ready token becomes exhausted; spending an exhausted token discards it. The defender gets a prompt with a
-   suggested set and **Best defense** (the AI side and auto-defend use the same suggestion).
+   suggested set and **Best defense** (the AI side and auto-defend use the same suggestion). Every token (and
+   order chip) explains itself in the squadron game's help popup: hold it with a finger, or rest the mouse on it.
 6. **Damage**: hits and crits each deal 1, a double hit 2. Damage goes to the target zone's shields first, then
    the hull (redirected damage goes to the chosen zone's shields). A ship is destroyed when its damage reaches
    its hull value.

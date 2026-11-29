@@ -18,13 +18,18 @@ const ZONE_NAME: Record<Zone, string> = { front: 'front', left: 'left side', rig
 /** The fighter game's ☰ Menu "Ring menu" phone setting; both games share it. */
 const ringSetting = () => { try { return localStorage.getItem('xw-phone-controls') === 'ring'; } catch { return false; } };
 const TOKEN_NAME: Record<DefenseKind, string> = { brace: 'Brace', redirect: 'Redirect', evade: 'Evade', contain: 'Contain', scatter: 'Scatter' };
+/** What each defense token does, for its help popup (hold it on a phone, rest the mouse on it). */
 const TOKEN_HELP: Record<DefenseKind, string> = {
-  brace: 'Halve the damage (rounded up).',
-  redirect: 'Move damage onto an adjacent zone\'s shields.',
-  evade: 'Long range: dodge the heaviest hit. Medium: make it re-aim. No use up close.',
-  contain: 'Stops a critical hit\'s damage card from landing face up (the damage still counts).',
+  brace: 'Halve the damage from this attack (rounded up). Best against a big volley.',
+  redirect: 'Move some of the damage onto the shields of a zone next to the one that was hit, so one zone\'s shields don\'t run out. You choose which zone.',
+  evade: 'Dodge one shot. At <b>long range</b> the heaviest hit is cancelled. At <b>medium range</b> it is fired again (it may still land). <b>No use at close range.</b>',
+  contain: 'Stops a critical hit from dealing a face-up damage card (the damage still counts).',
   scatter: 'The squadron breaks formation: the whole attack misses.',
 };
+/** Shared by every token popup: how spending one works. */
+const TOKEN_RULES = '<br><span class="hint">Tap to use it. A <b>ready</b> token turns <b>exhausted</b> when used and comes back next round; using an <b>exhausted</b> one throws it away for good. One of each kind per attack.</span>';
+/** A token's help popup: what it does, and how spending works. */
+const tokenHelp = (k: DefenseKind) => esc(TOKEN_HELP[k] + TOKEN_RULES);
 /** What a die face means on screen: shots, not dice. */
 const SHOT: Record<Die['face'], { word: string; tag: string }> = {
   blank: { word: 'miss', tag: 'MISS' }, hit: { word: 'hit', tag: 'HIT' }, crit: { word: 'critical hit', tag: 'CRIT' },
@@ -56,7 +61,7 @@ const COMMAND_HELP: Record<Command, string> = {
   repair: 'Restore shields and patch the hull.',
   squadron: 'Send nearby squadrons into action.',
 };
-const cmdChip = (c: Command | 'hidden', extra = '') => c === 'hidden' ? `<span class="fl-cmd hidden${extra}">?</span>` : `<span class="fl-cmd ${c}${extra}" title="${COMMAND_INFO[c].name}">${COMMAND_INFO[c].icon}</span>`;
+const cmdChip = (c: Command | 'hidden', extra = '') => c === 'hidden' ? `<span class="fl-cmd hidden${extra}">?</span>` : `<span class="fl-cmd ${c}${extra}" data-tip="${COMMAND_INFO[c].name}" data-help="${esc(COMMAND_HELP[c])}">${COMMAND_INFO[c].icon}</span>`;
 const KEYWORD_HELP: Record<Keyword, string> = {
   bomber: 'Bomber: its critical hits hurt ships (other squadrons only do plain hits).',
   escort: 'Escort: squadrons it engages must attack it first.',
@@ -66,6 +71,46 @@ const KEYWORD_HELP: Record<Keyword, string> = {
 };
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
 const KEY = 'xw-fleet-setup';
+
+/** How to read a popup: hold on a phone, hover with a mouse. */
+const holdHint = () => matchMedia('(hover: none)').matches ? 'Hold a token to see what it does.' : 'Rest the mouse on a token to see what it does.';
+
+/**
+ * Help popups for anything marked with data-help (defense tokens, orders), as on the squadron game's ring:
+ * a finger held on it, or a mouse resting on it, shows what it does. A hold doesn't also tap it.
+ */
+function wireHelp(root: HTMLElement, scene: FleetScene) {
+  let timer = 0, held: HTMLElement | null = null;
+  const target = (e: Event) => (e.target as HTMLElement).closest?.<HTMLElement>('[data-help]') ?? null;
+  const tip = (el: HTMLElement) => scene.showTip(el, el.dataset.tip ?? '', el.dataset.help);
+  root.addEventListener('pointerdown', (e) => {
+    clearTimeout(timer);
+    held = null;
+    const el = target(e);
+    if (!el || e.pointerType === 'mouse') return;
+    timer = window.setTimeout(() => { held = el; tip(el); }, 450);
+  });
+  const release = () => { clearTimeout(timer); if (held) scene.hideTip(2500); };
+  root.addEventListener('pointerup', release);
+  root.addEventListener('pointercancel', release);
+  root.addEventListener('click', (e) => {
+    if (held && held.contains(e.target as Node)) { e.stopPropagation(); e.preventDefault(); }
+    held = null;
+  }, true);
+  root.addEventListener('contextmenu', (e) => { if (target(e)) e.preventDefault(); });
+  root.addEventListener('pointerover', (e) => {
+    const el = target(e);
+    if (!el || e.pointerType !== 'mouse') return;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => tip(el), 350);
+  });
+  root.addEventListener('pointerout', (e) => {
+    const el = target(e);
+    if (!el || e.pointerType !== 'mouse' || el.contains(e.relatedTarget as Node)) return;
+    clearTimeout(timer);
+    scene.hideTip();
+  });
+}
 
 interface FleetChoice {
   versus: 'ai' | 'human'; budget: number; table: TableSize;
@@ -308,6 +353,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   let restoreCam: (() => Promise<void>) | null = null;
   const decisionEl = $('.fl-decision'), cardEl = $('.fl-card'), logEl = $('.fl-log'), bannerEl = $('.fl-banner');
   const roundEl = $('.fl-round'), turnEl = $('.fl-turn'), menuEl = $('.fl-menu');
+  wireHelp(root, scene);
   decisionEl.innerHTML = '<p class="hint">Loading ships…</p>';
   await loadFleetModels();
 
@@ -708,6 +754,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       el.className = it.cls === 'danger' ? 'danger' : it.active ? 'primary' : '';
       el.innerHTML = `${it.icon}<span>${it.label}</span>${it.badge !== undefined ? `<small>${it.badge}${it.cls === 'pct' ? ' best shot' : ''}</small>` : ''}`;
       el.disabled = !!it.disabled;
+      if (it.help) { el.dataset.tip = it.title ?? it.label; el.dataset.help = it.help; }
       el.onclick = it.onClick;
       row.appendChild(el);
     }
@@ -882,7 +929,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
 
   function tokenChip(s: FleetShip | FleetSquadron, i: number, on: boolean, disabled = false, note = '') {
     const t = s.tokens[i];
-    return `<button class="fl-token ${t.state} ${on ? 'on' : ''}" data-t="${i}" ${disabled ? 'disabled' : ''} title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}<small>${note || (t.state === 'exhausted' ? 'exhausted: spending discards it' : 'ready')}</small></button>`;
+    return `<button class="fl-token ${t.state} ${on ? 'on' : ''} ${disabled ? 'off' : ''}" data-t="${i}" ${disabled ? 'aria-disabled="true"' : ''} data-tip="${TOKEN_NAME[t.kind]}" data-help="${tokenHelp(t.kind)}">${TOKEN_NAME[t.kind]}<small>${note || (t.state === 'exhausted' ? 'exhausted: spending discards it' : 'ready')}</small></button>`;
   }
 
   function renderLocks(count: number) {
@@ -895,7 +942,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     const draw = () => {
       decisionEl.innerHTML = `<h2>${seatTag(a.owner)}Lock-on: block ${count === 1 ? 'a defense token' : `${count} defense tokens`}</h2>
         ${attackHeader()}
-        <p class="hint">Your gunners got ${count === 1 ? 'a lock-on' : `${count} lock-ons`}: choose ${count === 1 ? 'a defense token' : `${count} defense tokens`} ${shipName(d.id)} can't use against this attack.</p>
+        <p class="hint">Your gunners got ${count === 1 ? 'a lock-on' : `${count} lock-ons`}: a shot that locks onto the target's systems. Pick ${count === 1 ? 'one of its defense tokens' : `${count} of its defense tokens`}: ${shipName(d.id)} can't use ${count === 1 ? 'it' : 'them'} against this attack. Block the one that would save it the most damage (the suggested one is lit). ${holdHint()}</p>
         <div class="fl-tokens">${lockable.map((i) => tokenChip(d, i, sel.includes(i))).join('')}</div>
         <button class="go" id="fl-ok">Lock ${sel.length ? sel.map((i) => TOKEN_NAME[d.tokens[i].kind]).join(' and ') : 'nothing'}</button>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
@@ -927,7 +974,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       ].join(', ');
       decisionEl.innerHTML = `<h2>${seatTag(d.owner)}Defend <span class="${d.owner}c">${esc(d.name)}</span></h2>
         ${attackHeader()}
-        <p class="hint">Spend defense tokens, at most one of each kind. A ready token becomes exhausted; an exhausted one is discarded. Exhausted tokens are readied at the end of the round.</p>
+        <p class="hint">Tap defense tokens to use them against this attack; the damage line below updates. ${holdHint()} <b>Best defense</b> picks for you.</p>
         <div class="fl-tokens">${d.tokens.map((t, i) => t.state === 'discarded' ? '' : tokenChip(d, i, spend.some((sp) => sp.token === i), !usable.includes(i),
           atk.locked.includes(i) ? 'blocked by a lock-on' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
         ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'dodges the heaviest hit' : 'makes the heaviest hit re-aim (it may still land)'}.</p>` : ''}
@@ -935,6 +982,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         <p class="fl-preview">Damage: ${preview}${r.crit ? ', and the first damage card lands <b class="fl-hulldmg">face up</b> (a critical hit)' : ''}${evade && atk.range === 'medium' ? ' <small>(if the re-aimed shot misses)</small>' : ''}</p>
         <div class="fl-row"><button class="opt mini" id="fl-best">Best defense</button><button class="go" id="fl-ok">Take it</button></div>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
+        if (b.classList.contains('off')) return;
         const i = Number(b.dataset.t), kind = d.tokens[i].kind;
         const had = spend.some((sp) => sp.token === i);
         spend = spend.filter((sp) => d.tokens[sp.token].kind !== kind);
@@ -978,6 +1026,56 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       sel = opts.findIndex(isSug);
       if (sel < 0) sel = opts.findIndex((o) => o.speed === ship.speed && o.clicks.every((c) => c === 0));
     };
+    /** How far a move turns: heading change, then how far it slides sideways (positive = to the ship's left). */
+    const turnOf = (o: typeof opts[number]) => {
+      const f = o.full.final, h = ship.pose.h;
+      const dh = Math.atan2(Math.sin(f.h - h), Math.cos(f.h - h));
+      const side = -Math.sin(h) * (f.x - ship.pose.x) + Math.cos(h) * (f.y - ship.pose.y);
+      return dh + side * 0.0005;
+    };
+    /** The helm's next pick: one more turn to a side at this speed, or a speed up or down keeping the turn. */
+    const helmPick = (dir: 'left' | 'right' | 'faster' | 'slower'): number => {
+      const cur = opts[sel];
+      if (!cur) return opts.findIndex((o) => o.speed === ship.speed);
+      const t = turnOf(cur);
+      if (dir === 'left' || dir === 'right') {
+        let best = -1, bd = Infinity;
+        opts.forEach((o, i) => {
+          if (o.speed !== cur.speed) return;
+          const d = (turnOf(o) - t) * (dir === 'left' ? 1 : -1);
+          if (d > 1e-4 && d < bd) { bd = d; best = i; }
+        });
+        return best;
+      }
+      const sp = cur.speed + (dir === 'faster' ? 1 : -1);
+      let best = -1, bd = Infinity;
+      opts.forEach((o, i) => { if (o.speed === sp && Math.abs(turnOf(o) - t) < bd) { bd = Math.abs(turnOf(o) - t); best = i; } });
+      return best;
+    };
+    const arrow = '<svg class="helm-arrow" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+    const go = () => {
+      const o = opts[sel];
+      if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks, ...(useToken ? { useToken: true } : {}) });
+    };
+    /** Steering buttons just ahead of the bow: Left / Right turn one more click, Faster / Slower change speed, Set in the middle. */
+    const helm = () => {
+      const half = BASES[defOf(ship).size].l / 2, p = ship.pose;
+      const bow = { x: p.x + Math.cos(p.h) * half, y: p.y + Math.sin(p.h) * half, h: p.h };
+      const o = opts[sel];
+      const step = (dir: 'left' | 'right' | 'faster' | 'slower', label: string, title: string, help: string, fwd: number, side: number) => {
+        const i = helmPick(dir);
+        return { icon: arrow, label, title: i < 0 ? `${title}: not possible` : title, help, fwd, side, disabled: i < 0, onClick: () => { sel = i; draw(); show(null); } };
+      };
+      const nav = navigateAllowance(state, ship, useToken);
+      const speedHelp = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'} this turn; the new speed stays for the next rounds.` : 'Only a Navigate order (or token) changes speed, so this needs one.';
+      scene.showHelm(bow, [
+        step('faster', 'Faster', 'Speed up', speedHelp, 1, 0),
+        step('slower', 'Slower', 'Slow down', speedHelp, -1, 0),
+        step('left', 'Left', 'Turn more to the left', 'Turn one more click to the ship\'s left. Big ships turn slowly: how far depends on the speed.', 0, -1),
+        step('right', 'Right', 'Turn more to the right', 'Turn one more click to the ship\'s right. Big ships turn slowly: how far depends on the speed.', 0, 1),
+        { icon: `<b class="helm-speed">${o ? o.speed : '–'}</b>`, label: 'Set', title: o ? `Set this move (speed ${o.speed})` : 'Set move', help: 'Fly to where the blue ghost is. The number is the speed.', cls: 'helm-go', active: true, disabled: !o, fwd: 0, side: 0, onClick: go },
+      ]);
+    };
     const show = (i: number | null) => {
       const k = i ?? sel;
       scene.markDot(k);
@@ -994,16 +1092,15 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       ].filter(Boolean).join('<br>');
       const navText = nav.speed ? `Navigate lets it change speed by ${nav.speed === 1 ? '1' : 'up to 2'}${nav.yaw ? ' and turn one joint an extra click' : ''}.` : 'Without Navigate it keeps its speed.';
       decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>: move</h2>
-        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Each dot is where its bow ends up; tap one:
+        <p class="hint">Ships fly at their speed (now ${ship.speed}, top ${topSpeed(defOf(ship))}). ${navText} Steer with the buttons in front of the ship, or tap a dot (each is where the bow ends up):
           <span class="fl-key slow">slower</span> <span class="fl-key same">same speed</span> <span class="fl-key fast">faster</span>.</p>
         ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
         ${o ? `<div class="fl-move">Speed ${o.speed}${o.speed !== ship.speed ? ` (was ${ship.speed})` : ''} · turns ${o.speed ? clickText(o.clicks) : 'none'}${isSug(o) ? ' <small>suggested</small>' : ''}</div>` : ''}
         ${notes ? `<p>${notes}</p>` : ''}
         <button class="go" id="fl-go" ${o ? '' : 'disabled'}>Set move</button>`;
       decisionEl.querySelector<HTMLInputElement>('#fl-navtok')?.addEventListener('change', (e) => { useToken = (e.target as HTMLInputElement).checked; build(); draw(); show(null); });
-      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = () => {
-        if (o) act({ type: 'maneuver', player: ship.owner, speed: o.speed, clicks: o.clicks, ...(useToken ? { useToken: true } : {}) });
-      };
+      decisionEl.querySelector<HTMLButtonElement>('#fl-go')!.onclick = go;
+      helm();
     };
     scene.onDot = (i) => { sel = i; draw(); show(null); };
     scene.onHoverDot = (i) => show(i);
@@ -1317,7 +1414,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         <div class="fl-sqstats"><span>Hull <b>${def.hull - s.damage}/${def.hull}</b></span><span>Speed <b>${def.speed}</b></span></div>
         <div class="fl-sqstats"><span>vs squadrons ${gunsHtml(def.antiSquadron)}</span><span>vs ships ${gunsHtml(def.battery)}</span></div>
         ${def.keywords.map((k) => `<p class="hint fl-kw">${KEYWORD_HELP[k]}</p>`).join('')}
-        <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
+        <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" data-tip="${TOKEN_NAME[t.kind]}" data-help="${tokenHelp(t.kind)}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
       </div>`;
       return;
     }
@@ -1334,7 +1431,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       ${stack}
       ${s.cards.length ? `<div class="fl-cards">${s.cards.filter((c) => c.faceUp).map((c) => `<div class="fl-dcard"><b>${DAMAGE_CARDS[c.id].name}</b>${c.zone ? ` <small>(${ZONE_NAME[c.zone]})</small>` : ''}<small>${DAMAGE_CARDS[c.id].text}</small></div>`).join('')}
         ${s.cards.some((c) => !c.faceUp) ? `<small class="hint">${s.cards.filter((c) => !c.faceUp).length} more damage card${s.cards.filter((c) => !c.faceUp).length > 1 ? 's' : ''} face down (just damage)</small>` : ''}</div>` : ''}
-      <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" title="${esc(TOKEN_HELP[t.kind])}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
+      <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" data-tip="${TOKEN_NAME[t.kind]}" data-help="${tokenHelp(t.kind)}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>
     </div>`;
   }
 

@@ -670,7 +670,15 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-token.on { border-color: var(--accent); color: var(--accent); background: #0f2a26; }
 .fl-token.exhausted { border-style: dashed; }
 .fl-token.discarded { opacity: .35; text-decoration: line-through; }
-.fl-token:disabled { opacity: .45; cursor: not-allowed; }
+.fl-token:disabled, .fl-token.off { opacity: .45; cursor: not-allowed; }
+/* A held finger on a token or order chip asks for its help popup: no text selection or browser menu. */
+[data-help] { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+#radtip .hint { color: var(--muted); }
+/* The helm: steering buttons just ahead of the moving ship's bow. */
+.helm .rad-item { width: 54px; height: 54px; margin: -27px 0 0 -27px; }
+.helm .helm-arrow { width: 26px; height: 26px; transition: none; }
+.helm .rad-item.helm-go { width: 62px; height: 62px; margin: -31px 0 0 -31px; }
+.helm .helm-speed { font-size: 20px; line-height: 1; }
 .fl-tokens.small .fl-token { padding: 3px 8px; font-size: 12px; cursor: default; }
 .fl-preview { font-size: 13px; }
 .fl-hulldmg { color: #ffb37a; }

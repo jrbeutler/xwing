@@ -221,6 +221,7 @@ export class FleetScene {
       this.sky.rotation.y += dt * 0.004;
       for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
       this.controls.update();
+      this.helm?.place();
       this.composer.render();
       this.labels.render(this.scene, this.camera);
       // The label renderer stacks by distance: the action ring must stay above every name plate.
@@ -473,6 +474,7 @@ export class FleetScene {
   clearChips() {
     for (const c of [...this.chips.children]) { if (c instanceof CSS2DObject) c.element.remove(); c.removeFromParent(); }
     this.chipsKey = '';
+    this.helm = null;
     this.hideTip();
   }
 
@@ -493,21 +495,9 @@ export class FleetScene {
     items.forEach((it, i) => {
       const deg = it.angle ?? (n === 1 ? 180 : from + ((to - from) * i) / (n - 1));
       const rad = (deg * Math.PI) / 180;
-      const b = document.createElement('button');
-      b.className = `rad-item ${it.cls ?? ''}${it.active ? ' active' : ''}`;
+      const b = this.radButton(it);
       b.style.setProperty('--x', `${Math.sin(rad).toFixed(3)}`);
       b.style.setProperty('--y', `${(-Math.cos(rad)).toFixed(3)}`);
-      b.disabled = !!it.disabled;
-      b.setAttribute('aria-label', it.title ?? it.label);
-      b.innerHTML = `${it.icon}<span class="rad-label">${it.label}</span>${it.badge !== undefined ? `<span class="rad-badge">${it.badge}</span>` : ''}`;
-      let held = false, timer = 0;
-      const tip = () => this.showTip(b, it.title ?? it.label, it.help);
-      b.addEventListener('pointerdown', (e) => { held = false; clearTimeout(timer); if (e.pointerType !== 'mouse') timer = window.setTimeout(() => { held = true; tip(); }, 450); });
-      b.addEventListener('pointerup', () => { clearTimeout(timer); if (held) this.hideTip(2500); });
-      b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); timer = window.setTimeout(tip, 350); } it.onHover?.(true); });
-      b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); this.hideTip(); } it.onHover?.(false); });
-      b.addEventListener('contextmenu', (e) => e.preventDefault());
-      b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } this.hideTip(); if (!b.disabled) it.onClick(); });
       el.appendChild(b);
     });
     if (opts.caption) {
@@ -520,6 +510,63 @@ export class FleetScene {
     obj.position.copy(toV3(pose.x, pose.y, 14));
     this.chips.add(obj);
   }
+
+  /** One ring button; holding it (or resting the mouse on it) shows what it does. */
+  private radButton(it: RadialItem): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.className = `rad-item ${it.cls ?? ''}${it.active ? ' active' : ''}`;
+    b.disabled = !!it.disabled;
+    b.setAttribute('aria-label', it.title ?? it.label);
+    b.innerHTML = `${it.icon}<span class="rad-label">${it.label}</span>${it.badge !== undefined ? `<span class="rad-badge">${it.badge}</span>` : ''}`;
+    let held = false, timer = 0;
+    const tip = () => this.showTip(b, it.title ?? it.label, it.help);
+    b.addEventListener('pointerdown', (e) => { held = false; clearTimeout(timer); if (e.pointerType !== 'mouse') timer = window.setTimeout(() => { held = true; tip(); }, 450); });
+    b.addEventListener('pointerup', () => { clearTimeout(timer); if (held) this.hideTip(2500); });
+    b.addEventListener('pointercancel', () => { clearTimeout(timer); this.hideTip(held ? 2500 : 0); });
+    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); timer = window.setTimeout(tip, 350); } it.onHover?.(true); });
+    b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { clearTimeout(timer); this.hideTip(); } it.onHover?.(false); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    b.addEventListener('click', (e) => { e.stopPropagation(); if (held) { held = false; return; } this.hideTip(); if (!b.disabled) it.onClick(); });
+    return b;
+  }
+
+  /**
+   * The helm: steering buttons on the table just ahead of a ship's bow, laid out in the ship's own frame
+   * (`fwd` steps ahead, `side` steps to its right), so Faster is always further ahead and Left on its left.
+   * They follow the camera every frame. Shares the chips layer, so clearChips clears it.
+   */
+  showHelm(bow: Pose, items: (RadialItem & { fwd: number; side: number })[], opts: { key?: string } = {}) {
+    if (opts.key !== undefined && opts.key === this.chipsKey) return;
+    this.clearChips();
+    this.chipsKey = opts.key ?? '';
+    const el = document.createElement('div');
+    el.className = 'radial helm';
+    el.style.setProperty('--r', '1px');
+    const buttons = items.map((it) => {
+      const b = this.radButton(it);
+      el.appendChild(b);
+      return { b, it };
+    });
+    const obj = new CSS2DObject(el);
+    obj.position.copy(toV3(bow.x, bow.y, 14));
+    this.chips.add(obj);
+    this.helm = { bow, place: () => {
+      const deg = this.screenBearing(bow, bow.h), r = (deg * Math.PI) / 180;
+      const fx = Math.sin(r), fy = -Math.cos(r); // ahead, on screen (y down)
+      const rx = -fy, ry = fx; // the ship's right, on screen
+      const step = 60, ahead = 92;
+      for (const { b, it } of buttons) {
+        const f = ahead + it.fwd * step, sd = it.side * step;
+        b.style.setProperty('--x', (fx * f + rx * sd).toFixed(1));
+        b.style.setProperty('--y', (fy * f + ry * sd).toFixed(1));
+        // Arrows point where their button sits.
+        const arrow = b.querySelector<SVGElement>('svg.helm-arrow');
+        if (arrow) arrow.style.transform = `rotate(${deg + Math.atan2(sd, it.fwd * step) * 180 / Math.PI}deg)`;
+      }
+    } };
+    this.helm.place();
+  }
+  private helm: { bow: Pose; place: () => void } | null = null;
 
   /** Which way a heading on the table points on screen, in degrees clockwise from screen-up (for placing ring buttons). */
   screenBearing(pose: Pose, h: number): number {
@@ -778,7 +825,7 @@ export class FleetScene {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     this.dotPoints = new THREE.Points(geo, new THREE.PointsMaterial({
-      size: 15, sizeAttenuation: false, map: dotTexture(), vertexColors: true, transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false,
+      size: document.documentElement.classList.contains('compact') ? 20 : 15, sizeAttenuation: false, map: dotTexture(), vertexColors: true, transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false,
     }));
     this.dotPoints.renderOrder = 20;
     this.dotsGroup.add(this.dotPoints);
@@ -797,7 +844,7 @@ export class FleetScene {
     const d = this.dots.find((x) => x.index === index);
     if (!d) return;
     const geo = new THREE.BufferGeometry().setFromPoints([d.pos]);
-    this.dotMark = new THREE.Points(geo, new THREE.PointsMaterial({ size: 27, sizeAttenuation: false, map: ringTexture(), transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false, color: 0xffffff }));
+    this.dotMark = new THREE.Points(geo, new THREE.PointsMaterial({ size: document.documentElement.classList.contains('compact') ? 34 : 27, sizeAttenuation: false, map: ringTexture(), transparent: true, alphaTest: 0.05, depthTest: false, depthWrite: false, color: 0xffffff }));
     this.dotMark.renderOrder = 21;
     this.dotsGroup.add(this.dotMark);
   }
@@ -860,7 +907,7 @@ export class FleetScene {
     return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
   }
   private dotAt(x: number, y: number): number | null {
-    let best: number | null = null, bd = 22;
+    let best: number | null = null, bd = 28;
     for (const d of this.dots) {
       const s = this.screen(d.pos);
       const dd = Math.hypot(s.x - x, s.y - y);
