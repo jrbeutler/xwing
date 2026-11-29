@@ -341,7 +341,7 @@ so it gets a scale factor in content.
     **Shield bubbles (prototype)**: each ship has an ellipsoid energy shell cut into one slice per hull zone
     (its arc). Slices only show while aimed at (a strong pulse: red for the target, team colour for the zone
     firing) or while one flares from shield damage. Shield counts float just outside the bubble; the ones on the
-    far side of a ship hide unless the camera looks down from above. ☰ Menu → **Bases** hides the bases to try playing without them.
+    far side of a ship hide unless the camera looks down from above. Bases are hidden by default; ☰ Menu → **Bases** shows them.
     The squadron `BattleScene` pauses while a fleet battle is open.
 - **Tests** (`packages/fleet/test/fleet.test.ts`): zones split the base and the targeting points lie inside them,
   arcs and line of sight, range dice, obstruction, die faces, the tool, maneuver options, overlaps, leaving the

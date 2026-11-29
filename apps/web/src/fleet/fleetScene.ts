@@ -162,8 +162,8 @@ function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number,
   g.computeVertexNormals();
   return new THREE.Mesh(g, bubbleMaterial());
 }
-/** Whether the bases (plate, zone lines, outline) are drawn; the shield bubble shows the zones without them. */
-export const basesShown = () => { try { return localStorage.getItem('xw-fleet-bases') !== 'off'; } catch { return true; } };
+/** Whether the bases (plate, zone lines, outline) are drawn: off unless turned on; the shield bubbles show the zones. */
+export const basesShown = () => { try { return localStorage.getItem('xw-fleet-bases') === 'on'; } catch { return false; } };
 
 export class FleetScene {
   renderer = new THREE.WebGLRenderer({ antialias: true });
