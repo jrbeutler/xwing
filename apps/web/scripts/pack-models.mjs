@@ -1,6 +1,7 @@
 // Simplify and pack the heavy ship models into one compact binary format the game loads.
 //
 //   node apps/web/scripts/pack-models.mjs            # rewrites the *.bin files in apps/web/src/assets
+//   node apps/web/scripts/pack-models.mjs javelin    # just the named model(s)
 //
 // Inputs are whatever is in assets now (earlier bakes, or the fighter's FBX); outputs:
 //   spaceship/fighter.bin, bomber/bomber.bin, javelin/javelin.bin, freighter/freighter.bin
@@ -28,10 +29,12 @@ const jobs = [
   // file in → file out, triangle budget, what to keep
   { name: 'fighter', src: 'spaceship/fighter.fbx', out: 'spaceship/fighter.bin', read: readFbx, budget: 12000 },
   { name: 'bomber', src: 'bomber/bomber.bin', out: 'bomber/bomber.bin', read: readBaked, budget: 16000 },
-  { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000, keep: { uv: false } },
+  { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000 }, // UVs carry its hull textures
   { name: 'freighter', src: 'freighter/freighter.bin', out: 'freighter/freighter.bin', read: readFreighter, budget: 14000, keep: { normals: false, uv: false } },
 ];
+const only = process.argv.slice(2); // optional model names, e.g. `pack-models.mjs javelin`
 for (const j of jobs) {
+  if (only.length && !only.includes(j.name)) continue;
   const src = join(ASSETS, j.src);
   if (!existsSync(src)) { console.log(`${j.name}: ${j.src} missing, skipped`); continue; }
   const buf = readFileSync(src);
