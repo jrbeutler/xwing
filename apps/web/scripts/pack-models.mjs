@@ -4,7 +4,7 @@
 //   node apps/web/scripts/pack-models.mjs javelin    # just the named model(s)
 //
 // Inputs are whatever is in assets now (earlier bakes, or the fighter's FBX); outputs:
-//   spaceship/fighter.bin, bomber/bomber.bin, javelin/javelin.bin, freighter/freighter.bin
+//   spaceship/fighter.bin, bomber/bomber.bin, javelin/javelin.bin, kestrel/kestrel.bin, freighter/freighter.bin
 //
 // Simplification is vertex clustering (as in bake-glb.mjs): vertices merge when position, UV and normal
 // fall in the same cell, so texture seams and hard creases survive. The cell size is searched per model
@@ -30,6 +30,7 @@ const jobs = [
   { name: 'fighter', src: 'spaceship/fighter.fbx', out: 'spaceship/fighter.bin', read: readFbx, budget: 12000 },
   { name: 'bomber', src: 'bomber/bomber.bin', out: 'bomber/bomber.bin', read: readBaked, budget: 16000 },
   { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000 }, // UVs carry its hull textures
+  { name: 'kestrel', src: 'kestrel/kestrel.bin', out: 'kestrel/kestrel.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
   { name: 'freighter', src: 'freighter/freighter.bin', out: 'freighter/freighter.bin', read: readFreighter, budget: 14000, keep: { normals: false, uv: false } },
 ];
 const only = process.argv.slice(2); // optional model names, e.g. `pack-models.mjs javelin`

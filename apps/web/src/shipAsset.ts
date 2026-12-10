@@ -9,23 +9,22 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import fighterUrl from './assets/spaceship/fighter.bin?url'; // packed by scripts/pack-models.mjs
-import fighterDetail from './assets/spaceship/base.jpg?url';
-import fighterGlow from './assets/spaceship/emissive.jpg?url';
-import fighterAccent from './assets/spaceship/accent.jpg?url';
-import normalUrl from './assets/spaceship/normal.jpg?url';
-import roughUrl from './assets/spaceship/roughness.jpg?url';
-import metalUrl from './assets/spaceship/metallic.jpg?url';
-import aoUrl from './assets/spaceship/ao.jpg?url';
 import interceptorObj from './assets/interceptor/interceptor.obj?raw';
 import wayfarerUrl from './assets/wayfarer/wayfarer.fbx?url';
 import wayfarerBase from './assets/wayfarer/base.jpg?url';
 import wayfarerEmissive from './assets/wayfarer/emissive.jpg?url';
-import javelinUrl from './assets/javelin/javelin.bin?url'; // built from javelin.sculta, packed by scripts/pack-models.mjs
-import javelinDetail from './assets/javelin/javelin_hull_detail.png?url'; // scripts/gen-javelin-textures.mjs
+// Original models built with Sculta (assets/<ship>/<ship>.sculta): packed by scripts/pack-models.mjs,
+// hull textures from scripts/gen-hull-textures.mjs.
+import javelinUrl from './assets/javelin/javelin.bin?url';
+import javelinDetail from './assets/javelin/javelin_hull_detail.png?url';
 import javelinAccent from './assets/javelin/javelin_hull_accent.png?url';
 import javelinOrm from './assets/javelin/javelin_hull_orm.png?url';
 import javelinNormal from './assets/javelin/javelin_hull_normal.png?url';
+import kestrelUrl from './assets/kestrel/kestrel.bin?url';
+import kestrelDetail from './assets/kestrel/kestrel_hull_detail.png?url';
+import kestrelAccent from './assets/kestrel/kestrel_hull_accent.png?url';
+import kestrelOrm from './assets/kestrel/kestrel_hull_orm.png?url';
+import kestrelNormal from './assets/kestrel/kestrel_hull_normal.png?url';
 import bomberUrl from './assets/bomber/bomber.bin?url'; // packed by scripts/pack-models.mjs
 const bomberMaps = import.meta.glob('./assets/bomber/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 import freighterUrl from './assets/freighter/freighter.bin?url'; // packed by scripts/pack-models.mjs
@@ -204,30 +203,6 @@ function packedGroup(parts: PackedPart[], material: (p: PackedPart) => THREE.Mat
   return g;
 }
 
-async function loadFighter(renderer: THREE.WebGLRenderer) {
-  const tl = new THREE.TextureLoader();
-  const tex = (url: string, srgb = false) => tl.loadAsync(url).then((t) => {
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    return t;
-  });
-  const [parts, detail, glow, accent, nrm, rough, metal, ao] = await Promise.all([
-    bytes(fighterUrl).then(parsePacked),
-    tex(fighterDetail, true), tex(fighterGlow, true), tex(fighterAccent), tex(normalUrl), tex(roughUrl), tex(metalUrl), tex(aoUrl),
-  ]);
-  const paint = perColor((color) => teamPaint(color, {
-    map: detail, emissive: color, emissiveMap: glow, emissiveIntensity: 2.2,
-    normalMap: nrm, normalScale: new THREE.Vector2(1, -1), // DirectX-style normal map → flip green
-    roughnessMap: rough, metalnessMap: metal, metalness: 0.8, roughness: 1, aoMap: ao,
-  }, { map: accent }));
-  const { outer, box } = normalise(packedGroup(parts, () => paint(0xffffff)), Math.PI / 2, 38); // source nose points +Z
-  castShadows(outer);
-  templates.kestrel = {
-    build(_skin, color) { const m = paint(color); return paintClone(outer, () => m); },
-    engines: [{ x: box.min.x + 0.5, y: 0, z: 0, r: 2.2 }],
-  };
-}
-
 async function loadFreighter() {
   const parts = parsePacked(await bytes(freighterUrl));
   // No textures came with this model: a silver hull with its armour plating in the team colour,
@@ -333,12 +308,16 @@ async function loadBomber(renderer: THREE.WebGLRenderer) {
   };
 }
 
+type Engine = { x: number; y: number; z: number; r: number };
+
 /**
- * The Javelin: an original model (assets/javelin/javelin.sculta). Its hull is painted all over in the team
- * colour, worn to silver at the wing rims and a few chipped seams (the accent mask), with generated panel
- * seams, grime and engine scorch; the guns, engine and fittings are bare metal in fixed colours.
+ * An original Sculta-built ship (assets/<ship>/<ship>.sculta). Its hull is painted all over in the team colour,
+ * worn to silver at the wing rims and a few chipped seams (the accent mask), with generated panel seams, grime
+ * and engine scorch; guns, engines and fittings are bare metal in fixed colours, picked by material name.
  */
-async function loadJavelin(renderer: THREE.WebGLRenderer) {
+async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
+  urls: { model: string; detail: string; accent: string; orm: string; normal: string },
+  engines: (outer: THREE.Group, box: THREE.Box3) => Engine[]) {
   const tl = new THREE.TextureLoader();
   const tex = (url: string, srgb = false) => tl.loadAsync(url).then((t) => {
     t.flipY = false; // glTF UV convention
@@ -347,40 +326,72 @@ async function loadJavelin(renderer: THREE.WebGLRenderer) {
     return t;
   });
   const [parts, detail, accent, orm, normal] = await Promise.all([
-    bytes(javelinUrl).then(parsePacked), tex(javelinDetail, true), tex(javelinAccent), tex(javelinOrm), tex(javelinNormal),
+    bytes(urls.model).then(parsePacked), tex(urls.detail, true), tex(urls.accent), tex(urls.orm), tex(urls.normal),
   ]);
   const hull = perColor((color) => teamPaint(color, {
     map: detail, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, // orm: G = roughness, B = metalness
     normalMap: normal, normalMapType: THREE.ObjectSpaceNormalMap, // baked in the model's own frame
   }, { map: accent }));
-  const metal = (color: number, roughness: number, metalness = 0.9) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
-  const fixed: Record<string, THREE.Material> = {
-    steel: metal(0xb3b8bf, 0.28, 0.95),
-    gunmetal: metal(0x3a3d45, 0.35, 0.85),
-    darksteel: metal(0x5a5d66, 0.38),
-    copper: metal(0xd9803f, 0.3, 0.95),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x141416, metalness: 0, roughness: 0.85 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x0b1626, metalness: 0.9, roughness: 0.08, emissive: 0x0c2f4a, emissiveIntensity: 0.6 }),
-    laser: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a1a).multiplyScalar(2) }), // emitter crystals in the gun muzzles
-    missile: new THREE.MeshStandardMaterial({ color: 0xebebe6, metalness: 0.1, roughness: 0.45 }),
-    warhead: new THREE.MeshStandardMaterial({ color: 0xe65a1a, metalness: 0.3, roughness: 0.4 }),
-    paint: new THREE.MeshStandardMaterial({ color: 0xf2f2eb, metalness: 0.2, roughness: 0.5 }), // wing and nose markings
-  };
-  // The glow disc inside the nozzle burns in the side's exhaust colour, like the engine glow sprite.
-  const glow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.core }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.core }) };
   const pick = (skin: Skin, color: number, material: string) =>
-    material === 'hull' ? hull(color) : material === 'glow' ? glow[skin] : fixed[material] ?? fixed.gunmetal;
+    material === 'hull' ? hull(color) : material === 'glow' ? scultaGlow[skin] : scultaFixed[material] ?? scultaFixed.gunmetal;
   const outer = packedGroup(parts, (p) => pick('blue', 0xffffff, p.material));
   outer.children.forEach((m, i) => { m.userData.material = parts[i].material; });
   castShadows(outer);
-  const box = new THREE.Box3().setFromObject(outer);
-  const size = box.getSize(new THREE.Vector3());
-  templates.javelin = {
+  templates[id] = {
     build(skin, color) { return paintClone(outer, (m) => pick(skin, color, m.userData.material)); },
-    // one engine on the centreline; its nozzle sits 41% of the way up the model (see javelin.sculta)
-    engines: [{ x: box.min.x + size.x * 0.02, y: box.min.y + size.y * 0.41, z: 0, r: size.x * 0.07 }],
+    engines: engines(outer, new THREE.Box3().setFromObject(outer)),
   };
 }
+
+const metal = (color: number, roughness: number, metalness = 0.9) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+/** Fixed (unpainted) materials of the Sculta ships, by material name in their scripts. */
+const scultaFixed: Record<string, THREE.Material> = {
+  steel: metal(0xb3b8bf, 0.28, 0.95),
+  gunmetal: metal(0x3a3d45, 0.35, 0.85),
+  darksteel: metal(0x5a5d66, 0.38),
+  copper: metal(0xd9803f, 0.3, 0.95),
+  rubber: new THREE.MeshStandardMaterial({ color: 0x141416, metalness: 0, roughness: 0.85 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x0b1626, metalness: 0.9, roughness: 0.08, emissive: 0x0c2f4a, emissiveIntensity: 0.6 }),
+  laser: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a1a).multiplyScalar(2) }), // emitter crystals in the gun muzzles
+  missile: new THREE.MeshStandardMaterial({ color: 0xebebe6, metalness: 0.1, roughness: 0.45 }),
+  warhead: new THREE.MeshStandardMaterial({ color: 0xe65a1a, metalness: 0.3, roughness: 0.4 }),
+  torpedo: new THREE.MeshStandardMaterial({ color: 0x5a8cf2, metalness: 0.4, roughness: 0.3, emissive: 0x1a4099, emissiveIntensity: 0.8 }),
+  paint: new THREE.MeshStandardMaterial({ color: 0xf2f2eb, metalness: 0.2, roughness: 0.5 }), // wing and nose markings
+};
+/** The glow disc inside a nozzle burns in the side's exhaust colour, like the engine glow sprite. */
+const scultaGlow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.core }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.core }) };
+
+/** The Javelin: small single-engine interceptor. */
+const loadJavelin = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'javelin',
+  { model: javelinUrl, detail: javelinDetail, accent: javelinAccent, orm: javelinOrm, normal: javelinNormal },
+  (_outer, box) => {
+    const size = box.getSize(new THREE.Vector3());
+    // one engine on the centreline; its nozzle sits 41% of the way up the model (see javelin.sculta)
+    return [{ x: box.min.x + size.x * 0.02, y: box.min.y + size.y * 0.41, z: 0, r: size.x * 0.07 }];
+  });
+
+/** The Kestrel: heavier fighter with an engine out on each wing. */
+const loadKestrel = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'kestrel',
+  { model: kestrelUrl, detail: kestrelDetail, accent: kestrelAccent, orm: kestrelOrm, normal: kestrelNormal },
+  (outer, box) => {
+    // an exhaust at each nozzle mouth (the back of the model), centred on that side's glow disc
+    const discs = [-1, 1].map(() => new THREE.Box3());
+    const v = new THREE.Vector3();
+    outer.updateMatrixWorld(true);
+    for (const m of outer.children) {
+      if (m.userData.material !== 'glow' || !(m instanceof THREE.Mesh)) continue;
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        discs[v.z < 0 ? 0 : 1].expandByPoint(v);
+      }
+    }
+    const size = box.getSize(new THREE.Vector3());
+    return discs.map((d) => {
+      const c = d.getCenter(new THREE.Vector3());
+      return { x: box.min.x + size.x * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
+    });
+  });
 
 /** The Wayfarer: a small textured FBX whose separate gun mesh swivels with the turret arc. */
 async function loadWayfarer(renderer: THREE.WebGLRenderer) {
@@ -453,7 +464,7 @@ let modelsLoaded!: () => void;
 export const shipModelsReady = new Promise<void>((r) => { modelsLoaded = r; });
 
 export async function loadShipModels(renderer: THREE.WebGLRenderer): Promise<void> {
-  const results = await Promise.allSettled([loadFighter(renderer), loadFreighter(), loadInterceptor(), loadBomber(renderer), loadJavelin(renderer), loadWayfarer(renderer),
+  const results = await Promise.allSettled([loadKestrel(renderer), loadFreighter(), loadInterceptor(), loadBomber(renderer), loadJavelin(renderer), loadWayfarer(renderer),
     useLibraryModel('medic', 'destroyer-5', 64)]); // the campaign's medic ship: the ring amidships is its recovery bay
   for (const r of results) if (r.status === 'rejected') console.warn('ship model failed to load; using built-in model', r.reason);
   modelsLoaded();

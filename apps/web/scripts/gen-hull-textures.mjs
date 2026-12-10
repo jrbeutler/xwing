@@ -1,16 +1,18 @@
-// Generate the Javelin's hull textures from its Sculta-exported GLB (no dependencies beyond Node).
+// Generate a ship's hull textures from its Sculta-exported GLB (no dependencies beyond Node).
 //
-//   node apps/web/scripts/gen-javelin-textures.mjs <javelin.glb> <outDir> [--size 1024] [--preview preview.glb]
+//   node apps/web/scripts/gen-hull-textures.mjs <ship> <ship.glb> <outDir> [--size 1024] [--preview preview.glb]
+//
+// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel.
 //
 // The "hull" primitive must carry TEXCOORD_0 (Sculta `unwrap()`). Every texel of the UV atlas is mapped
 // back to its 3D point on the hull, and the surface detail is computed procedurally in model space, so
 // panel lines run straight across UV seams. Model space is glTF: +X nose, +Y up, Z across the wings.
 //
 // Outputs (in outDir), matching teamPaint() in shipAsset.ts:
-//   javelin_hull_detail.png  greyscale shading (seams, plates, grime, scorch) — the material's `map`
-//   javelin_hull_accent.png  greyscale paint coverage: 1 = team colour, 0 = bare silver (chips, worn edges)
-//   javelin_hull_orm.png     R = 1, G = roughness, B = metalness (three.js / glTF channel convention)
-//   javelin_hull_normal.png  object-space normals (THREE.ObjectSpaceNormalMap)
+//   <ship>_hull_detail.png  greyscale shading (seams, plates, grime, scorch) — the material's `map`
+//   <ship>_hull_accent.png  greyscale paint coverage: 1 = team colour, 0 = bare silver (chips, worn edges)
+//   <ship>_hull_orm.png     R = 1, G = roughness, B = metalness (three.js / glTF channel convention)
+//   <ship>_hull_normal.png  object-space normals (THREE.ObjectSpaceNormalMap)
 // With --preview, also writes a copy of the GLB with blue-team textures embedded on the hull, for viewers.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -18,8 +20,31 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
-const [src, outDir] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
-if (!src || !outDir) { console.error('usage: node gen-javelin-textures.mjs <in.glb> <outDir> [--size 1024] [--preview out.glb]'); process.exit(1); }
+const [ship, src, outDir] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+
+// Per-ship settings, in glTF model space (+X nose, +Y up, Z across the wings; mirrored, so only |Z| matters).
+//   engines   nozzle-side points the exhaust scorch spreads from
+//   rim       paint wears off the wing's thin rim: side-facing faces within `y` (fade from..to) of the wing
+//             plane, outboard of `out` (fade from..to) across the wings or past `noseX` toward the nose
+//   noWear    1 where the rim rule should not apply (e.g. round engine nacelles out on the wing)
+//   dark      0..1 extra darkening (e.g. the walls inside an intake mouth)
+const SHIPS = {
+  javelin: {
+    engines: [[-2.45, 0.05, 0]],
+    rim: { y: [0.2, 0.26], out: [0.9, 1.2], noseX: 2.2 },
+  },
+  kestrel: {
+    engines: [[-2.3, 0.05, 2.1], [-2.3, 0.05, -2.1]],
+    rim: { y: [0.34, 0.4], out: [1.1, 1.4], noseX: 2.6 },
+    noWear: (x, y, z) => (x > -2.2 && x < 0.35 && Math.hypot(y - 0.05, Math.abs(z) - 2.1) < 0.62 ? 1 : 0),
+    dark: (x, y, z) => (x > -0.3 && x < 0.2 && Math.hypot((y - 0.05) / 0.9, Math.abs(z) - 2.1) < 0.29 ? 0.75 : 0),
+  },
+};
+const cfg = SHIPS[ship];
+if (!cfg || !src || !outDir) {
+  console.error(`usage: node gen-hull-textures.mjs <${Object.keys(SHIPS).join('|')}> <in.glb> <outDir> [--size 1024] [--preview out.glb]`);
+  process.exit(1);
+}
 const W = Number(opt('size', 1024)), H = W;
 const PREVIEW = opt('preview', null);
 
@@ -101,7 +126,6 @@ function height(x, y, z) {
   const p = panel(x, z);
   return -(1 - smooth(0, GROOVE, p.d)) + 0.6 * (1 - smooth(0.006, 0.014, p.stud));
 }
-const ENGINE = [-2.45, 0.05, 0];
 
 const shade = new Float32Array(W * H), metal = new Float32Array(W * H), rough = new Float32Array(W * H), metalness = new Float32Array(W * H);
 const outN = new Float32Array(W * H * 3);
@@ -115,10 +139,13 @@ for (let i = 0; i < W * H; i++) {
   const groove = 1 - smooth(0, GROOVE, p.d);
   const grime = fbm(x * 2.2, y * 2.2, z * 2.2);
   const streak = fbm(x * 0.7, y * 5, z * 9, 3); // stretched fore-aft: dirt dragged back along the hull
-  const scorch = smooth(1.15, 0.25, Math.hypot(x - ENGINE[0], y - ENGINE[1], z - ENGINE[2])) * (0.55 + 0.45 * fbm(x * 6, y * 6, z * 6));
+  const near = Math.min(...cfg.engines.map((e) => Math.hypot(x - e[0], y - e[1], z - e[2])));
+  const scorch = smooth(1.15, 0.25, near) * (0.55 + 0.45 * fbm(x * 6, y * 6, z * 6));
   // worn edges: only the wing's thin rim (side-facing, at wing height, outboard of the body),
   // plus rare chips along plate seams where maintenance crews pry panels open
-  const rim = (1 - smooth(0.3, 0.6, Math.abs(ny))) * (1 - smooth(0.2, 0.26, Math.abs(y))) * smooth(0.9, 1.2, Math.abs(z) + Math.max(0, x - 2.2));
+  const R = cfg.rim;
+  const rim = (1 - smooth(0.3, 0.6, Math.abs(ny))) * (1 - smooth(R.y[0], R.y[1], Math.abs(y))) * smooth(R.out[0], R.out[1], Math.abs(z) + Math.max(0, x - R.noseX))
+    * (1 - (cfg.noWear?.(x, y, z) ?? 0));
   const chipNoise = fbm(x * 13, y * 13, z * 13, 3);
   const chip = Math.max(rim * smooth(0.5, 0.6, chipNoise), (1 - smooth(0.02, 0.05, p.d)) * smooth(0.74, 0.8, chipNoise));
 
@@ -127,6 +154,7 @@ for (let i = 0; i < W * H; i++) {
   s *= 1 - 0.08 * smooth(0.45, 0.8, streak);
   s *= 1 - 0.55 * groove;                  // dark seams
   s *= 1 - 0.75 * scorch;                  // engine scorch
+  s *= 1 - (cfg.dark?.(x, y, z) ?? 0);     // shadowed recesses (intake walls)
   shade[i] = s;
   metal[i] = chip * (1 - scorch);
   rough[i] = Math.min(1, 0.38 + (p.id - 0.5) * 0.1 + 0.18 * grime + 0.25 * groove + 0.35 * scorch - 0.15 * metal[i]);
@@ -196,10 +224,10 @@ function png(channels, pixel) {
 
 mkdirSync(outDir, { recursive: true });
 const files = {
-  javelin_hull_detail: png(1, (i) => [shade[i]]),
-  javelin_hull_accent: png(1, (i) => [1 - metal[i]]),
-  javelin_hull_orm: png(3, (i) => [1, rough[i], metalness[i]]),
-  javelin_hull_normal: png(3, (i) => [outN[i * 3] * 0.5 + 0.5, outN[i * 3 + 1] * 0.5 + 0.5, outN[i * 3 + 2] * 0.5 + 0.5]),
+  [`${ship}_hull_detail`]: png(1, (i) => [shade[i]]),
+  [`${ship}_hull_accent`]: png(1, (i) => [1 - metal[i]]),
+  [`${ship}_hull_orm`]: png(3, (i) => [1, rough[i], metalness[i]]),
+  [`${ship}_hull_normal`]: png(3, (i) => [outN[i * 3] * 0.5 + 0.5, outN[i * 3 + 1] * 0.5 + 0.5, outN[i * 3 + 2] * 0.5 + 0.5]),
 };
 for (const [name, buf] of Object.entries(files)) {
   writeFileSync(join(outDir, `${name}.png`), buf);
@@ -211,7 +239,7 @@ if (PREVIEW) {
   // Same compositing as teamPaint(): shade × mix(silver, team, accent), with the blue team colour.
   const team = [0x57 / 255, 0xc7 / 255, 0xff / 255], bare = [0xc6 / 255, 0xcc / 255, 0xd5 / 255];
   const base = png(3, (i) => team.map((c, k) => (c + (bare[k] - c) * metal[i]) * shade[i]));
-  const images = [base, files.javelin_hull_orm];
+  const images = [base, files[`${ship}_hull_orm`]];
   const bin = glb.subarray(binStart, binStart + binLen);
   const pad = (b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
   let offset = bin.length + ((4 - (bin.length % 4)) % 4);

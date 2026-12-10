@@ -3,11 +3,11 @@
 #
 # Rebuild (from the repo root):
 #   sculta eval --strict --scene --out /tmp/javelin.glb < apps/web/src/assets/javelin/javelin.sculta
-#   node apps/web/scripts/gen-javelin-textures.mjs /tmp/javelin.glb apps/web/src/assets/javelin [--preview /tmp/javelin_preview.glb]
+#   node apps/web/scripts/gen-hull-textures.mjs javelin /tmp/javelin.glb apps/web/src/assets/javelin [--preview /tmp/javelin_preview.glb]
 #   node apps/web/scripts/bake-glb.mjs /tmp/javelin.glb apps/web/src/assets/javelin/javelin.bin --length 32
 #   node apps/web/scripts/pack-models.mjs javelin
 #
-# Material names matter: the game assigns materials by name (see loadJavelin in shipAsset.ts).
+# Material names matter: the game assigns materials by name (see loadScultaShip in shipAsset.ts).
 # The "hull" material is UV-unwrapped and gets the generated textures, painted in the team colour.
 
 # ── hull outline: curved leading edge, rounded nose, squared wingtips
