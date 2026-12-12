@@ -8,8 +8,6 @@
 // Lights and glow maps shine in the team colour too.
 import * as THREE from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import interceptorObj from './assets/interceptor/interceptor.obj?raw';
 import wayfarerUrl from './assets/wayfarer/wayfarer.fbx?url';
 import wayfarerBase from './assets/wayfarer/base.jpg?url';
 import wayfarerEmissive from './assets/wayfarer/emissive.jpg?url';
@@ -25,6 +23,11 @@ import kestrelDetail from './assets/kestrel/kestrel_hull_detail.png?url';
 import kestrelAccent from './assets/kestrel/kestrel_hull_accent.png?url';
 import kestrelOrm from './assets/kestrel/kestrel_hull_orm.png?url';
 import kestrelNormal from './assets/kestrel/kestrel_hull_normal.png?url';
+import waspUrl from './assets/wasp/wasp.bin?url';
+import waspDetail from './assets/wasp/wasp_hull_detail.png?url';
+import waspAccent from './assets/wasp/wasp_hull_accent.png?url';
+import waspOrm from './assets/wasp/wasp_hull_orm.png?url';
+import waspNormal from './assets/wasp/wasp_hull_normal.png?url';
 import bomberUrl from './assets/bomber/bomber.bin?url'; // packed by scripts/pack-models.mjs
 const bomberMaps = import.meta.glob('./assets/bomber/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 import freighterUrl from './assets/freighter/freighter.bin?url'; // packed by scripts/pack-models.mjs
@@ -225,46 +228,6 @@ async function loadFreighter() {
   };
 }
 
-async function loadInterceptor() {
-  const obj = new OBJLoader().parse(interceptorObj);
-  // No .mtl or UVs came with it, but its parts are separate objects: colour each one by name.
-  const glass = new THREE.MeshStandardMaterial({ color: 0x0b1626, metalness: 0.9, roughness: 0.08, emissive: 0x0c2f4a, emissiveIntensity: 0.6 });
-  // Its own exhaust part glows in the side's exhaust colour.
-  const exhaustMat = { blue: new THREE.MeshBasicMaterial({ color: new THREE.Color(EXHAUST.blue.glow).multiplyScalar(3) }),
-    red: new THREE.MeshBasicMaterial({ color: new THREE.Color(EXHAUST.red.glow).multiplyScalar(3) }) };
-  const byColor = new Map<number, { hull: THREE.Material; lights: THREE.Material }>();
-  const mats = (color: number) => {
-    let m = byColor.get(color);
-    if (!m) {
-      m = {
-        hull: teamPaint(color, { metalness: 0.6, roughness: 0.38 }, { attribute: true }),
-        lights: new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.5) }),
-      };
-      byColor.set(color, m);
-    }
-    return m;
-  };
-  const { outer, box } = normalise(obj, Math.PI / 2, 34); // source nose points +Z
-  markAccents(outer, { wing: 0.62, nose: 0.8 });
-  castShadows(outer);
-  templates.wasp = {
-    build(skin, color) {
-      const o = outer.clone(true);
-      const m = mats(color);
-      o.traverse((n) => {
-        const mesh = n as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        if (/engine_glow/i.test(mesh.name)) { mesh.material = exhaustMat[skin]; mesh.castShadow = false; }
-        else if (/lights/i.test(mesh.name)) { mesh.material = m.lights; mesh.castShadow = false; }
-        else if (/^WindS/i.test(mesh.name)) mesh.material = glass;
-        else mesh.material = m.hull;
-      });
-      return o;
-    },
-    engines: [{ x: box.min.x + 0.3, y: -0.5, z: 0, r: 1.6 }],
-  };
-}
-
 async function loadBomber(renderer: THREE.WebGLRenderer) {
   const tl = new THREE.TextureLoader();
   const map = (file: string, srgb = false) => {
@@ -332,8 +295,13 @@ async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
     map: detail, roughnessMap: orm, metalnessMap: orm, roughness: 1, metalness: 1, // orm: G = roughness, B = metalness
     normalMap: normal, normalMapType: THREE.ObjectSpaceNormalMap, // baked in the model's own frame
   }, { map: accent }));
-  const pick = (skin: Skin, color: number, material: string) =>
-    material === 'hull' ? hull(color) : material === 'glow' ? scultaGlow[skin] : scultaFixed[material] ?? scultaFixed.gunmetal;
+  const pick = (skin: Skin, color: number, material: string): THREE.Material => {
+    if (material === 'hull') return hull(color);
+    if (material === 'glow') return scultaGlow[skin];
+    if (material === 'intake_glow') return scultaIntakeGlow[skin];
+    if (material === 'team') return scultaTeam(color).stripe;
+    return scultaFixed[material] ?? scultaFixed.gunmetal;
+  };
   const outer = packedGroup(parts, (p) => pick('blue', 0xffffff, p.material));
   outer.children.forEach((m, i) => { m.userData.material = parts[i].material; });
   castShadows(outer);
@@ -357,9 +325,41 @@ const scultaFixed: Record<string, THREE.Material> = {
   warhead: new THREE.MeshStandardMaterial({ color: 0xe65a1a, metalness: 0.3, roughness: 0.4 }),
   torpedo: new THREE.MeshStandardMaterial({ color: 0x5a8cf2, metalness: 0.4, roughness: 0.3, emissive: 0x1a4099, emissiveIntensity: 0.8 }),
   paint: new THREE.MeshStandardMaterial({ color: 0xf2f2eb, metalness: 0.2, roughness: 0.5 }), // wing and nose markings
+  // lights: unlit, so they read at any distance
+  lens: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3380ff).multiplyScalar(1.6) }),
+  nav_red: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1a1a).multiplyScalar(1.8) }),
+  nav_green: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x1aff4d).multiplyScalar(1.6) }),
+  light_white: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff8e6).multiplyScalar(1.6) }),
+  beacon: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff9a1a).multiplyScalar(1.8) }),
 };
+/** Team-coloured parts that carry no hull textures: a bright stripe. */
+const scultaTeam = perColor((color) => ({
+  stripe: new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.4, emissive: color, emissiveIntensity: 0.25 }),
+}));
 /** The glow disc inside a nozzle burns in the side's exhaust colour, like the engine glow sprite. */
 const scultaGlow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.core }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.core }) };
+/** A glow that burns softer, in the exhaust's outer colour (e.g. the Wasp's stern thruster): not counted as a main engine. */
+const scultaIntakeGlow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.glow }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.glow }) };
+
+/** One exhaust per side, at the back of the model, centred on that side's nozzle glow disc (the "glow" parts). */
+function glowEngines(outer: THREE.Group, box: THREE.Box3): Engine[] {
+  const discs = [-1, 1].map(() => new THREE.Box3());
+  const v = new THREE.Vector3();
+  outer.updateMatrixWorld(true);
+  for (const m of outer.children) {
+    if (m.userData.material !== 'glow' || !(m instanceof THREE.Mesh)) continue;
+    const pos = m.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      discs[v.z < 0 ? 0 : 1].expandByPoint(v);
+    }
+  }
+  const size = box.getSize(new THREE.Vector3());
+  return discs.map((d) => {
+    const c = d.getCenter(new THREE.Vector3());
+    return { x: box.min.x + size.x * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
+  });
+}
 
 /** The Javelin: small single-engine interceptor. */
 const loadJavelin = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'javelin',
@@ -369,6 +369,10 @@ const loadJavelin = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 
     // one engine on the centreline; its nozzle sits 41% of the way up the model (see javelin.sculta)
     return [{ x: box.min.x + size.x * 0.02, y: box.min.y + size.y * 0.41, z: 0, r: size.x * 0.07 }];
   });
+
+/** The Wasp: a stingray-shaped interceptor, its leading edge one rounded curve to the wingtips; cockpit at the back over twin engine nacelles. */
+const loadWasp = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'wasp',
+  { model: waspUrl, detail: waspDetail, accent: waspAccent, orm: waspOrm, normal: waspNormal }, glowEngines);
 
 /** The Kestrel: heavier fighter with an engine out on each wing. */
 const loadKestrel = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'kestrel',
@@ -464,7 +468,7 @@ let modelsLoaded!: () => void;
 export const shipModelsReady = new Promise<void>((r) => { modelsLoaded = r; });
 
 export async function loadShipModels(renderer: THREE.WebGLRenderer): Promise<void> {
-  const results = await Promise.allSettled([loadKestrel(renderer), loadFreighter(), loadInterceptor(), loadBomber(renderer), loadJavelin(renderer), loadWayfarer(renderer),
+  const results = await Promise.allSettled([loadKestrel(renderer), loadFreighter(), loadWasp(renderer), loadBomber(renderer), loadJavelin(renderer), loadWayfarer(renderer),
     useLibraryModel('medic', 'destroyer-5', 64)]); // the campaign's medic ship: the ring amidships is its recovery bay
   for (const r of results) if (r.status === 'rejected') console.warn('ship model failed to load; using built-in model', r.reason);
   modelsLoaded();

@@ -2,7 +2,7 @@
 //
 //   node apps/web/scripts/gen-hull-textures.mjs <ship> <ship.glb> <outDir> [--size 1024] [--preview preview.glb]
 //
-// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel.
+// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp.
 //
 // The "hull" primitive must carry TEXCOORD_0 (Sculta `unwrap()`). Every texel of the UV atlas is mapped
 // back to its 3D point on the hull, and the surface detail is computed procedurally in model space, so
@@ -38,6 +38,13 @@ const SHIPS = {
     rim: { y: [0.34, 0.4], out: [1.1, 1.4], noseX: 2.6 },
     noWear: (x, y, z) => (x > -2.2 && x < 0.35 && Math.hypot(y - 0.05, Math.abs(z) - 2.1) < 0.62 ? 1 : 0),
     dark: (x, y, z) => (x > -0.3 && x < 0.2 && Math.hypot((y - 0.05) / 0.9, Math.abs(z) - 2.1) < 0.29 ? 0.75 : 0),
+  },
+  // Wasp interceptor: a stingray planform, the rounded leading edge running from the nose to the wingtips, the
+  // trailing edge cut forward to the wing roots; the cockpit at the back over twin engine nacelles; wingtips droop.
+  // Paint wears along the wings' rims and the nose.
+  wasp: {
+    engines: [[-2.45, 0.02, 0.95], [-2.45, 0.02, -0.95]],
+    rim: { y: [0.45, 0.55], out: [1.15, 1.4], noseX: 2.4 }, // the wingtips droop, so the band reaches down to them
   },
 };
 const cfg = SHIPS[ship];
