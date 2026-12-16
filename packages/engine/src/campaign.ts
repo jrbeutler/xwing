@@ -5,7 +5,8 @@
 import { generateObstacles, type SquadEntry } from './game';
 import { FULL_RULES } from './rules';
 import {
-  applyReport, crewShips, defaultCrew, isSeat, startingRoster, withReplacements, type PilotReport, type RosterPilot,
+  applyReport, crewShips, defaultCrew, isSeat, startingRoster, storyRecruit, withReplacements, type PilotReport, type RosterPilot,
+  type StoryPilot,
 } from './roster';
 import { MEDIC_TAG } from './rescue';
 import { applyThreat, threatLevel } from './threat';
@@ -25,8 +26,8 @@ export interface CampaignMission extends MissionDef {
   needs?: string[];
   /** On the board only when any one of these flags is set. */
   needsAny?: string[];
-  /** Flags set by the result, and what the debriefing says. */
-  outcome: Record<'win' | 'loss', { flags: string[]; text: string }>;
+  /** Flags set by the result, what the debriefing says, and named pilots who join the squadron. */
+  outcome: Record<'win' | 'loss', { flags: string[]; text: string; joins?: StoryPilot[] }>;
   /** Forces that join (or stay away) when an earlier result set one of `any` (the briefing shows `note`). */
   extras?: { any: string[]; note: string; player?: SquadEntry[]; enemy?: SquadEntry[]; fewerEnemies?: number }[];
 }
@@ -251,7 +252,10 @@ export const OPERATIONS: Operation[] = [
         ],
         maxRounds: 10,
         outcome: {
-          win: { flags: ['kord-rescued'], text: 'Kord is home. Once she is patched up, she will fly with you.' },
+          win: {
+            flags: ['kord-rescued'], text: 'Kord is home, patched up and asking to fly with you. Captain Ilse Kord joins your squadron.',
+            joins: [{ id: 'story-kord', pilotId: 'ilse-kord', name: 'Ilse Kord' }],
+          },
           loss: { flags: [], text: 'Kord didn\'t make it. Her squadron will remember.' },
         },
       },
@@ -288,7 +292,7 @@ export const OPERATIONS: Operation[] = [
         enemy: [wasp(380, 'Mara Venn', { pilotId: 'mara-venn' }), javelin(540, 'Raider 2')],
         extras: [
           { any: ['supplies', 'supplies-recovered'], note: 'The outpost crews repaired a third fighter for you.', player: [wing(220, 'Repaired Kestrel')] },
-          { any: ['kord-rescued'], note: 'Captain Kord flies with you.', player: [wing(694, 'Kord', { pilotId: 'ilse-kord' })] },
+          { any: ['kord-rescued'], note: 'Kord\'s Kestrel is back in service: one more ship for your squadron.', player: [wing(694, 'Kord\'s Kestrel')] },
           { any: ['raiders-bold'], note: 'The raiders are bold after your first hunt: an extra Wasp joins them.', enemy: [wasp(220, 'Raider 3')] },
           { any: ['bombers-loose'], note: 'The bombers from the depot fly with them.', enemy: [{ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(694, 854, S), name: 'Bomber' }] },
         ],
@@ -310,7 +314,7 @@ export const OPERATIONS: Operation[] = [
         enemy: [wasp(300, 'Raider 1'), javelin(457, 'Raider 2'), wasp(614, 'Raider 3')],
         extras: [
           { any: ['warned'], note: 'The stations you warned sent a gunship.', player: [{ pilotId: 'hauler-three', shipType: 'bulwark', pose: at(457, 70, N), name: 'Station gunship' }] },
-          { any: ['kord-rescued'], note: 'Captain Kord flies with you.', player: [wing(694, 'Kord', { pilotId: 'ilse-kord' })] },
+          { any: ['kord-rescued'], note: 'Kord\'s Kestrel is back in service: one more ship for your squadron.', player: [wing(694, 'Kord\'s Kestrel')] },
           { any: ['ace-down'], note: 'With Ketch gone, one raider lost its nerve and stayed home.', fewerEnemies: 1 },
           { any: ['raiders-bold'], note: 'The raiders are bold: an extra Javelin joins them.', enemy: [javelin(220, 'Raider 4')] },
         ],
@@ -348,8 +352,24 @@ function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[
 export const newCampaign = (officer: string): CampaignProgress => ({ officer, flags: [], history: [], ...startingRoster(officer) });
 
 /** The progress with a squadron: saves from before the roster get the starting one. */
-export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } =>
-  p.roster ? { ...p, roster: p.roster, recruited: p.recruited ?? p.roster.length } : { ...p, ...startingRoster(p.officer) };
+export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } => {
+  const r = p.roster ? { ...p, roster: p.roster, recruited: p.recruited ?? p.roster.length } : { ...p, ...startingRoster(p.officer) };
+  return { ...r, roster: withStoryPilots(r.roster, p.history) };
+};
+
+/**
+ * The squadron with every named pilot the missions flown so far brought in (their outcomes' `joins`). Each
+ * joins once; saves from before story pilots get theirs here.
+ */
+function withStoryPilots(roster: RosterPilot[], history: CampaignRecord[]): RosterPilot[] {
+  let out = roster;
+  history.forEach((h, i) => {
+    for (const x of findCampaignMission(h.mission)?.outcome[h.result].joins ?? []) {
+      if (!out.some((p) => p.id === x.id)) out = [...out, storyRecruit(x, i + 1)];
+    }
+  });
+  return out;
+}
 
 /** The operation being fought: one per mission flown, undefined once the campaign is over. */
 export const currentOperation = (p: CampaignProgress): Operation | undefined => OPERATIONS[p.history.length];
@@ -457,10 +477,11 @@ export function recordMission(p: CampaignProgress, missionId: string, result: 'w
   const roster = applyReport(r.roster, report, at).map((x) => (x.status === 'captured' && x.capturedAt === at - 1
     ? (freed ? { ...x, status: 'active' as const, capturedAt: undefined, ...(x.officer ? {} : { injuredUntil: at + 2 }) } : { ...x, status: 'lost' as const })
     : x));
+  const history = [...p.history, { op: op.id, mission: m.id, result }];
   return {
     ...r,
-    roster,
+    roster: withStoryPilots(roster, history), // named pilots this result brings in
     flags: [...new Set([...p.flags, ...m.outcome[result].flags])],
-    history: [...p.history, { op: op.id, mission: m.id, result }],
+    history,
   };
 }

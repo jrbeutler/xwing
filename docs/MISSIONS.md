@@ -15,6 +15,10 @@ built, including the flight-school lesson for the medic, rising threat and missi
   away, and a campaign mission is flown once: win or lose, no retry. Results set flags that shape later boards.
 - **Roster**: the squadron persists between campaign missions. The player picks who flies each mission, and
   spends experience in a hangar between missions.
+- **Story pilots**: a mission's result can bring a named pilot into the squadron (an outcome's `joins`). They
+  join the roster like any wingman (hangar, experience, injury, loss) but fly their own pilot card, so they keep
+  their ability. Rescuing Captain Ilse Kord (Downed Pilot) is the first; her Kestrel adds a seat to later missions.
+  Saves from before this get the pilots their history earned when loaded (`withRoster`).
 - **The officer has no plot armour**: they eject and need rescuing like anyone else. Captured, they are rescued
   by the rest of the squadron; only a failed rescue ends the campaign.
 

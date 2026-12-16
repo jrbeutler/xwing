@@ -54,11 +54,48 @@ describe('the squadron', () => {
     const m = mission('op4-assault');
     const c = { ...newCampaign('X'), flags: ['supplies', 'kord-rescued'] };
     const { progress, seats } = prepareCrew(m, c);
-    expect(seats).toBe(3); // two of the mission's own, plus the repaired Kestrel; Captain Kord is an ally
+    expect(seats).toBe(4); // two of the mission's own, the repaired Kestrel and Kord's Kestrel
     const { def } = missionAsFlown(m, progress);
-    expect(def.player.find((e) => e.name === 'Kord')).toMatchObject({ pilotId: 'ilse-kord' });
-    expect(def.player.find((e) => e.name === 'Kord')!.rosterId).toBeUndefined();
-    expect(def.player.filter((e) => e.rosterId)).toHaveLength(3);
+    expect(def.player.filter((e) => e.rosterId)).toHaveLength(4);
+    const station = missionAsFlown(mission('op4-hold'), { ...newCampaign('X'), flags: ['warned'] }).def.player;
+    expect(station.find((e) => e.name === 'Station gunship')!.rosterId).toBeUndefined(); // a gunship: an ally
+  });
+
+  it('rescuing Kord adds her to the squadron, flying her own pilot card', () => {
+    let c = newCampaign('X');
+    c = recordMission(c, 'op1-raider-hunt', 'win');
+    c = recordMission(c, 'op2-hold-relay', 'win');
+    expect(withRoster(c).roster.some((p) => p.id === 'story-kord')).toBe(false);
+    c = recordMission(c, 'op3-rescue', 'win');
+    const kord = c.roster!.find((p) => p.id === 'story-kord')!;
+    expect(kord).toMatchObject({ name: 'Ilse Kord', card: 'ilse-kord', initiative: 2, status: 'active', joined: 3, xp: 0 });
+    expect(c.roster!.filter((p) => p.id === 'story-kord')).toHaveLength(1);
+    // She flies the next mission by default (initiative 2 beats the rookies) with Steady Nerves.
+    const m = mission('op4-hold');
+    const { progress, crew } = prepareCrew(m, c);
+    expect(crew).toContain('story-kord');
+    const ship = missionAsFlown(m, progress, crew).def.player.find((e) => e.rosterId === 'story-kord')!;
+    expect(ship).toMatchObject({ pilotId: 'ilse-kord', name: 'Ilse Kord', initiative: 2 });
+    const g = missionGame(missionAsFlown(m, progress, crew).def, 1);
+    expect(g.ships.find((x) => x.rosterId === 'story-kord')!.ability).toMatchObject({ id: 'ilse-kord' });
+  });
+
+  it('a lost rescue brings no one, and story pilots join only once', () => {
+    let c = newCampaign('X');
+    c = recordMission(c, 'op1-raider-hunt', 'win');
+    c = recordMission(c, 'op2-hold-relay', 'win');
+    expect(recordMission(c, 'op3-rescue', 'loss').roster!.some((p) => p.id === 'story-kord')).toBe(false);
+    const won = recordMission(c, 'op3-rescue', 'win');
+    expect(withRoster(withRoster(won)).roster.filter((p) => p.id === 'story-kord')).toHaveLength(1);
+  });
+
+  it('saves from before story pilots get Kord if she was rescued', () => {
+    let c = newCampaign('X');
+    c = recordMission(c, 'op1-raider-hunt', 'win');
+    c = recordMission(c, 'op2-hold-relay', 'win');
+    c = recordMission(c, 'op3-rescue', 'win');
+    const old = { ...c, roster: c.roster!.filter((p) => p.id !== 'story-kord') }; // as an older save has it
+    expect(withRoster(old).roster.find((p) => p.id === 'story-kord')).toMatchObject({ name: 'Ilse Kord', joined: 3 });
   });
 
   it('the player can choose who flies', () => {

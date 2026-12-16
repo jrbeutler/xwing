@@ -131,7 +131,7 @@ const WAVE_SIZE = 2;
 export function reinforce(s: GameState): 'warned' | 'arrived' | null {
   const m = s.mission;
   if (!m?.reserve?.length || m.result || m.recovery) return null;
-  const survive = m.objectives.filter((o) => o.kind === 'survive' && o.status === 'open');
+  const survive = m.objectives.flatMap((o) => (o.kind === 'survive' && o.status === 'open' ? [o] : []));
   const enemy = s.players.find((p) => p.id !== m.player)!.id;
   const theirs = s.ships.filter((x) => x.owner === enemy);
   const started = m.reserveStart ?? theirs.length;

@@ -27,6 +27,26 @@ export interface RosterPilot {
   capturedAt?: number;
   /** The mission (history index) they joined before. */
   joined: number;
+  /**
+   * A named pilot who joined through the story (rescued, recruited...): the pilot card they fly, which brings
+   * their ability. Call-sign pilots have none and fly their seat's call-sign card.
+   */
+  card?: string;
+}
+
+/** A named pilot a mission's result adds to the squadron (CampaignMission outcomes' `joins`). */
+export interface StoryPilot {
+  /** Roster id, unique in the campaign (the pilot joins once). */
+  id: string;
+  /** Their pilot card: initiative, signature talents and ability. */
+  pilotId: string;
+  name: string;
+}
+
+/** A story pilot as a roster pilot, joining before the mission at history index `joined`. */
+export function storyRecruit(x: StoryPilot, joined: number): RosterPilot {
+  const card = PILOTS[x.pilotId];
+  return { id: x.id, name: x.name, card: card.id, initiative: card.initiative, talents: [...(card.talents ?? [])], xp: 0, kills: 0, missions: 0, status: 'active', joined };
 }
 
 /** What each pilot earns (docs/MISSIONS.md). */
@@ -103,7 +123,7 @@ export function crewShips(player: SquadEntry[], seats: number[], crew: RosterPil
     if (!p) return;
     const e = player[i];
     const tags = p.officer ? e.tags : e.tags?.filter((t) => t !== OFFICER_TAG);
-    out[i] = { ...e, pilotId: genericPilotFor(hullOf(e)), shipType: hullOf(e), name: p.name, initiative: p.initiative, talents: [...p.talents], rosterId: p.id, ...(tags ? { tags } : {}) };
+    out[i] = { ...e, pilotId: p.card ?? genericPilotFor(hullOf(e)), shipType: hullOf(e), name: p.name, initiative: p.initiative, talents: [...p.talents], rosterId: p.id, ...(tags ? { tags } : {}) };
   };
   if (officerSeat !== undefined) fill(officerSeat, officer);
   let k = 0;

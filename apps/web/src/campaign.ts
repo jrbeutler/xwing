@@ -2,7 +2,7 @@
 // naming the officer, the training track, graduation, each operation's mission board, the end of the campaign,
 // and every mission's briefing. Only the screens live here; main.ts plays the missions.
 import {
-  OPERATIONS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
+  OPERATIONS, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
   type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot,
@@ -274,7 +274,9 @@ function unfitReason(p: RosterPilot, at: number) {
 /** One pilot's numbers: initiative, talents, experience. */
 function pilotStats(p: RosterPilot) {
   const talents = p.talents.length ? p.talents.map(talentName).join(', ') : 'no talents';
-  return `<span class="hint">Initiative ${p.initiative} · ${esc(talents)} · ${p.xp} XP · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</span>`;
+  const ability = p.card ? PILOTS[p.card]?.ability : undefined;
+  const signature = ability ? ` · <span title="${esc(ability.text)}">${esc(ability.name)}: ${esc(ability.text)}</span>` : '';
+  return `<span class="hint">Initiative ${p.initiative} · ${esc(talents)}${signature} · ${p.xp} XP · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</span>`;
 }
 
 /** The hangar: each pilot's record, and their experience spent on initiative or talents. */
