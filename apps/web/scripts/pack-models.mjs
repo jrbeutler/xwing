@@ -3,8 +3,8 @@
 //   node apps/web/scripts/pack-models.mjs            # rewrites the *.bin files in apps/web/src/assets
 //   node apps/web/scripts/pack-models.mjs javelin    # just the named model(s)
 //
-// Inputs are whatever is in assets now (earlier bakes, or the fighter's FBX); outputs:
-//   spaceship/fighter.bin, javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, anvil/anvil.bin, bulwark/bulwark.bin, wayfarer/wayfarer.bin, medic/medic.bin
+// Inputs are whatever is in assets now (earlier bakes); outputs:
+//   javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, anvil/anvil.bin, bulwark/bulwark.bin, wayfarer/wayfarer.bin, medic/medic.bin
 //
 // Simplification is vertex clustering (as in bake-glb.mjs): vertices merge when position, UV and normal
 // fall in the same cell, so texture seams and hard creases survive. The cell size is searched per model
@@ -20,14 +20,13 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readBaked, readFbx, simplify, write } from './model-pack-lib.mjs';
+import { readBaked, simplify, write } from './model-pack-lib.mjs';
 
 const ASSETS = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'assets');
 
 // ---------------------------------------------------------------- models
 const jobs = [
   // file in → file out, triangle budget, what to keep
-  { name: 'fighter', src: 'spaceship/fighter.fbx', out: 'spaceship/fighter.bin', read: readFbx, budget: 12000 },
   { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000 }, // UVs carry its hull textures
   { name: 'kestrel', src: 'kestrel/kestrel.bin', out: 'kestrel/kestrel.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
   { name: 'wasp', src: 'wasp/wasp.bin', out: 'wasp/wasp.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
