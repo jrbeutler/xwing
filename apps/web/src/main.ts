@@ -1138,6 +1138,15 @@ async function animate(e: GameEvent) {
     case 'message':
       showCoach(e.title, e.text);
       return;
+    case 'reinforcements': {
+      // Only the arriving ships: the rest stay as the playback has them so far.
+      const arrived = e.shipIds.map((id) => structuredClone(shipById(id)));
+      disp.push(...arrived.filter((x) => !dispShip(x.id)));
+      scene.syncShips(arrived);
+      showBanner(`<span class="who">Enemy reinforcements</span><b>${e.shipIds.length} INBOUND</b>`, 'crit incoming', 2000);
+      await scene.wait(900);
+      return;
+    }
     case 'dialPeeked': {
       // The peeking player sees the maneuver; the other player only that their dial was seen.
       const target = shipById(e.targetId), mine = shipById(e.shipId).owner === me;
@@ -1544,6 +1553,7 @@ function describe(e: GameEvent): string | null {
       return e.status === 'done' ? `<b>✓ Objective complete: ${what}</b>` : e.status === 'failed' ? `<b>✗ Objective failed: ${what}</b>` : `${what}: ${e.progress}/${e.of}`;
     }
     case 'message': return `💬 <b>${e.title}</b>: ${e.text}`;
+    case 'reinforcements': return `⚠ Enemy reinforcements: ${e.shipIds.map((id) => nameHtml(id)).join(', ')}`;
     case 'jamSpent': return `${nameHtml(e.shipId)} is jammed: its ${e.lost[0].toUpperCase() + e.lost.slice(1)} is lost`;
     case 'destroyed': return `💥 ${nameHtml(e.shipId)} destroyed`;
     case 'pod': return e.what === 'ejected' ? `🚨 ${esc(e.pod.name)} ejected: an escape pod is out`

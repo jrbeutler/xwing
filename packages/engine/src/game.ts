@@ -10,7 +10,7 @@ import { expirePods, recoverablePods, recoverPod, shipDown } from './rescue';
 import { missionRoundEnd, missionScan, startMission, type MissionSetup } from './mission';
 import { isSpecialManeuver, rulesOf } from './rules';
 import type {
-  ActionChoice, ActionType, Command, Decision, Device, DropChoice, GameState, GreenToken, Obstacle, ObstacleKind, Player, PlayerId, ShipState,
+  ActionChoice, ActionType, Command, Decision, Device, DropChoice, GameState, GreenToken, MissionState, Obstacle, ObstacleKind, Player, PlayerId, ShipState,
 } from './types';
 
 /**
@@ -56,26 +56,15 @@ export function createGame(setup: GameSetup): GameState {
   const fielded = new Map<string, number>(); // generic pilots flown more than once get numbered
   for (const p of setup.players) {
     setup.squads[p.id].forEach((e, i) => {
-      const pilot = PILOTS[e.pilotId];
-      const t = SHIP_TYPES[hullOf(e)];
-      // Signature talents come with the pilot; they take talent slots ahead of bought upgrades.
-      const ups = allUpgrades({ ...e, upgrades: e.upgrades ?? [] }).map((id) => UPGRADES[id]);
-      const payload = statBonus(ups.map((u) => u.id), 'deviceCharges');
-      const hull = (e.hull ?? t.hull) + ups.reduce((a, u) => a + (u.stats?.hull ?? 0), 0);
-      const shields = (e.shields ?? t.shields) + ups.reduce((a, u) => a + (u.stats?.shields ?? 0), 0);
-      const n = (fielded.get(pilot.id) ?? 0) + 1;
-      fielded.set(pilot.id, n);
-      state.ships.push({
-        id: `${p.id}-${i}`, pilotId: pilot.id, name: e.name ?? (n > 1 ? `${pilot.name} #${n}` : pilot.name), typeId: t.id, owner: p.id,
-        ...(e.tags?.length ? { tags: [...e.tags] } : {}),
-        ...(e.rosterId ? { rosterId: e.rosterId } : {}),
-        ...(e.attack !== undefined ? { attack: e.attack } : {}),
-        initiative: effectiveInitiative(e), pose: e.pose, hull, shields, maxHull: hull, maxShields: shields,
-        upgrades: ups.map((u) => ({ id: u.id, charges: (u.charges ?? 0) + (u.device ? payload : 0) })),
-        ability: pilot.ability ? { id: pilot.id, charges: pilot.ability.charges ?? 0 } : null,
-        stress: 0, focus: 0, evade: 0, calculate: 0, reinforce: null, disarmed: false, lock: null, jam: 0, ion: 0, turretArc: 'front', crits: [], dial: null, destroyed: false, removed: false,
-      });
+      const n = (fielded.get(e.pilotId) ?? 0) + 1;
+      fielded.set(e.pilotId, n);
+      state.ships.push(buildShip(e, p.id, `${p.id}-${i}`, n));
     });
+  }
+  if (state.mission) {
+    const reserve = reserveOf(state.mission, setup.squads);
+    const enemy = setup.players.find((p) => p.id !== state.mission!.player)!.id;
+    if (reserve) Object.assign(state.mission, { reserve, reserveStart: setup.squads[enemy].length });
   }
   if (setup.pods?.length && state.mission) {
     state.pods = setup.pods.map((p, i) => ({ id: `pod-${i + 1}`, shipId: '', name: p.name, owner: state.mission!.player, x: p.x, y: p.y, round: 0, life: p.life, status: 'out' as const }));
@@ -84,6 +73,110 @@ export function createGame(setup: GameSetup): GameState {
   startRound(state);
   missionScan(state); // messages for round 1
   return state;
+}
+
+/** A ship as it sets up: the pilot's stats, its hull and upgrades, fresh tokens. `n` numbers repeat generics. */
+function buildShip(e: SquadEntry, owner: PlayerId, id: string, n: number): ShipState {
+  const pilot = PILOTS[e.pilotId];
+  const t = SHIP_TYPES[hullOf(e)];
+  // Signature talents come with the pilot; they take talent slots ahead of bought upgrades.
+  const ups = allUpgrades({ ...e, upgrades: e.upgrades ?? [] }).map((uid) => UPGRADES[uid]);
+  const payload = statBonus(ups.map((u) => u.id), 'deviceCharges');
+  const hull = (e.hull ?? t.hull) + ups.reduce((a, u) => a + (u.stats?.hull ?? 0), 0);
+  const shields = (e.shields ?? t.shields) + ups.reduce((a, u) => a + (u.stats?.shields ?? 0), 0);
+  return {
+    id, pilotId: pilot.id, name: e.name ?? (n > 1 ? `${pilot.name} #${n}` : pilot.name), typeId: t.id, owner,
+    ...(e.tags?.length ? { tags: [...e.tags] } : {}),
+    ...(e.rosterId ? { rosterId: e.rosterId } : {}),
+    ...(e.attack !== undefined ? { attack: e.attack } : {}),
+    initiative: effectiveInitiative(e), pose: e.pose, hull, shields, maxHull: hull, maxShields: shields,
+    upgrades: ups.map((u) => ({ id: u.id, charges: (u.charges ?? 0) + (u.device ? payload : 0) })),
+    ability: pilot.ability ? { id: pilot.id, charges: pilot.ability.charges ?? 0 } : null,
+    stress: 0, focus: 0, evade: 0, calculate: 0, reinforce: null, disarmed: false, lock: null, jam: 0, ion: 0, turretArc: 'front', crits: [], dial: null, destroyed: false, removed: false,
+  };
+}
+
+/**
+ * What a hold-out mission's enemy sends as reinforcements: its own starting ships, minus the ones objectives
+ * are keyed to (tags) and named aces (unique pilots), who don't come back as copies. Only an AI side that
+ * fights ('standard'), and only when a survive objective is in play.
+ */
+function reserveOf(m: MissionState, squads: Record<PlayerId, SquadEntry[]>): SquadEntry[] | undefined {
+  const enemy = Object.keys(squads).find((p) => p !== m.player);
+  if (!enemy || m.ai[enemy] !== 'standard' || !m.objectives.some((o) => o.kind === 'survive')) return undefined;
+  const force = squads[enemy];
+  const plain = force.filter((e) => !e.tags?.length);
+  const generic = plain.filter((e) => !PILOTS[e.pilotId].unique);
+  // A force of only aces still reinforces: with plain call-sign pilots in their ships.
+  const pool = generic.length ? generic : plain.map((e) => ({ ...e, pilotId: GENERIC_PILOT[hullOf(e)] ?? e.pilotId, initiative: undefined, talents: undefined }));
+  if (!pool.length) return undefined;
+  return pool.map(({ tags: _t, name: _n, rosterId: _r, ...rest }) => clone(rest));
+}
+
+/** A call-sign pilot for each hull, for reinforcements standing in for aces. */
+const GENERIC_PILOT: Record<string, string> = Object.fromEntries(
+  Object.values(PILOTS).filter((p) => !p.unique).map((p) => [p.ship, p.id]).reverse(),
+);
+
+/** How many ships a reinforcement wave brings: two, or one if the enemy started with only two. */
+const WAVE_SIZE = 2;
+
+/**
+ * Reinforcements (docs/MISSIONS.md): in a mission the player wins by holding out, an enemy cut down to its last
+ * ship would leave nothing to hold out against. At the end of such a round, with rounds still to survive, a
+ * fresh wave of the enemy's starting ships arrives at its home edge. True if any arrived.
+ */
+export function reinforce(s: GameState): boolean {
+  const m = s.mission;
+  if (!m?.reserve?.length || m.result || m.recovery) return false;
+  const holding = m.objectives.some((o) => o.kind === 'survive' && o.status === 'open' && s.round < o.rounds);
+  if (!holding) return false;
+  const enemy = s.players.find((p) => p.id !== m.player)!.id;
+  const theirs = s.ships.filter((x) => x.owner === enemy);
+  const alive = theirs.filter((x) => !x.destroyed && !x.removed);
+  const started = m.reserveStart ?? theirs.length;
+  if (alive.length > 1 || alive.length >= started) return false;
+  const count = Math.max(1, Math.min(WAVE_SIZE, started - 1));
+  // The home edge: where the enemy set up (its ships' starting row and facing).
+  const home = m.reserve[0].pose;
+  const arrived: ShipState[] = [];
+  for (let k = 0; k < count; k++) {
+    const entry = m.reserve[((m.waves ?? 0) * count + k) % m.reserve.length];
+    const n = (m.reinforcements ?? 0) + 1;
+    const sh = buildShip({ ...entry, name: `Reinforcement ${n}` }, enemy, `${enemy}-${s.ships.filter((x) => x.owner === enemy).length}`, 1);
+    const pose = arrivalPose(s, sh, home);
+    if (!pose) break;
+    sh.pose = pose;
+    s.ships.push(sh);
+    arrived.push(sh);
+    m.reinforcements = n;
+  }
+  if (!arrived.length) return false;
+  m.waves = (m.waves ?? 0) + 1;
+  s.log.push({ type: 'reinforcements', shipIds: arrived.map((x) => x.id) });
+  s.log.push({
+    type: 'message', title: 'Enemy reinforcements',
+    text: `${arrived.length === 1 ? 'Another raider jumps' : `${arrived.length} more raiders jump`} in at the far edge. Keep holding out.`,
+  });
+  return true;
+}
+
+/** A free spot for an arriving ship along the enemy's home edge: on the table, clear of ships and obstacles. */
+function arrivalPose(s: GameState, sh: ShipState, home: Pose): Pose | null {
+  const xs = [457, 300, 614, 170, 744, 80, 834];
+  const inward = home.y > BOARD_SIZE / 2 ? -1 : 1;
+  for (let row = 0; row < 4; row++) {
+    const y = home.y + inward * row * 60;
+    for (const x of xs) {
+      const pose = { x, y, h: home.h };
+      const poly = shipPolygon(sh, pose);
+      if (!inBounds(poly)) continue;
+      if (activeShips(s).some((o) => polygonDistance(poly, shipPolygon(o)).d < 30)) continue;
+      if (s.obstacles.some((o) => polygonsOverlap(poly, o.polygon))) continue;
+      return pose;
+    }
+  }
+  return null;
 }
 
 /** How many obstacles of each kind a random board gets (generateObstacles). */
@@ -791,7 +884,7 @@ function endPhase(s: GameState) {
   if (s.mission) {
     expirePods(s); // escape pods whose life support ran out
     // A mission ends on its objectives (or its last round), not on the last player standing.
-    if (!missionRoundEnd(s)) startRound(s);
+    if (!missionRoundEnd(s)) { reinforce(s); startRound(s); }
     return;
   }
   const alive = s.players.filter((p) => activeShips(s).some((x) => x.owner === p.id));

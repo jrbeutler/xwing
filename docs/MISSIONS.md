@@ -50,7 +50,11 @@ interface Mission {
 
 **Objectives** (squadron layer to start), each with an id, a short label for the HUD and progress:
 - `destroy`: every enemy, or ships with a tag.
-- `survive`: keep going until round N (with at least one ship, or a tagged ship, alive).
+- `survive`: keep going until round N (with at least one ship, or a tagged ship, alive). If the enemy (a
+  fighting AI side) is cut down to its last ship with rounds still to survive, a wave of reinforcements arrives
+  at its home edge when the round ends: two copies of its starting ships (call-sign pilots, not aces or tagged
+  ships), fresh, clear of ships and obstacles, named Reinforcement 1, 2... Waves keep coming each time it is
+  cut down again (`reinforce` in game.ts).
 - `reach`: a ship (or any of yours) ends a move inside a zone or at a table edge.
 - `course`: fly through markers in order (the first training mission).
 - `protect`: a tagged friendly ship must not be destroyed (a `fail` objective).
