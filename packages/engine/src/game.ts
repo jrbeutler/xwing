@@ -24,6 +24,8 @@ export interface SquadEntry {
   attack?: number;
   /** A campaign roster pilot flying this ship: their own initiative and talents, and their roster id. */
   initiative?: number; talents?: string[]; rosterId?: string;
+  /** The squadron's airframe this ship is (campaign hangar id): destroyed, it is lost from the hangar. */
+  hangarId?: string;
 }
 export interface GameSetup {
   seed: number;
@@ -88,6 +90,7 @@ function buildShip(e: SquadEntry, owner: PlayerId, id: string, n: number): ShipS
     id, pilotId: pilot.id, name: e.name ?? (n > 1 ? `${pilot.name} #${n}` : pilot.name), typeId: t.id, owner,
     ...(e.tags?.length ? { tags: [...e.tags] } : {}),
     ...(e.rosterId ? { rosterId: e.rosterId } : {}),
+    ...(e.hangarId ? { hangarId: e.hangarId } : {}),
     ...(e.attack !== undefined ? { attack: e.attack } : {}),
     initiative: effectiveInitiative(e), pose: e.pose, hull, shields, maxHull: hull, maxShields: shields,
     upgrades: ups.map((u) => ({ id: u.id, charges: (u.charges ?? 0) + (u.device ? payload : 0) })),
@@ -110,7 +113,7 @@ function reserveOf(m: MissionState, squads: Record<PlayerId, SquadEntry[]>): Squ
   // A force of only aces still reinforces: with plain call-sign pilots in their ships.
   const pool = generic.length ? generic : plain.map((e) => ({ ...e, pilotId: GENERIC_PILOT[hullOf(e)] ?? e.pilotId, initiative: undefined, talents: undefined }));
   if (!pool.length) return undefined;
-  return pool.map(({ tags: _t, name: _n, rosterId: _r, ...rest }) => clone(rest));
+  return pool.map(({ tags: _t, name: _n, rosterId: _r, hangarId: _h, ...rest }) => clone(rest));
 }
 
 /** A call-sign pilot for each hull, for reinforcements standing in for aces. */

@@ -1753,7 +1753,8 @@ function pilotReportHtml(report: PilotReport[]) {
     : r.outcome === 'rescued' ? (r.pilotId === 'officer' ? 'shot down, picked up by the medic' : 'shot down, picked up by the medic: injured, sits out the next mission')
     : r.outcome === 'captured' ? 'captured: the next board offers a rescue, their only chance'
     : 'lost: life support ran out before the medic got there';
-  return `<ul class="pilot-report">${report.map((r) => `<li class="${r.outcome === 'lost' || r.outcome === 'captured' ? 'down' : r.outcome}"><b>${esc(r.name)}</b> <span class="hint">${fate(r)}${r.kills ? ` · ${r.kills} kill${r.kills === 1 ? '' : 's'}` : ''}</span> <b class="xp">+${r.xp} XP</b></li>`).join('')}</ul>
+  const shipLost = (r: PilotReport) => (r.shipId && (r.outcome === 'rescued' || r.outcome === 'lost' || r.outcome === 'captured') ? ' · their ship is lost' : '');
+  return `<ul class="pilot-report">${report.map((r) => `<li class="${r.outcome === 'lost' || r.outcome === 'captured' ? 'down' : r.outcome}"><b>${esc(r.name)}</b> <span class="hint">${fate(r)}${shipLost(r)}${r.kills ? ` · ${r.kills} kill${r.kills === 1 ? '' : 's'}` : ''}</span> <b class="xp">+${r.xp} XP</b></li>`).join('')}</ul>
     ${report.some((r) => r.xp > 0) ? '<p class="hint">Spend experience in the hangar, from the mission board.</p>' : ''}`;
 }
 

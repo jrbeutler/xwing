@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { aiDecide } from '../src/index';
 import { apply, viewFor } from '../src/game';
 import { SHIP_TYPES } from '../src/content';
-import { OPERATIONS, findCampaignMission, missionAsFlown, newCampaign, prepareCrew, recordMission, withRoster } from '../src/campaign';
+import { OPERATIONS, findCampaignMission, missionAsFlown, missionBoard, newCampaign, prepareCrew, recordMission, withHangar, withRoster, type CampaignProgress } from '../src/campaign';
 import {
   TALENT_COST, applyReport, canPromote, freeTalentSlots, learnTalent, missionReport, promote, promoteCost, replacementInitiative,
   type RosterPilot,
@@ -13,6 +13,12 @@ import { missionGame, OFFICER_TAG } from '../src/training';
 import type { Command, GameState } from '../src/types';
 
 const mission = (id: string) => findCampaignMission(id)!;
+/** A campaign that has won the first mission on each board until Downed Pilot (op 7) is on the board. */
+function toDownedPilot(): CampaignProgress {
+  let c = newCampaign('X');
+  while (!missionBoard(c).some((m) => m.id === 'op3-rescue')) c = recordMission(c, missionBoard(c)[0].id, 'win');
+  return c;
+}
 const pilot = (over: Partial<RosterPilot> = {}): RosterPilot =>
   ({ id: 'p', name: 'P', initiative: 1, talents: [], xp: 0, kills: 0, missions: 0, status: 'active', joined: 0, ...over });
 
@@ -43,11 +49,23 @@ describe('the squadron', () => {
     expect(wing).toMatchObject({ name: c.roster![1].name, initiative: 1, rosterId: c.roster![1].id });
   });
 
-  it('a seat keeps its hull and upgrades', () => {
-    const { def } = missionAsFlown(mission('op4-assault'), newCampaign('X'));
-    expect(def.player[0]).toMatchObject({ shipType: 'kestrel', upgrades: ['shield-booster'], rosterId: 'officer' });
-    const javelin = missionAsFlown(mission('op1-listening-post'), newCampaign('X')).def.player;
-    expect(javelin.filter((e) => e.rosterId).map((e) => [e.shipType, e.pilotId])).toEqual([['javelin', 'lance-four'], ['javelin', 'lance-four']]);
+  it('a seat flies the hangar ship chosen for its pilot: its hull, gear and id', () => {
+    const c = withHangar(newCampaign('X'));
+    const [k1, k2] = c.hangar;
+    const { def } = missionAsFlown(mission('op4-assault'), c, ['officer', c.roster![1].id], [k2.id, k1.id]);
+    const seats = def.player.filter((e) => e.rosterId);
+    expect(seats.map((e) => [e.rosterId, e.hangarId, e.shipType])).toEqual([['officer', k2.id, 'kestrel'], [c.roster![1].id, k1.id, 'kestrel']]);
+    expect(seats[0].upgrades).toEqual(k2.upgrades);
+    // Without a valid choice (a ship twice), the defaults stand: every seat a different ship.
+    const fallback = missionAsFlown(mission('op4-assault'), c, ['officer', c.roster![1].id], [k1.id, k1.id]).def.player.filter((e) => e.rosterId);
+    expect(new Set(fallback.map((e) => e.hangarId)).size).toBe(2);
+  });
+
+  it('escort cargo and rescue survivors fly as allies, not seats', () => {
+    const { def } = missionAsFlown(mission('op1-supply-run'), newCampaign('X'));
+    expect(def.player.find((e) => e.name === 'Provision')).toMatchObject({ shipType: 'wayfarer' });
+    expect(def.player.find((e) => e.name === 'Provision')!.rosterId).toBeUndefined();
+    expect(def.player.filter((e) => e.rosterId)).toHaveLength(2);
   });
 
   it('ships added by earlier results: call-sign fighters are seats, named pilots and other classes stay allies', () => {
@@ -62,15 +80,14 @@ describe('the squadron', () => {
   });
 
   it('rescuing Kord adds her to the squadron, flying her own pilot card', () => {
-    let c = newCampaign('X');
-    c = recordMission(c, 'op1-raider-hunt', 'win');
-    c = recordMission(c, 'op2-hold-relay', 'win');
+    let c = toDownedPilot();
     expect(withRoster(c).roster.some((p) => p.id === 'story-kord')).toBe(false);
     c = recordMission(c, 'op3-rescue', 'win');
     const kord = c.roster!.find((p) => p.id === 'story-kord')!;
-    expect(kord).toMatchObject({ name: 'Ilse Kord', card: 'ilse-kord', initiative: 2, status: 'active', joined: 3, xp: 0 });
+    expect(kord).toMatchObject({ name: 'Ilse Kord', card: 'ilse-kord', initiative: 2, status: 'active', joined: 7, xp: 0 });
+    expect(withHangar(c).hangar.some((h) => h.name === 'Kord\'s Kestrel')).toBe(true);
     expect(c.roster!.filter((p) => p.id === 'story-kord')).toHaveLength(1);
-    // She flies the next mission by default (initiative 2 beats the rookies) with Steady Nerves.
+    // She flies by default (initiative 2 beats the rookies) with Steady Nerves.
     const m = mission('op4-hold');
     const { progress, crew } = prepareCrew(m, c);
     expect(crew).toContain('story-kord');
@@ -81,21 +98,16 @@ describe('the squadron', () => {
   });
 
   it('a lost rescue brings no one, and story pilots join only once', () => {
-    let c = newCampaign('X');
-    c = recordMission(c, 'op1-raider-hunt', 'win');
-    c = recordMission(c, 'op2-hold-relay', 'win');
+    const c = toDownedPilot();
     expect(recordMission(c, 'op3-rescue', 'loss').roster!.some((p) => p.id === 'story-kord')).toBe(false);
     const won = recordMission(c, 'op3-rescue', 'win');
     expect(withRoster(withRoster(won)).roster.filter((p) => p.id === 'story-kord')).toHaveLength(1);
   });
 
   it('saves from before story pilots get Kord if she was rescued', () => {
-    let c = newCampaign('X');
-    c = recordMission(c, 'op1-raider-hunt', 'win');
-    c = recordMission(c, 'op2-hold-relay', 'win');
-    c = recordMission(c, 'op3-rescue', 'win');
+    const c = recordMission(toDownedPilot(), 'op3-rescue', 'win');
     const old = { ...c, roster: c.roster!.filter((p) => p.id !== 'story-kord') }; // as an older save has it
-    expect(withRoster(old).roster.find((p) => p.id === 'story-kord')).toMatchObject({ name: 'Ilse Kord', joined: 3 });
+    expect(withRoster(old).roster.find((p) => p.id === 'story-kord')).toMatchObject({ name: 'Ilse Kord', joined: 7 });
   });
 
   it('the player can choose who flies', () => {
@@ -108,18 +120,18 @@ describe('the squadron', () => {
   it('replacements join when too few pilots are fit to fly, better trained in later acts', () => {
     const c = newCampaign('X');
     const hurt = { ...c, roster: c.roster!.map((p) => (p.officer ? p : { ...p, injuredUntil: 2 })) };
-    const { progress, crew } = prepareCrew(mission('op1-supply-run'), hurt);
-    expect(progress.roster!.length).toBe(4 + 2); // three seats: the officer and two replacements
-    expect(crew).toHaveLength(3);
+    const { progress, crew } = prepareCrew(mission('op1-raider-hunt'), hurt);
+    expect(progress.roster!.length).toBe(4 + 1); // two seats: the officer and one replacement
+    expect(crew).toHaveLength(2);
     expect(crew.every((id) => !['pilot-0', 'pilot-1', 'pilot-2'].includes(id))).toBe(true);
-    expect([0, 3, 4, 6, 7, 9].map(replacementInitiative)).toEqual([1, 1, 2, 2, 3, 3]);
+    expect([0, 9, 10, 19, 20, 29].map(replacementInitiative)).toEqual([1, 1, 2, 2, 3, 3]); // one step an act
   });
 });
 
 /** A finished mission, staged: the battle lasted `rounds`, and each roster ship came home, retreated or was shot down. */
 function staged(result: 'win' | 'loss', rounds: number, fates: ('home' | number | 'down')[]): GameState {
   // 'down': shot down and picked up by the medic.
-  const { def } = missionAsFlown(mission('op1-supply-run'), newCampaign('X'));
+  const { def } = missionAsFlown(mission('op4-ironjaw'), newCampaign('X')); // three seats
   const g = missionGame(def, 1);
   g.round = rounds;
   g.mission!.result = result;

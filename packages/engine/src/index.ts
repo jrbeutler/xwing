@@ -17,3 +17,4 @@ export * from './roster';
 export * from './rescue';
 export * from './threat';
 export * from './templates';
+export * from './hangar';

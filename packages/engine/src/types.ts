@@ -270,6 +270,8 @@ export interface ShipState {
   tags?: string[];
   /** The campaign roster pilot flying this ship. */
   rosterId?: string;
+  /** The campaign hangar airframe this ship is. */
+  hangarId?: string;
   /** In a mission: the round this ship flew off the table (a retreat; it is also out of play, `destroyed`). */
   fled?: number;
   /** Withdrew when the player won (the recovery phase): out of play, not destroyed by anyone. */

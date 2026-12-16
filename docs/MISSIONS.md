@@ -264,6 +264,8 @@ Earned per mission, by pilots who come home:
 - **Later**: enemy pilots eject too; the medic picks them up as prisoners (intel, prisoner exchanges).
 
 ### The longer campaign
+(Superseded by `CAMPAIGN.md`: thirty operations in three acts, with the hangar, the armory and the gear schedule.)
+
 | Act | Operations | Story |
 |---|---|---|
 | I: Outer Reach | 1-4 | The current arc; its Showdown ends Act I, not the campaign |

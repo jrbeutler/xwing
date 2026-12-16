@@ -9,8 +9,12 @@ import {
   type StoryPilot,
 } from './roster';
 import { MEDIC_TAG } from './rescue';
+import { applyGrant, defaultShips, loadoutCost, startingHangar, withReplacementShips, type Grant, type HangarShip } from './hangar';
+import { UPGRADES } from './content';
+import { hullOf } from './squad';
 import { applyThreat, threatLevel } from './threat';
 import { rescue as rescueTemplate } from './templates';
+import { OP3, OP4, OP5, OP6, OP8, OP9 } from './act1';
 import { OFFICER_TAG, type MissionDef } from './training';
 import type { Zone } from './types';
 
@@ -26,10 +30,10 @@ export interface CampaignMission extends MissionDef {
   needs?: string[];
   /** On the board only when any one of these flags is set. */
   needsAny?: string[];
-  /** Flags set by the result, what the debriefing says, and named pilots who join the squadron. */
-  outcome: Record<'win' | 'loss', { flags: string[]; text: string; joins?: StoryPilot[] }>;
+  /** Flags set by the result, what the debriefing says, named pilots who join, and gear or ships it grants. */
+  outcome: Record<'win' | 'loss', { flags: string[]; text: string; joins?: StoryPilot[]; grant?: Grant }>;
   /** Forces that join (or stay away) when an earlier result set one of `any` (the briefing shows `note`). */
-  extras?: { any: string[]; note: string; player?: SquadEntry[]; enemy?: SquadEntry[]; fewerEnemies?: number }[];
+  extras?: { any: string[]; unless?: string[]; note: string; player?: SquadEntry[]; enemy?: SquadEntry[]; fewerEnemies?: number }[];
 }
 
 export interface Operation {
@@ -39,6 +43,8 @@ export interface Operation {
   /** Command's words above the board. `{officer}` is the officer's name. */
   intro: string;
   missions: CampaignMission[];
+  /** Gear and ships the squadron gets as the operation begins (whichever mission it flies), with a coach tip. */
+  grant?: Grant;
 }
 
 export interface CampaignRecord { op: string; mission: string; result: 'win' | 'loss' }
@@ -47,7 +53,11 @@ export interface CampaignRecord { op: string; mission: string; result: 'win' | '
  * the squadron (`roster`, with `recruited` counting every pilot who has joined; absent in saves from before the
  * roster, and filled in by `withRoster`).
  */
-export interface CampaignProgress { officer: string; flags: string[]; history: CampaignRecord[]; roster?: RosterPilot[]; recruited?: number }
+export interface CampaignProgress {
+  officer: string; flags: string[]; history: CampaignRecord[]; roster?: RosterPilot[]; recruited?: number;
+  /** The squadron's ships, the gear it has been issued, ships ever built (for ids), and the grants received. */
+  hangar?: HangarShip[]; armory?: string[]; built?: number; granted?: string[];
+}
 
 const N = Math.PI / 2, S = -Math.PI / 2;
 const at = (x: number, y: number, h: number) => ({ x, y, h });
@@ -70,10 +80,11 @@ const javelin = (x: number, name: string, extra: Partial<SquadEntry> = {}): Squa
 /** Fields every campaign mission shares: the full rules, a number from its operation. */
 const base = (op: number) => ({ number: op, ruleset: FULL_RULES });
 
-export const OPERATIONS: Operation[] = [
+const HAND_BUILT: Operation[] = [
   {
     id: 'op-1', number: 1, title: 'First Command',
     intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. Three jobs need doing and you have the pilots for one. Choose.',
+    grant: { upgrades: ['hull-plating'], note: 'Your Kestrels are fitted with Hull Plating: +1 hull. Gear lives in the hangar, where you can refit your ships between missions.' },
     missions: [
       {
         ...base(1), id: 'op1-supply-run', title: 'Supply Run', teaches: 'Escort', difficulty: 1,
@@ -138,6 +149,10 @@ export const OPERATIONS: Operation[] = [
   {
     id: 'op-2', number: 2, title: 'Pressure',
     intro: 'Good work out there, {officer}. The Syndicate noticed you. Keep the pressure on before they regroup.',
+    grant: {
+      upgrades: ['shield-booster'], ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
+      note: 'Two Javelin interceptors join your hangar: faster than a Kestrel, with slots for missiles, droids and sensors. Shield Booster: +1 shield. Choose who flies what before each mission.',
+    },
     missions: [
       {
         ...base(2), id: 'op2-depot-strike', title: 'Depot Strike', teaches: 'Strike', difficulty: 2, needs: ['intel'],
@@ -214,11 +229,15 @@ export const OPERATIONS: Operation[] = [
     ],
   },
   {
-    id: 'op-3', number: 3, title: 'Counterstrike',
+    id: 'op-7', number: 7, title: 'Counterstrike',
+    grant: {
+      upgrades: ['autocannon', 'patch-droid'],
+      note: 'An Autocannon (Kestrels) fires 2 dice at range 1-2 and the defender rolls 1 fewer dodge. A Patch Droid lets your Repair action fix any face-up damage card.',
+    },
     intro: '{officer}, the Syndicate is massing for a push. We hit them first, or we help those already caught in it.',
     missions: [
       {
-        ...base(3), id: 'op3-blockade', title: 'Run the Blockade', teaches: 'Breakthrough', difficulty: 2,
+        ...base(7), id: 'op3-blockade', title: 'Run the Blockade', teaches: 'Breakthrough', difficulty: 2,
         summary: 'Get two ships through a raider blockade.',
         stakes: 'Ships through the blockade can warn the stations beyond it.',
         intro: 'Three raiders hold the gap. Get two of your ships through and the stations past it get our warning.',
@@ -234,7 +253,7 @@ export const OPERATIONS: Operation[] = [
         },
       },
       {
-        ...base(3), id: 'op3-rescue', title: 'Downed Pilot', teaches: 'Rescue', difficulty: 3,
+        ...base(7), id: 'op3-rescue', title: 'Downed Pilot', teaches: 'Rescue', difficulty: 3,
         summary: 'A damaged friendly fighter is limping home with raiders on its tail.',
         stakes: 'An experienced pilot, if you get them home.',
         intro: 'Captain Kord\'s fighter is crippled and heading for us with raiders closing. Bring her home.',
@@ -255,12 +274,13 @@ export const OPERATIONS: Operation[] = [
           win: {
             flags: ['kord-rescued'], text: 'Kord is home, patched up and asking to fly with you. Captain Ilse Kord joins your squadron.',
             joins: [{ id: 'story-kord', pilotId: 'ilse-kord', name: 'Ilse Kord' }],
+            grant: { ships: [{ hull: 'kestrel', name: 'Kord\'s Kestrel' }], note: 'Kord\'s Kestrel, repaired, joins your hangar.' },
           },
           loss: { flags: [], text: 'Kord didn\'t make it. Her squadron will remember.' },
         },
       },
       {
-        ...base(3), id: 'op3-ace', title: 'The Syndicate Ace', teaches: 'Duel', difficulty: 3, needsAny: ['raiders-bold', 'bombers-loose', 'relay-lost'],
+        ...base(7), id: 'op3-ace', title: 'The Syndicate Ace', teaches: 'Duel', difficulty: 3, needsAny: ['raiders-bold', 'bombers-loose', 'relay-lost'],
         summary: 'The raiders\' best pilot is hunting for you. Meet her on your terms.',
         stakes: 'Kill the ace and the raiders lose their nerve.',
         intro: 'Syl Ketch, the Syndicate\'s favourite ace, has asked for you by name. She brings one wingman. So do you.',
@@ -278,33 +298,36 @@ export const OPERATIONS: Operation[] = [
     ],
   },
   {
-    id: 'op-4', number: 4, title: 'Showdown',
+    id: 'op-10', number: 10, title: 'Showdown',
     intro: 'This is it, {officer}. The Syndicate is throwing everything it has left at the outpost. How we fight it is your call.',
     missions: [
       {
-        ...base(4), id: 'op4-assault', title: 'Final Assault', teaches: 'All-out battle', difficulty: 3,
+        ...base(10), id: 'op4-assault', title: 'Final Assault', teaches: 'All-out battle', difficulty: 3,
         summary: 'Meet the raiders head-on and destroy their squadron.',
         stakes: 'Win and the Outer Reach is safe.',
         intro: 'Their whole squadron, led by Mara Venn. Everything you have done out here comes down to this.',
         briefing: ['Destroy the raider squadron. What you did earlier in the campaign decides who flies with you, and against you.'],
         obstacles: field(4101),
-        player: [lead(380, { upgrades: ['shield-booster'] }), wing(540, 'Wingmate', { upgrades: ['hull-plating'] })],
+        player: [lead(380), wing(540, 'Wingmate')],
         enemy: [wasp(380, 'Mara Venn', { pilotId: 'mara-venn' }), javelin(540, 'Raider 2')],
         extras: [
           { any: ['supplies', 'supplies-recovered'], note: 'The outpost crews repaired a third fighter for you.', player: [wing(220, 'Repaired Kestrel')] },
           { any: ['kord-rescued'], note: 'Kord\'s Kestrel is back in service: one more ship for your squadron.', player: [wing(694, 'Kord\'s Kestrel')] },
           { any: ['raiders-bold'], note: 'The raiders are bold after your first hunt: an extra Wasp joins them.', enemy: [wasp(220, 'Raider 3')] },
-          { any: ['bombers-loose'], note: 'The bombers from the depot fly with them.', enemy: [{ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(694, 854, S), name: 'Bomber' }] },
+          { any: ['bombers-loose'], unless: ['bombers-caught'], note: 'The bombers from the depot fly with them.', enemy: [{ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(694, 854, S), name: 'Bomber' }] },
+          { any: ['ironjaw-loose'], note: 'Ironjaw is back, patched up, leading the raid.', enemy: [{ pilotId: 'hauler-three', shipType: 'bulwark', pose: at(457, 760, S), name: 'Ironjaw' }] },
+          { any: ['raid-spoiled'], note: 'Your spoiling attack cost them a ship.', fewerEnemies: 1 },
+          { any: ['miners-saved'], note: 'The miners you saved fly a Kestrel with you.', player: [wing(140, 'Miners\' Kestrel')] },
         ],
         objectives: [{ id: 'final', label: 'Destroy the raider squadron', kind: 'destroy' }],
         maxRounds: 14,
         outcome: {
-          win: { flags: ['victory'], text: 'The Syndicate squadron is broken. The Outer Reach is safe, for now, and it is yours to watch over.' },
-          loss: { flags: ['defeat'], text: 'The raiders won the day. The outpost will hold, barely, and the war out here is far from over.' },
+          win: { flags: ['victory', 'act1-won'], text: 'The Syndicate squadron is broken. The Outer Reach is safe, for now. Act I is over: the fight moves into Syndicate space.' },
+          loss: { flags: ['defeat', 'act1-lost'], text: 'The raiders won the day. The outpost will hold, barely, and the war out here is far from over.' },
         },
       },
       {
-        ...base(4), id: 'op4-hold', title: 'Defend the Outpost', teaches: 'Last stand', difficulty: 2,
+        ...base(10), id: 'op4-hold', title: 'Defend the Outpost', teaches: 'Last stand', difficulty: 2,
         summary: 'Hold the line in front of the outpost until its guns are ready.',
         stakes: 'Survive and the outpost\'s guns finish the raid.',
         intro: 'The outpost\'s big guns need eight rounds to power up. Keep the raiders off it until then.',
@@ -317,27 +340,36 @@ export const OPERATIONS: Operation[] = [
           { any: ['kord-rescued'], note: 'Kord\'s Kestrel is back in service: one more ship for your squadron.', player: [wing(694, 'Kord\'s Kestrel')] },
           { any: ['ace-down'], note: 'With Ketch gone, one raider lost its nerve and stayed home.', fewerEnemies: 1 },
           { any: ['raiders-bold'], note: 'The raiders are bold: an extra Javelin joins them.', enemy: [javelin(220, 'Raider 4')] },
+          { any: ['early-warning'], note: 'Your buoys saw them coming: the outpost\'s guns are ready a round early.', fewerEnemies: 1 },
+          { any: ['ironjaw-loose'], note: 'Ironjaw is back, patched up, leading the raid.', enemy: [{ pilotId: 'hauler-three', shipType: 'bulwark', pose: at(760, 840, S), name: 'Ironjaw' }] },
         ],
         objectives: [{ id: 'hold', label: 'Survive until the end of round 8', kind: 'survive', rounds: 8 }],
         maxRounds: 8,
         outcome: {
-          win: { flags: ['victory'], text: 'The outpost\'s guns opened up and the raid broke against them. The Outer Reach is safe, for now.' },
-          loss: { flags: ['defeat'], text: 'The raiders overran the defence. The outpost holds, barely, and the war out here is far from over.' },
+          win: { flags: ['victory', 'act1-won'], text: 'The outpost\'s guns opened up and the raid broke against them. The Outer Reach is safe, for now. Act I is over.' },
+          loss: { flags: ['defeat', 'act1-lost'], text: 'The raiders overran the defence. The outpost holds, barely, and the war out here is far from over.' },
         },
       },
     ],
   },
 ];
 
+/** The campaign's operations in order: Act I (docs/CAMPAIGN.md), the hand-built set pieces and the new ones. */
+export const OPERATIONS: Operation[] = (() => {
+  const [op1, op2, op7, op10] = HAND_BUILT;
+  return [op1, op2, OP3, OP4, OP5, OP6, op7, OP8, OP9, op10];
+})();
+
 /** Earlier results' extras: ships added to either side, or the opposition's last ships left out. */
 function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[]; enemy: SquadEntry[]; notes: string[]; seats: number[] } {
   let player = [...m.player], enemy = [...m.enemy];
-  // The mission's own player ships are the squadron's seats; ships added by earlier results are seats too if
-  // they are call-sign fighters, and allies (named pilots, other classes) otherwise.
-  const seats = player.map((_, i) => i);
+  // The mission's own player ships are the squadron's seats, except ships the objectives are about (tagged:
+  // cargo, a survivor), which fly as allies. Ships added by earlier results are seats too if they are
+  // call-sign fighters, and allies (named pilots, other classes) otherwise.
+  const seats = player.flatMap((e, i) => ((e.tags ?? []).some((t) => t !== OFFICER_TAG) ? [] : [i]));
   const notes: string[] = [];
   for (const x of m.extras ?? []) {
-    if (!x.any.some((f) => flags.includes(f))) continue;
+    if (!x.any.some((f) => flags.includes(f)) || x.unless?.some((f) => flags.includes(f))) continue;
     notes.push(x.note);
     if (x.player) {
       x.player.forEach((e, i) => { if (isSeat(e)) seats.push(player.length + i); });
@@ -349,7 +381,32 @@ function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[
   return { player, enemy, notes, seats };
 }
 
-export const newCampaign = (officer: string): CampaignProgress => ({ officer, flags: [], history: [], ...startingRoster(officer) });
+export const newCampaign = (officer: string): CampaignProgress => withHangar({ officer, flags: [], history: [], ...startingRoster(officer) });
+
+/**
+ * The progress with its hangar and armory, every grant earned so far applied once: each operation's as it
+ * begins, each flown mission's result's. Saves from before the hangar get the starting ships and everything
+ * their history earned.
+ */
+export function withHangar<T extends CampaignProgress>(p: T): T & { hangar: HangarShip[]; armory: string[]; built: number; granted: string[] } {
+  let st = p.hangar ? { hangar: p.hangar, armory: p.armory ?? [], built: p.built ?? p.hangar.length } : { ...startingHangar(), armory: [] as string[] };
+  const granted = new Set(p.granted ?? []);
+  const give = (key: string, g: Grant | undefined, at: number) => {
+    if (!g || granted.has(key)) return;
+    granted.add(key);
+    st = applyGrant(st, g, at);
+  };
+  const last = Math.min(p.history.length, OPERATIONS.length - 1);
+  for (let i = 0; i <= last; i++) {
+    give(`op:${OPERATIONS[i].id}`, OPERATIONS[i].grant, i);
+    const h = p.history[i];
+    if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, i + 1);
+  }
+  return { ...p, ...st, granted: [...granted] };
+}
+
+/** What the current operation issued, for the board and the briefing's coach tip. */
+export const currentGrant = (p: CampaignProgress): Grant | undefined => currentOperation(p)?.grant;
 
 /** The progress with a squadron: saves from before the roster get the starting one. */
 export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } => {
@@ -435,32 +492,65 @@ function withMedic(player: SquadEntry[]): SquadEntry[] {
 /** How many ships of a board mission the squadron flies (its seats), as earlier results shape it. */
 export const seatCount = (m: CampaignMission, p: CampaignProgress) => applyExtras(m, p.flags).seats.length;
 
+/** The seats' hulls in the order pilots fill them: the officer's seat first (if the officer flies), then the rest. */
+function seatHulls(player: SquadEntry[], seats: number[], officerFlies: boolean): string[] {
+  const off = officerFlies ? seats.find((i) => player[i].tags?.includes(OFFICER_TAG)) : undefined;
+  return [...(off !== undefined ? [off] : []), ...seats.filter((i) => i !== off)].map((i) => hullOf(player[i]));
+}
+
 /**
- * Get the squadron ready for a board mission: replacements join if too few pilots are fit to fly its seats.
- * Returns the progress to save, and who flies by default.
+ * Get the squadron ready for a board mission: replacement pilots join if too few are fit to fly its seats, and
+ * standard Kestrels if the hangar is short of ships. Returns the progress to save, who flies by default, and
+ * the ship each of them flies by default (hangar ids, in crew order).
  */
-export function prepareCrew(m: CampaignMission, p: CampaignProgress): { progress: CampaignProgress; seats: number; crew: string[] } {
-  const r = withRoster(p);
+export function prepareCrew(m: CampaignMission, p: CampaignProgress): { progress: CampaignProgress; seats: number; crew: string[]; ships: string[] } {
+  const r = withHangar(withRoster(p));
   const seats = seatCount(m, r), at = r.history.length;
   const { roster, recruited } = withReplacements(r.roster, r.recruited, at, seats);
-  return { progress: { ...r, roster, recruited }, seats, crew: defaultCrew(roster, at, seats) };
+  const { hangar, built } = withReplacementShips(r.hangar, r.built, seats);
+  const crew = defaultCrew(roster, at, seats);
+  const { player, seats: seatIdx } = applyExtras(m, r.flags);
+  const officerFlies = crew.some((id) => roster.find((x) => x.id === id)?.officer);
+  return { progress: { ...r, roster, recruited, hangar, built }, seats, crew, ships: defaultShips(hangar, seatHulls(player, seatIdx, officerFlies)) };
+}
+
+/** The coach tip for gear issued this operation: what each new item does, on the first round. */
+function gearTip(g: Grant | undefined) {
+  const items = (g?.upgrades ?? []).map((u) => UPGRADES[u]).filter(Boolean);
+  if (!items.length && !g?.ships?.length) return [];
+  const lines = items.map((u) => `${u.name}: ${u.text ?? ''}`);
+  return [{ on: { roundStart: 1 }, message: { title: 'New gear', text: [g!.note, ...lines].join(' ') } }];
 }
 
 /**
  * A board mission as it will be flown: earlier results add (or remove) ships, and roster pilots fly the seats
- * (`crew`, roster ids, the officer first; by default the officer and the best wingmen fit to fly). `notes` says
- * what changed.
+ * (`crew`, roster ids, the officer first; by default the officer and the best wingmen fit to fly) in hangar
+ * ships (`ships`, hangar ids in crew order; by default the best match for each seat). `notes` says what changed.
  */
-export function missionAsFlown(m: CampaignMission, p: CampaignProgress, crew?: string[]): { def: MissionDef; notes: string[] } {
+export function missionAsFlown(m: CampaignMission, p: CampaignProgress, crew?: string[], ships?: string[]): { def: MissionDef; notes: string[] } {
   const { player, enemy, notes, seats } = applyExtras(m, p.flags);
-  const r = withRoster(p);
+  const r = withHangar(withRoster(p));
   const ids = crew ?? defaultCrew(r.roster, r.history.length, seats.length);
   const pilots = ids.map((id) => r.roster.find((x) => x.id === id)).filter((x): x is RosterPilot => !!x);
+  // Ships: the ones chosen if they are all different hangar ships, else the defaults.
+  const officerFlies = pilots.some((x) => x.officer);
+  const chosen = ships && ships.length === pilots.length && new Set(ships).size === ships.length && ships.every((id) => r.hangar.some((h) => h.id === id))
+    ? ships : defaultShips(r.hangar, seatHulls(player, seats, officerFlies));
+  const shipFor = new Map<string, HangarShip>();
+  pilots.forEach((x, i) => { const h = r.hangar.find((s) => s.id === chosen[i]); if (h) shipFor.set(x.id, h); });
   const held = m.id.startsWith('rescue-') ? awaitingRescue(r) : [];
   if (held.length) notes.unshift(`Held aboard the barge: ${held.map((x) => x.name).join(', ')}.`);
-  // The Syndicate answers how far the campaign has come and who is flying.
-  const threat = applyThreat(enemy, threatLevel(r.history.length, pilots));
-  return { def: { ...m, player: withMedic(crewShips(player, seats, pilots)), enemy: threat.enemy }, notes: [...notes, ...threat.notes] };
+  // The Syndicate answers how far the campaign has come, who is flying and what they carry.
+  const gear = [...shipFor.values()].reduce((a, h) => a + loadoutCost(h), 0);
+  const threat = applyThreat(enemy, threatLevel(r.history.length, pilots, gear));
+  const isBoard = currentOperation(r)?.missions.includes(m) ?? false;
+  return {
+    def: {
+      ...m, player: withMedic(crewShips(player, seats, pilots, shipFor)), enemy: threat.enemy,
+      triggers: [...(isBoard ? gearTip(currentGrant(r)) : []), ...(m.triggers ?? [])],
+    },
+    notes: [...notes, ...threat.notes],
+  };
 }
 
 /**
@@ -471,17 +561,20 @@ export function recordMission(p: CampaignProgress, missionId: string, result: 'w
   const op = currentOperation(p);
   const m = missionBoard(p).find((x) => x.id === missionId);
   if (!op || !m) return p;
-  const r = withRoster(p), at = r.history.length;
+  const r = withHangar(withRoster(p)), at = r.history.length;
+  // Ships shot down are lost with their loadout (the gear stays in the armory).
+  const downed = new Set(report.filter((x) => x.shipId && (x.outcome === 'rescued' || x.outcome === 'lost' || x.outcome === 'captured')).map((x) => x.shipId!));
   // Pilots captured last mission: a won rescue brings them home (injured); anything else, and they are lost.
   const freed = missionId.startsWith('rescue-') && result === 'win';
   const roster = applyReport(r.roster, report, at).map((x) => (x.status === 'captured' && x.capturedAt === at - 1
     ? (freed ? { ...x, status: 'active' as const, capturedAt: undefined, ...(x.officer ? {} : { injuredUntil: at + 2 }) } : { ...x, status: 'lost' as const })
     : x));
   const history = [...p.history, { op: op.id, mission: m.id, result }];
-  return {
+  return withHangar({ // the result's grant, and the next operation's
     ...r,
     roster: withStoryPilots(roster, history), // named pilots this result brings in
+    hangar: r.hangar.filter((x) => !downed.has(x.id)),
     flags: [...new Set([...p.flags, ...m.outcome[result].flags])],
     history,
-  };
+  });
 }

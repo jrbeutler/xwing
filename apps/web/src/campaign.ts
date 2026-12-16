@@ -5,7 +5,8 @@ import {
   OPERATIONS, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
-  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot,
+  withHangar, currentGrant, gearFor, fitProblem, fitGear, removeGear, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
+  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip,
 } from '@xw/engine';
 import { ask } from './dialog';
 
@@ -47,6 +48,7 @@ export function recordCampaign(id: string, result: 'win' | 'loss', report: Pilot
   const p = loadProgress();
   if (p.campaign) saveProgress({ ...p, campaign: recordMission(p.campaign, id, result, report) });
   chosenCrew = undefined;
+  chosenShips = undefined;
 }
 /** The squadron as it stands (for the debrief). */
 export const currentRoster = (): RosterPilot[] => { const c = loadProgress().campaign; return c ? withRoster(c).roster : []; };
@@ -231,6 +233,7 @@ function openBoard(p: Progress, go: CampaignNav) {
   const { root, close } = overlay('campaign', `
     <div class="setup-head"><h1>Operation ${op.number}: ${esc(op.title)}</h1><button class="opt mini" id="cp-back">Back</button></div>
     <p class="quote">"${named(op.intro)}"<span class="hint"> Command</span></p>
+    ${currentGrant(c) ? `<p class="hint note grant">🔧 New for this operation: ${esc(currentGrant(c)!.note)}</p>` : ''}
     <p class="hint">Choose one mission. The others go away once you fly it.</p>
     <ul class="board">${missionBoard(c).map(card).join('')}</ul>
     ${squadronLine(c)}
@@ -257,8 +260,9 @@ const talentName = (id: string) => UPGRADES[id]?.name ?? id;
 function squadronLine(c: CampaignProgress) {
   const r = withRoster(c).roster.filter((p) => p.status === 'active');
   const spend = r.filter(canSpend).length;
+  const ships = withHangar(c).hangar.length;
   return `<div class="squadron-line">
-    <span>Squadron: ${r.length} pilots${spend ? ` · <b class="xp">${spend} can train</b>` : ''}</span>
+    <span>Squadron: ${r.length} pilots · ${ships} ship${ships === 1 ? '' : 's'}${spend ? ` · <b class="xp">${spend} can train</b>` : ''}</span>
     <button class="${spend ? 'go' : 'opt'} mini" id="cp-hangar">Hangar</button>
   </div>`;
 }
@@ -279,10 +283,37 @@ function pilotStats(p: RosterPilot) {
   return `<span class="hint">Initiative ${p.initiative} · ${esc(talents)}${signature} · ${p.xp} XP · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</span>`;
 }
 
-/** The hangar: each pilot's record, and their experience spent on initiative or talents. */
+const gearName = (id: string) => UPGRADES[id]?.name ?? id;
+const hullName = (hull: string) => SHIP_TYPES[hull]?.name ?? hull;
+/** A ship's line: its hull and loadout. */
+const shipSummary = (h: HangarShip) => `${hullName(h.hull)}${h.upgrades.length ? ` · ${h.upgrades.map(gearName).join(', ')}` : ' · no gear'}`;
+
+/** The hangar ship whose fitting list is open (kept open across refits). */
+let openShip: string | undefined;
+
+/** One ship in the hangar: its loadout (each item can come off) and the armory's gear that fits it. */
+function shipRow(h: HangarShip, armory: string[], at: number) {
+  const limit = requisitionLimit(h, at), used = loadoutCost(h);
+  const chips = h.upgrades.map((u) => `<span class="gear-chip">${esc(gearName(u))} <small>${gearCost(u, h.hull)}</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
+  const options = gearFor(h, armory).filter((u) => !h.upgrades.includes(u));
+  const free = emptySlots(h);
+  const list = options.length
+    ? `<details class="talents" data-ship="${h.id}" ${openShip === h.id ? 'open' : ''}><summary>Fit gear${free.length ? ` · free slots: ${esc(free.join(', '))}` : ' · every slot is full'}</summary><ul>${options.map((u) => {
+      const why = fitProblem(h, u, armory, at);
+      return `<li><button class="choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)}</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></button></li>`;
+    }).join('')}</ul></details>`
+    : '<span class="hint">Nothing in the armory fits this ship yet.</span>';
+  return `<li class="pilot-row ship-row">
+    <div class="pilot-head"><b>${esc(h.name)}</b><span class="hint">${esc(hullName(h.hull))} · gear ${used} of ${limit} pts</span></div>
+    <div class="gear-chips">${chips || '<span class="hint">No gear fitted.</span>'}</div>
+    ${list}
+  </li>`;
+}
+
+/** The hangar: each pilot's record and experience to spend, then the squadron's ships and their gear. */
 function openHangar(go: CampaignNav) {
   const p = loadProgress();
-  const c = withRoster(p.campaign!);
+  const c = withHangar(withRoster(p.campaign!));
   const at = c.history.length;
   const row = (x: RosterPilot) => {
     const why = unfitReason(x, at);
@@ -305,66 +336,108 @@ function openHangar(go: CampaignNav) {
       Spend it on initiative (twice the new value) or on talents (${TALENT_COST} XP; one slot at initiative 3, a second at 5).
       Pilots shot down eject; picked up by the medic, they sit out one mission to recover.</p>
     <ul class="pilot-list">${active.map(row).join('')}</ul>
-    ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map(row).join('')}</ul>` : ''}`);
+    ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map(row).join('')}</ul>` : ''}
+    <h2 id="cp-ships">Ships</h2>
+    <p class="hint">Fit gear from the armory to any ship with a free slot for it, up to the ship's requisition limit (gear points). A ship shot down is lost with its loadout,
+      but the gear stays in the armory. Standard Kestrels arrive if you run short of ships.</p>
+    <ul class="pilot-list">${c.hangar.map((h) => shipRow(h, c.armory, at)).join('')}</ul>
+    <p class="hint">Armory: ${c.armory.length ? esc(c.armory.map(gearName).join(', ')) : 'empty'}.</p>`);
   const save = (roster: RosterPilot[]) => { saveProgress({ ...loadProgress(), campaign: { ...c, roster } }); close(); openHangar(go); };
+  const saveShips = (hangar: HangarShip[]) => {
+    const y = root.scrollTop;
+    saveProgress({ ...loadProgress(), campaign: { ...c, hangar } });
+    close();
+    openHangar(go);
+    const again = document.getElementById('campaign');
+    if (again) again.scrollTop = y;
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; saveShips(fitGear(c.hangar, b.dataset.fit!, b.dataset.gear!, c.armory, at)); }; });
+  root.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; saveShips(removeGear(c.hangar, b.dataset.unfit!, b.dataset.gear!)); }; });
+  root.querySelectorAll<HTMLDetailsElement>('details[data-ship]').forEach((d) => { d.ontoggle = () => { if (d.open) openShip = d.dataset.ship; else if (openShip === d.dataset.ship) openShip = undefined; }; });
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); openCampaign(go); };
   root.querySelectorAll<HTMLButtonElement>('[data-promote]').forEach((b) => { b.onclick = () => save(promote(c.roster, b.dataset.promote!)); });
   root.querySelectorAll<HTMLButtonElement>('[data-learn]').forEach((b) => { b.onclick = () => save(learnTalent(c.roster, b.dataset.learn!, b.dataset.talent!)); });
   root.querySelector<HTMLButtonElement>('#cp-back')!.focus();
 }
 
-/** The pilots picked for the mission being briefed (roster ids, officer first). */
+/** The pilots picked for the mission being briefed (roster ids, officer first), and their ships (hangar ids, same order). */
 let chosenCrew: string[] | undefined;
+let chosenShips: string[] | undefined;
 
-/** Before the briefing: who flies. The officer always does; the player picks wingmen for the other seats. */
+/** Before the briefing: who flies, in which ship. The officer always does; the player picks wingmen for the other seats. */
 function openCrew(m: CampaignMission, go: CampaignNav) {
   const before = loadProgress();
-  const had = withRoster(before.campaign!).roster.length;
-  const { progress, seats, crew } = prepareCrew(m, before.campaign!);
+  const had = withRoster(before.campaign!).roster.length, hadShips = withHangar(before.campaign!).hangar.length;
+  const { progress, seats, crew, ships } = prepareCrew(m, before.campaign!);
   saveProgress({ ...before, campaign: progress });
-  const roster = progress.roster!, at = progress.history.length;
+  const roster = progress.roster!, hangar = progress.hangar!, at = progress.history.length;
   const officerFlies = roster.some((x) => x.officer && canFly(x, at));
-  const joined = roster.slice(had);
-  const picked = new Set(chosenCrew?.length === seats && chosenCrew.every((id) => roster.some((x) => x.id === id && canFly(x, at))) ? chosenCrew : crew);
-  const { def } = missionAsFlown(m, progress, [...picked]);
-  const seatShips = def.player.filter((e) => e.rosterId).map((e) => SHIP_TYPES[e.shipType ?? 'kestrel'].name);
+  const joined = roster.slice(had), newShips = hangar.slice(hadShips);
+  const keep = chosenCrew?.length === seats && chosenCrew.every((id) => roster.some((x) => x.id === id && canFly(x, at)));
+  const picked = new Set(keep ? chosenCrew : crew);
+  // Each picked pilot's ship: the last choice if it still stands, else the default for their seat.
+  const shipOf = new Map<string, string>();
+  const order = keep ? chosenCrew! : crew, given = keep && chosenShips?.length === order.length ? chosenShips : ships;
+  order.forEach((id, i) => { if (given[i] && hangar.some((h) => h.id === given[i])) shipOf.set(id, given[i]); });
+  const freeShip = () => hangar.find((h) => ![...shipOf.values()].includes(h.id))?.id;
+  for (const id of picked) if (!shipOf.has(id)) { const f = freeShip(); if (f) shipOf.set(id, f); }
   const { root, close } = overlay('campaign', `
     <div class="setup-head"><h1>${esc(m.title)}: who flies?</h1><button class="opt mini" id="cp-back">Back</button></div>
-    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew (${esc(seatShips.join(', '))}). ${officerFlies ? `You fly one of them; pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
+    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerFlies ? `You fly one of them; pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
+      Choose each pilot's ship from the hangar. Your pilots are fighter pilots: in a bomber or freighter they fly at 1 lower initiative.
       Your medic ship flies with you. Pilots shot down eject: the medic has ${POD_LIFE} rounds to pick them up, or they are lost (captured, if the mission is lost).</p>
     ${joined.length ? `<p class="hint note">Replacements joined the squadron: ${joined.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
-    <ul class="pilot-list">${roster.filter((x) => x.status === 'active').map((x) => {
+    ${newShips.length ? `<p class="hint note">Standard Kestrels arrived to fill the hangar: ${newShips.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
+    <ul class="pilot-list" id="cp-pilots"></ul>
+    <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">Briefing</button></div>`);
+  const list = root.querySelector<HTMLElement>('#cp-pilots')!;
+  const count = root.querySelector<HTMLElement>('#cp-count')!, ok = root.querySelector<HTMLButtonElement>('#cp-go')!;
+  const render = () => {
+    list.innerHTML = roster.filter((x) => x.status === 'active').map((x) => {
       const why = unfitReason(x, at), on = picked.has(x.id);
-      return `<li><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">
+      const sid = shipOf.get(x.id), ship = hangar.find((h) => h.id === sid);
+      const off = ship && !trainedFor(x, ship.hull) ? `<span class="hint warn">Not trained for ${esc(SHIP_TYPES[ship.hull].class)}s: initiative ${Math.max(1, x.initiative - 1)}</span>` : '';
+      const select = on ? `<label class="ship-pick"><span class="hint">Ship</span><select data-ship-for="${x.id}">${hangar.map((h) => {
+        const by = [...shipOf.entries()].find(([pid, s]) => s === h.id && pid !== x.id)?.[0];
+        const who = by ? ` (${roster.find((r) => r.id === by)?.name ?? ''})` : '';
+        return `<option value="${h.id}" ${h.id === sid ? 'selected' : ''}>${esc(h.name)}: ${esc(shipSummary(h))}${esc(who)}</option>`;
+      }).join('')}</select></label>${off}` : '';
+      return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">
         <span class="pick-box">${on ? '✓' : ''}</span>
         <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? '<span>You</span>' : ''}</span>${pilotStats(x)}</span>
-      </button></li>`;
-    }).join('')}</ul>
-    <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">Briefing</button></div>`);
-  const count = root.querySelector<HTMLElement>('#cp-count')!, ok = root.querySelector<HTMLButtonElement>('#cp-go')!;
-  const refresh = () => {
+      </button>${select}</li>`;
+    }).join('');
     count.textContent = `${picked.size} of ${seats} picked`;
-    ok.disabled = picked.size !== seats;
+    ok.disabled = picked.size !== seats || [...picked].some((id) => !shipOf.has(id));
+    list.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.pick!;
+        if (picked.has(id)) { picked.delete(id); shipOf.delete(id); }
+        else if (picked.size < seats) { picked.add(id); const f = freeShip(); if (f) shipOf.set(id, f); }
+        else return;
+        render();
+        list.querySelector<HTMLButtonElement>(`[data-pick="${id}"]`)?.focus();
+      };
+    });
+    list.querySelectorAll<HTMLSelectElement>('[data-ship-for]').forEach((sel) => {
+      sel.onchange = () => {
+        const id = sel.dataset.shipFor!, mine = shipOf.get(id);
+        // Taking a ship another pilot has: they get this pilot's old one.
+        const other = [...shipOf.entries()].find(([pid, s]) => s === sel.value && pid !== id)?.[0];
+        if (other) { if (mine) shipOf.set(other, mine); else shipOf.delete(other); }
+        shipOf.set(id, sel.value);
+        render();
+        list.querySelector<HTMLSelectElement>(`[data-ship-for="${id}"]`)?.focus();
+      };
+    });
   };
-  root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((b) => {
-    b.onclick = () => {
-      const id = b.dataset.pick!;
-      if (picked.has(id)) picked.delete(id);
-      else if (picked.size < seats) picked.add(id);
-      else return;
-      const on = picked.has(id);
-      b.querySelector('.pick-box')!.textContent = on ? '✓' : '';
-      b.setAttribute('aria-pressed', String(on));
-      b.classList.toggle('on', on);
-      refresh();
-    };
-  });
-  refresh();
+  render();
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); openCampaign(go); };
   ok.onclick = () => {
     const officer = roster.find((x) => x.officer)!.id;
     const wingmen = roster.filter((x) => picked.has(x.id) && x.id !== officer).map((x) => x.id);
     chosenCrew = picked.has(officer) ? [officer, ...wingmen] : wingmen;
+    chosenShips = chosenCrew.map((id) => shipOf.get(id)!);
     close();
     go.fly(m);
   };
@@ -449,6 +522,6 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
 export function campaignBriefing(m: CampaignMission): { def: MissionDef; extras: BriefingExtras } {
   const c = loadProgress().campaign ?? newCampaign(officerName());
   const op = currentOperation(c) ?? OPERATIONS.find((o) => o.missions.includes(m))!;
-  const { def, notes } = missionAsFlown(m, c, chosenCrew);
+  const { def, notes } = missionAsFlown(m, c, chosenCrew, chosenShips);
   return { def, extras: { kicker: `Operation ${op.number} · ${op.title}`, notes, final: true } };
 }
