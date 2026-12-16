@@ -28,20 +28,6 @@ export function readBaked(buf) {
   });
 }
 
-/** Freighter format: f32 positions, u32 indices, no normals or UVs. */
-export function readFreighter(buf) {
-  const headerLen = buf.readUInt32LE(0);
-  const header = JSON.parse(buf.toString('utf8', 4, 4 + headerLen));
-  if (header.version === 2) return readBaked(buf);
-  let off = 4 + headerLen;
-  const b = ab(buf);
-  return header.groups.map((g) => {
-    const pos = Array.from(new Float32Array(b, off, g.vertices * 3)); off += g.vertices * 12;
-    const idx = Array.from(new Uint32Array(b, off, g.indices)); off += g.indices * 4;
-    return { name: g.name, material: g.name, pos, nrm: null, uv: null, idx };
-  });
-}
-
 /** FBX: every mesh, world transform baked in, with normals and UVs. */
 export function readFbx(buf) {
   const obj = new FBXLoader().parse(ab(buf), '');

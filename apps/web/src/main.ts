@@ -1190,16 +1190,21 @@ async function animate(e: GameEvent) {
     case 'pod': {
       const i = podsShown.findIndex((p) => p.id === e.pod.id);
       if (i >= 0) podsShown[i] = { ...e.pod }; else podsShown.push({ ...e.pod });
-      drawPods();
       const name = `<span class="who">${esc(e.pod.name)}</span>`;
+      if (e.what === 'recovered') {
+        // The pod is still on the table: the medic's tractor beam brings it aboard before it is cleared.
+        showBanner(`${name}<b>RECOVERED</b>`, 'hit');
+        if (e.by) await scene.podIntoBay(e.pod.id, e.by);
+        drawPods();
+        if (e.by) void scene.floatText(e.by, `${e.pod.name.toUpperCase()} ABOARD`, 'talent-float');
+        await scene.wait(500);
+        return;
+      }
+      drawPods();
       if (e.what === 'ejected') {
         if (campaignMission) firstEjectionTip();
         showBanner(`${name}<b>EJECTED</b><span class="detail">The medic has ${podRoundsLeft({ round: podRound }, e.pod) - 1} more rounds to pick them up</span>`, 'incoming');
         await scene.podFlash(e.pod.x, e.pod.y, 0xff5a5a);
-      } else if (e.what === 'recovered') {
-        showBanner(`${name}<b>RECOVERED</b>`, 'hit');
-        if (e.by) void scene.floatText(e.by, `${e.pod.name.toUpperCase()} ABOARD`, 'talent-float');
-        await scene.podFlash(e.pod.x, e.pod.y, 0x7cf0c5);
       } else {
         showBanner(`${name}<b>${e.what === 'lost' ? 'LOST' : 'CAPTURED'}</b>${e.what === 'lost' ? '<span class="detail">Life support ran out</span>' : ''}`, 'crit incoming', 2200);
         await scene.podFlash(e.pod.x, e.pod.y, 0x555555);

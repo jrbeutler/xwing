@@ -838,6 +838,183 @@ export class BattleScene {
     });
   }
 
+  /**
+   * The medic takes a pod aboard with a tractor beam. A cone of green light reaches out from the bay opening on
+   * the near flank and locks on; the pod is lifted off the table, hangs wobbling in the beam, then is drawn
+   * straight up it, gathering speed, and slides in through the bay's force field, which flares as it closes.
+   * Bands of light stream along the beam towards the ship and rings ride it in. The bay is found from the
+   * model's force-field panels; a ship without them (the built-in stand-in) takes the pod in at its middle.
+   * Under reduced motion it plays calmly: the beam holds still (no streaming bands, rings or flicker) and the
+   * pod is drawn in without wobbling.
+   */
+  async podIntoBay(podId: string, shipId: string) {
+    const g = this.podViews.get(podId);
+    const v = this.ships.get(shipId);
+    if (!g || !v) {
+      if (g) await this.flare(g.position.clone().setY(14), 0x7cf0c5);
+      return;
+    }
+    const calm = this.reducedMotion;
+    // Take the pod off the table's books: no label or pickup ring while it flies.
+    this.podViews.delete(podId);
+    (g.userData.el as HTMLElement).remove();
+    for (const o of [...g.children]) if (o !== g.userData.light && !(o instanceof THREE.Mesh && o.geometry instanceof THREE.CapsuleGeometry)) g.remove(o);
+    const light = g.userData.light as THREE.Sprite;
+    const lightMat = light.material as THREE.SpriteMaterial;
+    lightMat.color.copy(hot(0x7cf0c5, 3));
+    lightMat.opacity = 0.9;
+    // The bay in the body's own frame (the ship bobs, so everything is placed again every frame).
+    v.root.updateMatrixWorld(true);
+    const bay = new THREE.Box3();
+    v.body.traverse((o) => { if (o.userData.material === 'field' && (o as THREE.Mesh).isMesh) bay.expandByObject(o); });
+    const toBody = v.body.matrixWorld.clone().invert();
+    if (bay.isEmpty()) bay.setFromObject(v.body);
+    bay.applyMatrix4(toBody);
+    const centre = bay.getCenter(new THREE.Vector3());
+    const side = g.position.clone().applyMatrix4(toBody).z >= centre.z ? 1 : -1;
+    const half = (bay.max.z - bay.min.z) / 2;
+    const mouthL = centre.clone().setZ(centre.z + side * half);
+    const outsideL = centre.clone().setZ(centre.z + side * (half + 14));
+    const world = (p: THREE.Vector3) => v.body.localToWorld(p.clone());
+    // Shrink the pod to fit the opening.
+    const bayHeight = world(new THREE.Vector3(0, bay.max.y, 0)).distanceTo(world(new THREE.Vector3(0, bay.min.y, 0)));
+    const fit = THREE.MathUtils.clamp((bayHeight * 0.6) / 8, 0.35, 1);
+
+    // The beam: a cone, narrow at the bay and wide round the pod, whose bands stream towards the ship; a
+    // brighter core down its middle; and rings that ride it in.
+    const GREEN = 0x7cf0c5;
+    const canvas = document.createElement('canvas');
+    canvas.width = 4; canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    for (let i = 0; i < 64; i++) {
+      const a = 0.18 + 0.82 * Math.pow(0.5 + 0.5 * Math.sin((i / 64) * Math.PI * 2), 3);
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      ctx.fillRect(0, i, 4, 1);
+    }
+    const bands = new THREE.CanvasTexture(canvas);
+    bands.wrapS = bands.wrapT = THREE.RepeatWrapping;
+    const glowMat = (opacity: number, map?: THREE.Texture) => new THREE.MeshBasicMaterial({
+      color: hot(GREEN, 1.5), map, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const rMouth = THREE.MathUtils.clamp(bayHeight * 0.35, 3, 9), rPod = 11;
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(rPod, rMouth, 1, 28, 1, true), glowMat(0, bands));
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(rPod * 0.3, rMouth * 0.3, 1, 12, 1, true), glowMat(0));
+    const rings = [0, 1, 2].map(() => new THREE.Mesh(new THREE.TorusGeometry(1, 0.07, 6, 36), glowMat(0)));
+    const beam = new THREE.Group();
+    beam.add(cone, core);
+    for (const o of [beam, ...rings]) { o.traverse((x) => { x.raycast = () => {}; }); this.scene.add(o); }
+    const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+    const clock = () => (performance.now() / 1000) * this.speed;
+    /** Point the beam from the bay mouth to the pod; `extent` grows it out, `strength` fades it. */
+    const drawBeam = (pod: THREE.Vector3, extent: number, strength: number) => {
+      const mouth = world(mouthL);
+      const d = pod.clone().sub(mouth);
+      const len = Math.max(0.01, d.length());
+      const dir = d.clone().divideScalar(len);
+      beam.position.copy(mouth).addScaledVector(d, extent / 2);
+      beam.quaternion.setFromUnitVectors(Y, dir);
+      beam.scale.set(1, len * extent, 1);
+      const now = clock();
+      bands.repeat.set(1, len / 12);
+      if (!calm) bands.offset.y = now * 1.6; // the bands run from the pod towards the bay
+      const flicker = calm ? 1 : 0.92 + 0.08 * Math.sin(now * 23);
+      (cone.material as THREE.MeshBasicMaterial).opacity = 0.5 * strength * flicker;
+      (core.material as THREE.MeshBasicMaterial).opacity = 0.35 * strength * flicker;
+      rings.forEach((ring, i) => {
+        const f = (now * 0.8 + i / rings.length) % 1; // 0 at the pod, 1 at the bay
+        ring.position.copy(pod).addScaledVector(d, -f);
+        ring.quaternion.setFromUnitVectors(Z, dir);
+        ring.scale.setScalar(THREE.MathUtils.lerp(rPod * 0.95, rMouth, f));
+        (ring.material as THREE.MeshBasicMaterial).opacity = extent >= 1 && !calm ? 0.8 * strength * Math.sin(Math.PI * f) : 0;
+      });
+    };
+    // The pod is placed by its shell's centre, which sits 8 (before scaling) above its group's origin.
+    const place = (c: THREE.Vector3) => g.position.copy(c).setY(c.y - 8 * g.scale.y);
+    const wobble = (amount: number) => {
+      if (calm) return;
+      const now = clock();
+      g.rotation.x = 0.22 * amount * Math.sin(now * 6.3);
+      g.rotation.z = 0.16 * amount * Math.sin(now * 4.7 + 1);
+    };
+    const smooth = (t: number) => t * t * (3 - 2 * t);
+    const startYaw = g.rotation.y;
+    const yaw = () => v.root.rotation.y + v.body.rotation.y;
+    const turnTo = () => startYaw + Math.atan2(Math.sin(yaw() - startYaw), Math.cos(yaw() - startYaw));
+    const start = g.position.clone().setY(g.position.y + 8);
+    const lifted = start.clone().setY(start.y + 12);
+    // Bring the camera in, like an attack's: a three-quarter view of the open flank from ahead of the ship, so
+    // the beam runs across the frame. restoreView() takes it back afterwards.
+    if (!this.savedView) {
+      this.savedView = {
+        target: this.controls.target.clone(), position: this.camera.position.clone(),
+        minDistance: this.controls.minDistance, maxPolarAngle: this.controls.maxPolarAngle, enabled: this.controls.enabled,
+      };
+    }
+    this.controls.minDistance = 0;
+    this.controls.maxPolarAngle = Math.PI / 2;
+    this.controls.enabled = false;
+    const flank = world(outsideL).sub(world(centre)).setY(0).normalize();
+    const ahead = new THREE.Vector3(Math.cos(v.root.rotation.y), 0, -Math.sin(v.root.rotation.y));
+    const focus = world(mouthL).lerp(start, 0.45).setY(FLY_HEIGHT);
+    const span = Math.max(60, world(mouthL).distanceTo(start));
+    this.flyTo(focus, focus.clone().addScaledVector(ahead, span * 1.6 + 40).addScaledVector(flank, span * 0.9 + 30).setY(FLY_HEIGHT + span * 0.9 + 50), 550);
+    await this.wait(450);
+    try {
+      // 1. The beam reaches out from the bay and locks on.
+      await this.tween(420, (t) => drawBeam(start, smooth(t), t));
+      // 2. The pod is lifted off the table and hangs, wobbling, in the beam.
+      await this.tween(600, (t) => {
+        const c = start.clone().lerp(lifted, smooth(t));
+        if (!calm) c.y += Math.sin(t * Math.PI) * 1.5; // a little bob as the beam takes the weight
+        place(c);
+        wobble(Math.sin(t * Math.PI * 0.5));
+        drawBeam(c, 1, 1);
+      });
+      // 3. It is drawn straight up the beam, slowly at first, then faster, turning to lie along the ship.
+      await this.tween(1300, (t) => {
+        const k = 1 - Math.cos((t * Math.PI) / 2); // ease in: it gathers speed
+        g.scale.setScalar(THREE.MathUtils.lerp(1, fit, smooth(t)));
+        const c = lifted.clone().lerp(world(outsideL), k);
+        place(c);
+        g.rotation.y = THREE.MathUtils.lerp(startYaw, turnTo(), smooth(t));
+        wobble(1 - t);
+        drawBeam(c, 1, 1);
+      });
+      // 4. In through the force field without slowing; the beam lets go and the beacon dims.
+      await this.tween(380, (t) => {
+        const c = world(outsideL).lerp(world(centre), t);
+        place(c);
+        g.rotation.set(0, yaw(), 0);
+        drawBeam(c, 1, 1 - t);
+        lightMat.opacity = 0.9 * (1 - t);
+      });
+    } finally {
+      for (const o of [beam, ...rings]) this.scene.remove(o);
+      for (const m of [cone, core, ...rings]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+      bands.dispose();
+      this.podGroup.remove(g);
+    }
+    await this.flare(world(mouthL), GREEN);
+    await this.wait(250);
+    this.restoreView(600);
+  }
+
+  /** A bright burst that swells and fades at a point. */
+  private async flare(at: THREE.Vector3, color: number) {
+    const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(color, 3), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flare.position.copy(at);
+    this.scene.add(flare);
+    try {
+      await this.tween(500, (k) => {
+        flare.scale.setScalar(14 + 40 * k);
+        flare.material.opacity = 1 - k;
+      });
+    } finally {
+      this.scene.remove(flare);
+      flare.material.dispose();
+    }
+  }
+
   // ---------------- devices (bombs and mines) ----------------
   private deviceGroup = new THREE.Group();
   private deviceViews = new Map<string, THREE.Group>();

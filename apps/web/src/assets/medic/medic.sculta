@@ -1,0 +1,264 @@
+# Medevac Tender (Mercy class) — the campaign's medic ship. Original model, built with Sculta (https://github.com/wrong-nebula/sculta)
+# Three sections on one sculpted hull (dorsal ridge, tumblehome sides, V keel): a small command section forward on a
+# braced neck; a large hospital section with two decks of ward windows, a raked bridge-house and twin ward pods carried
+# on swept strakes; and aft a drive-through rescue bay with raked openings in both flanks, a gantry crane holding a
+# recovered escape pod, a landing ring and a triage station. Four canted engines and swept fins at the stern.
+# Nose points +X, +Y is the left (port) side, Z up (exports to glTF Y-up). Designed in metres (~113 m) and scaled by K
+# to the units the other Sculta ships use (~16 long), so the generated panel seams come out at the same size.
+#
+# Rebuild (from the repo root):
+#   sculta eval --strict --scene --out /tmp/medic.glb < apps/web/src/assets/medic/medic.sculta
+#   node apps/web/scripts/gen-hull-textures.mjs medic /tmp/medic.glb apps/web/src/assets/medic [--preview /tmp/medic_preview.glb]
+#   node apps/web/scripts/bake-glb.mjs /tmp/medic.glb apps/web/src/assets/medic/medic.bin --length 72
+#   node apps/web/scripts/pack-models.mjs medic
+#
+# Material names matter: the game assigns materials by name (see loadScultaShip in shipAsset.ts).
+# The "hull" material is UV-unwrapped and gets the generated textures: white on the hospital and bay sections,
+# team colour on the nose and the drive section (the paint zones are in gen-hull-textures.mjs).
+units("m")
+smooth(28)
+K = 1/7
+
+# Sculpted 10-point section (z-up): dorsal ridge (0,rz), upper shoulder (wt,zt), waist (ws,zs), lower chine (wb,zb),
+# keel shoulder (kw,zk), keel (0,kz). d inflates (+) or shrinks (-). Lofts run along local z; rot(0,90,0) maps that onto +X.
+def P(rz,wt,zt,ws,zs,wb,zb,kw,zk,kz,d=0) = [(-(rz+d),0), (-(zt+d), wt+d), (-zs, ws+d), (-zb, wb+d), (-(zk-d), kw+d), (-(kz-d), 0), (-(zk-d), -kw-d), (-zb, -wb-d), (-zs, -ws-d), (-(zt+d), -wt-d)]
+# swept wing / strake: diamond airfoil at local-z = span (used with rot(-90,0,0) so span runs along +Y)
+def foil(xc, zc, ch, t) = [(xc - ch/2, -zc), (xc, -(zc + t)), (xc + ch/2, -zc), (xc, -(zc - t))]
+# vertical fin section in plan
+def vfoil(xc, ch, t) = [(xc - ch/2, 0), (xc, t), (xc + ch/2, 0), (xc, -t)]
+
+# ── hull bodies (unioned into the one UV-unwrapped hull below)
+def medhull(d=0) = loft([
+    (-14, P(5.0, 4.0, 4.2,  7.5, 0.5, 6.0, -3.5, 2.5, -5.5, -6.0, d)),
+    (-10, P(7.2, 5.5, 5.8, 10.0, 1.0, 8.0, -3.8, 3.0, -6.2, -7.0, d)),
+    (  0, P(7.8, 6.0, 6.1, 10.6, 1.2, 8.6, -4.0, 3.2, -6.4, -7.6, d)),
+    ( 10, P(7.2, 5.6, 5.7, 10.2, 1.2, 8.0, -3.8, 3.0, -6.0, -7.0, d)),
+    ( 18, P(5.4, 4.0, 4.5,  7.6, 1.4, 5.6, -2.4, 2.0, -4.0, -4.8, d)),
+    ( 24, P(3.0, 2.2, 2.8,  4.2, 1.4, 3.2, -0.6, 1.2, -1.6, -2.0, d))]) | rot(0,90,0)
+def dorsal(d=0) = loft([
+    (-11, P( 8.4, 2.0,  8.2, 3.6, 7.0, 3.8, 5.0, 2.6, 4.0, 3.8, d)),
+    ( -5, P(10.6, 2.8, 10.2, 5.0, 8.2, 5.4, 5.5, 3.5, 4.2, 4.0, d)),
+    (  4, P(10.2, 2.6,  9.8, 4.6, 8.0, 5.2, 5.5, 3.5, 4.2, 4.0, d)),
+    ( 14, P( 7.0, 0.8,  6.9, 1.8, 6.5, 2.4, 5.0, 1.8, 4.0, 3.8, d))]) | rot(0,90,0)
+def podhull(d=0) = loft([
+    (-11, P(0.8, 0.5, 0.7, 1.0, 0.0, 0.8, -0.6, 0.4, -0.8, -0.9, d)),
+    ( -8, P(2.4, 1.4, 2.1, 2.9, 0.2, 2.4, -1.6, 1.2, -2.4, -2.7, d)),
+    (  5, P(2.6, 1.5, 2.3, 3.1, 0.2, 2.6, -1.7, 1.3, -2.6, -2.9, d)),
+    (9.5, P(1.7, 0.9, 1.5, 2.0, 0.2, 1.6, -1.0, 0.8, -1.6, -1.8, d)),
+    ( 12, P(0.5, 0.2, 0.45, 0.5, 0.2, 0.4, 0.0, 0.2, -0.2, -0.3, d))]) | rot(0,90,0)
+def pods(d=0) = podhull(d) | rot(0, 0, -3) | move(1.5, 15.4, -0.4) | add(podhull(d) | rot(0, 0, 3) | move(1.5, -15.4, -0.4))
+def strk(t=0) = loft([(8, foil(3.5, 1.0, 13, 0.55 + t)), (15.2, foil(-0.5, -0.3, 7.5, 0.3 + t))]) | rot(-90,0,0) | mirror(y)
+def neckhull(d=0) = loft([
+    (23, P(4.6, 1.8, 4.2, 3.2, 1.8, 2.6, -0.2, 1.2, -1.0, -1.3, d)),
+    (29, P(3.4, 1.1, 3.1, 2.0, 1.6, 1.7,  0.3, 0.8, -0.3, -0.5, d)),
+    (35, P(4.4, 1.6, 4.0, 2.8, 1.8, 2.3,  0.0, 1.0, -0.8, -1.0, d))]) | rot(0,90,0)
+def cmdhull(d=0) = loft([
+    (33.0, P(4.2, 2.2, 3.8, 3.8, 1.6, 3.0, -0.4, 1.2, -1.2, -1.5, d)),
+    (37.0, P(5.4, 3.0, 4.8, 5.4, 1.8, 4.2, -0.6, 1.6, -1.6, -2.0, d)),
+    (43.0, P(5.6, 2.8, 4.9, 5.0, 2.0, 3.8, -0.2, 1.4, -1.2, -1.6, d)),
+    (49.0, P(3.4, 1.6, 3.0, 3.2, 1.6, 2.2,  0.2, 0.8, -0.4, -0.7, d)),
+    (53.0, P(1.6, 0.4, 1.5, 0.9, 1.0, 0.6,  0.6, 0.3,  0.3,  0.2, d))]) | rot(0,90,0)
+def canards(t=0) = loft([(3.6, foil(39.5, 1.2, 4.5, 0.25 + t)), (8.0, foil(37.0, 2.4, 1.8, 0.1 + t))]) | rot(-90,0,0) | mirror(y)
+bx = -31.5
+def bayhull(d=0) = loft([
+    (-45, P( 7.8, 7.6, 6.4, 12.4, 1.6, 11.8, -4.0, 7.4, -6.0, -6.5, d)),
+    (-43, P( 9.0, 9.0, 7.5, 14.5, 2.0, 14.0, -4.5, 9.0, -6.6, -7.2, d)),
+    (-30, P( 9.6, 9.2, 7.8, 14.8, 2.0, 14.2, -4.5, 9.2, -6.8, -7.4, d)),
+    (-20, P( 9.0, 9.0, 7.5, 14.5, 2.0, 14.0, -4.5, 9.0, -6.6, -7.2, d)),
+    (-18, P( 8.4, 8.4, 7.0, 13.6, 2.0, 13.0, -4.3, 8.4, -6.3, -6.9, d))]) | rot(0,90,0)
+_bayvoid = bayhull(-1.0) | intersect(box(23, 40, 40, at=(bx, 0, 0)))
+# raked openings (swept-back trapezoids) through both flanks, ~17-19 m long x 9 m tall
+_open     = extrude2d([(-40.5,-4.1), (-22.5,-4.1), (-25.0,4.9), (-42.0,4.9)], -20, 20) | rot(90,0,0)
+_open_big = extrude2d([(-41.2,-4.7), (-21.7,-4.7), (-24.4,5.5), (-42.9,5.5)], -20, 20) | rot(90,0,0)
+_open_rim = extrude2d([(-40.7,-4.3), (-22.25,-4.3), (-24.8,5.1), (-42.3,5.1)], -20, 20) | rot(90,0,0)
+_spine = loft([(-46, P(9.4, 0.5, 9.3, 1.0, 8.6, 1.4, 7.0, 1.0, 6.5, 6.4)), (-36, P(11.0, 0.8, 10.8, 1.4, 9.8, 1.8, 7.4, 1.2, 6.8, 6.6)), (-22, P(10.2, 0.6, 10.0, 1.2, 9.2, 1.6, 7.2, 1.0, 6.6, 6.4)), (-17, P(8.4, 0.3, 8.35, 0.6, 8.0, 0.9, 6.8, 0.6, 6.4, 6.3))]) | rot(0,90,0)
+def enghull(d=0) = loft([
+    (-44.5, P(7.6, 7.4, 6.6, 12.0, 1.6, 11.2, -3.8, 7.0, -5.8, -6.3, d)),
+    (-50.0, P(6.6, 6.0, 5.9, 10.6, 1.4,  9.6, -3.4, 5.8, -5.2, -5.7, d)),
+    (-54.0, P(4.8, 4.0, 4.4,  8.0, 1.0,  7.0, -2.4, 4.0, -3.8, -4.2, d))]) | rot(0,90,0)
+# four canted nacelles (toed out 8 deg): upper pair inboard, lower pair outboard
+def nac(i) = cyl(2.5, 5.0, axis=x, segs=24) | add(cone(2.5, 2.25, 0.8, axis=x, segs=24, at=(-2.9, 0, 0)))
+def place(m, i) = m | rot(0, 0, -8*(2*(i%2)-1)) | move(-53.5, (4.6 + 1.6*floor(i/2))*(2*(i%2)-1), 3.0 - 5.2*floor(i/2))
+def tailfins(t=0) = loft([(5.5, vfoil(-47.5, 9.5, 0.4 + t)), (16.0, vfoil(-54.0, 3.6, 0.15 + t))])
+  | add(loft([(8, foil(-48.0, 1.2, 9.5, 0.3 + t)), (21.5, foil(-53.5, -2.4, 3.6, 0.12 + t))]) | rot(-90,0,0) | mirror(y))
+
+# ── HULL (one UV-unwrapped mesh)
+hull = union([medhull(0), dorsal(0), pods(0), strk(0), neckhull(0), cmdhull(0), canards(0),
+              bayhull(0) | cut(_bayvoid) | cut(_open), _spine, enghull(0),
+              union([place(nac(i), i) for i in range(4)]), tailfins(0)])
+  | scale(K,K,K) | unwrap()
+  | mat("hull", color=(0.92,0.93,0.9), metallic=0.3, roughness=0.45)
+
+# ── markings: red crosses, team-colour bands, lettering (decals wrapped onto the hull)
+_xs = union([box(4.6, 40, 1.5), box(1.5, 40, 4.6)]) | move(15, 0, 0.6)
+_xb = union([box(8, 2.6, 40), box(2.6, 8, 40)]) | move(2, 0, 0) | intersect(box(20, 20, 10, at=(2,0,-10)))
+cat_crosses = medhull(0.09) | intersect(union([_xs, _xb]))
+  | add(dorsal(0.06) | intersect(union([box(4, 1.2, 4), box(1.2, 4, 4)]) | move(5, 0, 11)))
+  | add(pods(0.06) | intersect(union([box(2.6, 60, 0.8), box(0.8, 60, 2.6)]) | move(5.0, 0, -0.6)))
+  | add(cmdhull(0.06) | intersect(union([box(2.2, 20, 0.7), box(0.7, 20, 2.2)]) | move(44.5, 0, 0.9)))
+  | scale(K,K,K) | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+cat_lettering = text3d("RESCUE", height=1.5, depth=0.2) | rot(90, 0, 0) | rot(-45, 0, 0) | move(-33.6, -10.7, 6.4)
+  | add(text3d("RESCUE", height=1.5, depth=0.2) | rot(90, 0, 0) | rot(0, 0, 180) | rot(45, 0, 0) | move(-33.6, 10.7, 6.4))
+  | scale(K,K,K) | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+cat_bands = medhull(0.07) | intersect(box(1.0, 40, 40) | rot(0, 25, 0) | move(20.5, 0, 0))
+  | add(pods(0.07) | intersect(union([box(0.8, 60, 20) | rot(0, 25, 0) | move(-7.0, 0, 0), box(0.8, 60, 20) | rot(0, 25, 0) | move(8.6, 0, 0)])))
+  | add(cmdhull(0.07) | intersect(box(1.2, 20, 20) | rot(0, 25, 0) | move(38.4, 0, 0)))
+  | add(bayhull(0.07) | intersect(box(40, 40, 1.0, at=(bx, 0, -5.7))) | cut(_bayvoid))
+  | add(strk(0.06) | intersect(box(1.2, 40, 6) | rot(0, 0, -29) | move(8.6, 0, 0) | add(box(1.2, 40, 6) | rot(0, 0, 29) | move(8.6, 0, 0))))
+  | add(canards(0.06) | intersect(box(20, 40, 10, at=(37, 0, 2)) | cut(box(20, 14, 12, at=(37, 0, 2)))))
+  | add(tailfins(0.06) | intersect(box(30, 60, 2.0, at=(-50, 0, 15.2)) | add(box(30, 3.0, 30, at=(-50, 20.6, 0))) | add(box(30, 3.0, 30, at=(-50, -20.6, 0)))))
+  | scale(K,K,K) | mat("team", color=(0.95,0.55,0.15), metallic=0.3, roughness=0.4)
+
+# ── windows (lit): two ward decks on each flank, the bridge-house band, the pods
+cat_windows = medhull(0.05) | intersect(union([box(0.8, 40, 0.7) | rot(0, 22, 0) | move(-9.5 + 1.6*(i%14), 0, 2.2 - 3.0*floor(i/14)) for i in range(28)]))
+  | add(dorsal(0.05) | intersect(box(14, 20, 0.45) | rot(0, -6, 0) | move(1, 0, 8.9)))
+  | add(pods(0.05) | intersect(union([box(1.0, 60, 0.6) | rot(0, 22, 0) | move(-6 + 1.6*i, 0, 0.7) for i in range(9)])))
+  | scale(K,K,K) | mat("bridge_glow", color=(0.6,0.85,1.0), emissive=(0.6,0.85,1.0))
+cat_canopy = loft([
+    (40.0, P(5.9, 1.2, 5.8, 2.0, 5.3, 2.0, 4.6, 1.2, 4.3, 4.2)),
+    (43.5, P(6.0, 1.3, 5.9, 2.1, 5.3, 2.1, 4.4, 1.2, 4.0, 3.9)),
+    (47.5, P(4.0, 0.3, 3.95, 0.6, 3.8, 0.6, 3.5, 0.3, 3.3, 3.2))]) | rot(0,90,0)
+  | scale(K,K,K) | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05, emissive=(0.25,0.55,0.7))
+cat_canopy_frame = loft([
+    (40.0, P(5.9, 1.2, 5.8, 2.0, 5.3, 2.0, 4.6, 1.2, 4.3, 4.2, 0.06)),
+    (43.5, P(6.0, 1.3, 5.9, 2.1, 5.3, 2.1, 4.4, 1.2, 4.0, 3.9, 0.06)),
+    (47.5, P(4.0, 0.3, 3.95, 0.6, 3.8, 0.6, 3.5, 0.3, 3.3, 3.2, 0.06))]) | rot(0,90,0)
+  | intersect(union([box(0.22, 10, 10) | rot(0, -30, 0) | move(41.8 + 1.7*i, 0, 5) for i in range(3)]) | add(box(10, 0.22, 10, at=(44, 0, 5))))
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+
+# ── hull fittings
+cat_hatches = medhull(0.07) | intersect(union([cyl(0.6, 40, segs=10, axis=y, at=(-8 + 3*i, 0, -4.6)) for i in range(8)]))
+  | add(medhull(0.28) | intersect(union([box(30, 40, 0.35, at=(2, 0, 4.0)), box(30, 40, 0.22, at=(2, 0, 3.3))]))) # shoulder conduits
+  | add(dorsal(0.22) | intersect(union([box(0.6, 20, 2.0, at=(-8 + 1.2*i, 0, 7.4)) for i in range(5)])))
+  | add(cmdhull(0.2) | intersect(union([box(0.5, 20, 1.0, at=(34.2 + 0.9*i, 0, 4.4)) for i in range(5)])))
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+cat_pod_lights = medhull(0.12) | intersect(union([cyl(0.2, 40, segs=6, axis=y, at=(-8 + 3*i, 0, -3.7)) for i in range(8)]))
+  | scale(K,K,K) | mat("beacon", color=(1.0,0.6,0.1), emissive=(1.0,0.6,0.1))
+_dish = sphere(1.6, segs=14) | cut(sphere(1.55, segs=14, at=(0,0,0.25))) | intersect(box(4, 4, 1.1, at=(0,0,-1.1)))
+cat_dishes = _dish | rot(0, -55, 25) | move(-7.5, 3.0, 9.8)
+  | add(_dish | rot(0, -55, -25) | move(-7.5, -3.0, 9.8))
+  | add(cyl(0.25, 2.2, at=[(-7.5, 3.0, 8.6), (-7.5, -3.0, 8.6)]))
+  | scale(K,K,K) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+cat_mast = loft([(10, vfoil(-1.5, 2.4, 0.18)), (15.5, vfoil(-3.4, 0.8, 0.08))])
+  | add(cyl(0.1, 3.4, segs=8, at=[(0.5, 1.4, 11.8), (0.5, -1.4, 11.8)]) | rot(0, -12, 0))
+  | add(sphere(0.6, segs=12, at=(46, 0, -0.5)))                                         # chin sensor
+  | add(cyl(0.14, 2.2, axis=x, segs=10, at=(53.8, 0, 0.9)))                              # forward probe
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+cat_rcs = box(1.4, 1.2, 1.0, at=[(-12.5, 8.4, 0.8), (-12.5, -8.4, 0.8), (21, 5.8, 1.4), (21, -5.8, 1.4)]) | bevel(all, 0.2)
+  | add(medhull(0.12) | cut(medhull(-0.3)) | intersect(box(1.0, 40, 40, at=(-13.3, 0, 0))))   # aft rim of the hospital section
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+
+# ── neck: pressure tubes and Warren-truss bracing
+cat_neck_tubes = tube([(22, 3.9, 1.0), (26, 3.3, 1.2), (31, 3.1, 1.4), (36, 3.6, 1.6)], r=0.75)
+  | add(tube([(22, -3.9, 1.0), (26, -3.3, 1.2), (31, -3.1, 1.4), (36, -3.6, 1.6)], r=0.75))
+  | scale(K,K,K) | mat("paint", color=(0.95,0.95,0.92), metallic=0.2, roughness=0.5)
+cat_neck_truss = tube([(23.5, 3.5, 1.1), (25, 1.9, 3.6), (26.5, 3.3, 1.2), (28, 1.4, 3.1), (29.5, 3.1, 1.3), (31, 1.4, 3.1), (32.5, 3.2, 1.4), (34, 1.8, 3.8), (35.5, 3.5, 1.6)], r=0.2)
+  | add(tube([(23.5, -3.5, 1.1), (25, -1.9, 3.6), (26.5, -3.3, 1.2), (28, -1.4, 3.1), (29.5, -3.1, 1.3), (31, -1.4, 3.1), (32.5, -3.2, 1.4), (34, -1.8, 3.8), (35.5, -3.5, 1.6)], r=0.2))
+  | add(tube([(23.5, 3.5, 0.9), (25, 1.4, -0.6), (26.5, 3.3, 1.0), (28, 1.0, -0.1), (29.5, 3.1, 1.1), (31, 1.0, -0.1), (32.5, 3.2, 1.2), (34, 1.4, -0.4), (35.5, 3.5, 1.4)], r=0.2))
+  | add(tube([(23.5, -3.5, 0.9), (25, -1.4, -0.6), (26.5, -3.3, 1.0), (28, -1.0, -0.1), (29.5, -3.1, 1.1), (31, -1.0, -0.1), (32.5, -3.2, 1.2), (34, -1.4, -0.4), (35.5, -3.5, 1.4)], r=0.2))
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+
+# ── collar between the hospital section and the bay
+cat_collar = loft([(-18.6, P(8.6, 8.6, 7.2, 13.8, 2.0, 13.3, -4.4, 8.6, -6.4, -7.0)), (-13.6, P(4.6, 3.6, 3.9, 7.2, 0.5, 5.7, -3.4, 2.4, -5.3, -5.8))]) | rot(0,90,0)
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+cat_collar_rings = loft([(-18.6, P(8.6, 8.6, 7.2, 13.8, 2.0, 13.3, -4.4, 8.6, -6.4, -7.0, 0.15)), (-13.6, P(4.6, 3.6, 3.9, 7.2, 0.5, 5.7, -3.4, 2.4, -5.3, -5.8, 0.15))]) | rot(0,90,0)
+  | intersect(union([box(0.6, 40, 40) | rot(0, 15, 0) | move(-17.4, 0, 0), box(0.6, 40, 40) | rot(0, 15, 0) | move(-15.6, 0, 0)]))
+  | scale(K,K,K) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+
+# ── docked medevac shuttle under the keel
+cat_shuttle = loft([
+    (-5.0, P(-8.8, 1.2, -9.0, 2.0, -9.8, 1.8, -10.6, 0.9, -11.0, -11.2)),
+    ( 1.0, P(-8.3, 1.4, -8.6, 2.4, -9.7, 2.1, -10.8, 1.0, -11.3, -11.5)),
+    ( 5.0, P(-9.0, 0.8, -9.2, 1.4, -9.9, 1.2, -10.5, 0.6, -10.8, -10.9)),
+    ( 6.6, P(-9.8, 0.15, -9.85, 0.25, -10.0, 0.2, -10.15, 0.1, -10.25, -10.3))]) | rot(0,90,0)
+  | add(loft([(1.5, foil(0.0, 10.3, 4.5, 0.25)), (4.4, foil(-1.6, 10.7, 2.0, 0.12))]) | rot(-90,0,0) | mirror(y))
+  | scale(K,K,K) | mat("paint", color=(0.95,0.95,0.92), metallic=0.2, roughness=0.5)
+cat_shuttle_clamp = box(2.4, 1.8, 2.2, at=(-1, 0, -7.6)) | bevel(all, 0.3)
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+cat_shuttle_marks = loft([(-5.0, P(-8.8, 1.2, -9.0, 2.0, -9.8, 1.8, -10.6, 0.9, -11.0, -11.2, 0.06)), (1.0, P(-8.3, 1.4, -8.6, 2.4, -9.7, 2.1, -10.8, 1.0, -11.3, -11.5, 0.06))]) | rot(0,90,0)
+  | intersect(union([box(0.6, 10, 10) | rot(0, 25, 0) | move(-3.0, 0, -10), box(0.6, 10, 10) | rot(0, 25, 0) | move(-1.8, 0, -10)]))
+  | scale(K,K,K) | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+cat_shuttle_canopy = loft([(1.6, P(-8.3, 0.9, -8.4, 1.5, -8.9, 1.5, -9.4, 0.9, -9.6, -9.7)), (4.6, P(-9.0, 0.3, -9.05, 0.6, -9.3, 0.6, -9.6, 0.3, -9.8, -9.9))]) | rot(0,90,0)
+  | scale(K,K,K) | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05, emissive=(0.25,0.55,0.7))
+
+# ── rescue bay: opening frames, lights, force fields
+cat_bay_frame = _open_big | cut(_open) | intersect(bayhull(0.18) | cut(_bayvoid))
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+cat_bay_rim = _open_rim | cut(_open) | intersect(bayhull(0.26) | cut(bayhull(0.1)))
+  | scale(K,K,K) | mat("beacon", color=(1.0,0.6,0.1), emissive=(1.0,0.6,0.1))
+cat_bay_field = _open | intersect(bayhull(0.02) | cut(bayhull(-0.08)))
+  | scale(K,K,K) | mat("field", color=(0.35,0.7,1.0,0.2), alpha=0.2, emissive=(0.2,0.5,1.0), double_sided=true)
+cat_bay_chines = loft([(-44, P(-4.4, 13.0, -4.5, 14.6, -4.9, 14.6, -5.3, 13.0, -5.6, -5.7)), (-30, P(-4.3, 13.6, -4.4, 15.6, -5.0, 15.6, -5.5, 13.6, -5.9, -6.0)), (-19, P(-4.4, 12.6, -4.5, 13.8, -4.8, 13.8, -5.1, 12.6, -5.4, -5.5))]) | rot(0,90,0)
+  | cut(box(40, 25, 4, at=(bx, 0, -5)))
+  | add(union([loft([(0.6, foil(-40 + 7*i, 8.6, 3.0, 0.18)), (6.5, foil(-42 + 7*i, 7.6, 1.2, 0.1))]) | rot(-90,0,0) | mirror(y) for i in range(3)]))  # roof blades
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+cat_bay_lamps = sphere(0.5, segs=10, at=[(-43.2, 10.9, 5.7), (-23.6, 10.9, 5.7), (-43.2, -10.9, 5.7), (-23.6, -10.9, 5.7)])
+  | add(box(0.4, 14, 0.15, at=[(bx - 8.5, 0, 7.55), (bx - 3, 0, 7.55), (bx + 3, 0, 7.55), (bx + 8.5, 0, 7.55)]))
+  | scale(K,K,K) | mat("light_white", color=(1.0,0.97,0.9), emissive=(1.0,0.97,0.9))
+
+# ── bay interior: deck, frames, catwalks, crane with a recovered escape pod, tractor emitters, triage station
+cat_bay_deck = box(22.8, 25.0, 0.3, at=(bx, 0, -4.95))
+  | add(bayhull(-0.9) | cut(bayhull(-1.7)) | intersect(union([box(0.5, 40, 40) | rot(0, 10, 0) | move(bx - 9 + 6*i, 0, 0) for i in range(4)])) | intersect(box(23, 40, 40, at=(bx, 0, 0))) | cut(_open_big))
+  | add(box(0.6, 0.6, 16, at=[(bx + 11.2*(2*(i%2)-1), -9 + 6*floor(i/2), 0.5) for i in range(8)]) | intersect(bayhull(-0.9)))
+  | add(box(1.6, 26, 0.2, at=[(bx - 10.6, 0, 1.0), (bx + 10.6, 0, 1.0)]) | add(box(0.1, 26, 0.1, at=[(bx - 9.85, 0, 2.05), (bx + 9.85, 0, 2.05)])) | intersect(bayhull(-0.95)))
+  | add(cone(1.5, 0.8, 1.0, segs=16, at=[(bx, 4.5, 6.4), (bx - 6.5, 4.5, 6.4), (bx + 6.5, 4.5, 6.4)]) | add(cyl(1.6, 0.4, segs=16, at=[(bx, 4.5, 6.8), (bx - 6.5, 4.5, 6.8), (bx + 6.5, 4.5, 6.8)])))
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+cat_bay_hazard = torus(4.6, 0.2, segs=32, rings=4) | scale(1, 1, 0.3) | move(bx, 0, -4.78)
+  | add(union([box(1.8, 0.4, 0.08) | rot(0, 0, 40 - 80*(i%2)) | move(bx + 0.65 - 1.3*(i%2), 7 + 1.6*floor(i/2), -4.78) for i in range(6)]))
+  | add(union([box(1.8, 0.4, 0.08) | rot(0, 0, -40 + 80*(i%2)) | move(bx + 0.65 - 1.3*(i%2), -7 - 1.6*floor(i/2), -4.78) for i in range(6)]))
+  | add(box(0.35, 24, 0.08, at=[(bx - 9.6, 0, -4.78), (bx + 9.6, 0, -4.78)]))
+  | add(box(0.7, 17, 0.7, at=[(bx - 6, 0, 6.6), (bx + 6, 0, 6.6)]))                       # crane rails
+  | add(box(13, 1.2, 0.9, at=(bx, -4, 6.05)) | bevel(all, 0.15))                            # crane bridge
+  | add(box(2.0, 1.6, 1.2, at=(bx, -4, 5.2)) | bevel(all, 0.2))                             # hoist
+  | add(cyl(0.12, 5.3, segs=8, at=[(bx - 0.5, -4, 2.3), (bx + 0.5, -4, 2.3)]))              # cables
+  | add(box(2.6, 0.4, 0.3, at=(bx, -4, -0.1)) | add(box(0.3, 0.4, 1.4, at=[(bx - 1.2, -4, -0.9), (bx + 1.2, -4, -0.9)])))  # claw
+  | scale(K,K,K) | mat("hazard", color=(0.95,0.75,0.1), metallic=0.3, roughness=0.5)
+cat_rescue_pod = sphere(1.05, segs=16, at=(bx - 0.6, -4, -2.3)) | add(cyl(1.05, 1.2, segs=16, axis=x, at=(bx, -4, -2.3))) | add(sphere(1.05, segs=16, at=(bx + 0.6, -4, -2.3)))
+  | scale(K,K,K) | mat("warhead", color=(0.9,0.35,0.1), metallic=0.3, roughness=0.4)
+cat_rescue_beacon = sphere(0.25, segs=12, at=(bx, -4, -1.15))
+  | scale(K,K,K) | mat("nav_red", color=(1.0,0.1,0.1), emissive=(1.0,0.1,0.1))
+cat_tractor_glow = cyl(0.8, 0.15, segs=16, at=[(bx, 4.5, 5.85), (bx - 6.5, 4.5, 5.85), (bx + 6.5, 4.5, 5.85)])
+  | add(box(0.3, 0.3, 0.12, at=[(bx + 4.6*cos(2*pi*i/8), 4.6*sin(2*pi*i/8), -4.76) for i in range(8)]))
+  | scale(K,K,K) | mat("conduit", color=(0.25,0.7,1.0), emissive=(0.25,0.7,1.0))
+cat_triage = box(2.2, 1.0, 0.5, at=[(bx + 7.5, 9.0, -4.0), (bx + 7.5, -9.0, -4.0)]) | bevel(all, 0.15)
+  | add(box(0.25, 1.4, 2.6, at=[(bx + 6.1, 9.0, -3.5), (bx + 8.9, 9.0, -3.5), (bx + 6.1, -9.0, -3.5), (bx + 8.9, -9.0, -3.5)]))
+  | add(box(3.0, 1.4, 0.25, at=[(bx + 7.5, 9.0, -2.2), (bx + 7.5, -9.0, -2.2)]))
+  | add(box(4, 0.8, 2.6, at=[(bx - 4.0, -12.0, -3.5), (bx + 3.5, 12.0, -3.5)]) | bevel(all, 0.1))  # supply lockers
+  | add(cyl(1.0, 0.5, segs=16, at=[(bx - 8.2, 10.0, -4.55), (bx - 8.2, 10.0, -0.75)]))            # recovery tank caps
+  | scale(K,K,K) | mat("paint", color=(0.95,0.95,0.92), metallic=0.2, roughness=0.5)
+cat_triage_marks = box(2.0, 0.85, 0.15, at=[(bx + 7.5, 9.0, -3.7), (bx + 7.5, -9.0, -3.7)])
+  | add(union([box(0.6, 0.12, 0.2), box(0.2, 0.12, 0.6)]) | move(bx - 4.0, -11.57, -3.0))
+  | add(union([box(0.6, 0.12, 0.2), box(0.2, 0.12, 0.6)]) | move(bx + 3.5, 11.57, -3.0))
+  | scale(K,K,K) | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+cat_tank = cyl(0.85, 3.3, segs=16, at=(bx - 8.2, 10.0, -2.65))
+  | scale(K,K,K) | mat("bridge_glow", color=(0.6,0.85,1.0), emissive=(0.6,0.85,1.0))
+
+# ── engines: nozzle bells, centre cones, glow discs ("glow": the game places the exhaust sprites from them), cooling rings
+_bell = cone(2.2, 2.9, 3.4, axis=x, segs=24) | cut(cone(1.9, 2.65, 3.6, axis=x, segs=24))
+cat_nozzles = union([place(_bell | move(-4.6, 0, 0), i) for i in range(4)])
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+cat_cores = union([place(cone(0.25, 1.05, 2.6, axis=x, segs=16, at=(-4.6, 0, 0)), i) for i in range(4)])
+  | scale(K,K,K) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+cat_glow = union([place(cyl(1.88, 0.15, axis=x, segs=24, at=(-3.2, 0, 0)), i) for i in range(4)])
+  | scale(K,K,K) | mat("glow", color=(0.3,0.8,1.0), emissive=(0.3,0.8,1.0))
+cat_engine_rings = union([place(cyl(2.62, 0.45, axis=x, segs=24) | cut(cyl(2.3, 0.6, axis=x, segs=24)) | move(-0.6 - 1.5*(j%2), 0, 0), floor(j/2)) for j in range(8)])
+  | scale(K,K,K) | mat("team", color=(0.95,0.55,0.15), metallic=0.3, roughness=0.4)
+cat_fin_ribs = tailfins(0.08) | intersect(union([box(0.3, 60, 60) | rot(0, 30, 0) | move(-48.0 - 2.4*i, 0, 0) for i in range(3)]))
+  | cut(box(30, 60, 4, at=(-50, 0, 15.5))) | cut(box(30, 3, 30, at=(-50, 21, 0))) | cut(box(30, 3, 30, at=(-50, -21, 0)))
+  | scale(K,K,K) | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+# the ward pods' small thrusters glow in the exhaust colour (intake_glow) so the sprites stay on the four main engines
+cat_pod_thrusters = cone(0.9, 1.3, 1.2, axis=x, at=[(-9.9, 15.9, -0.6), (-9.9, -15.9, -0.6)])
+  | scale(K,K,K) | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+cat_pod_glow = cyl(1.15, 0.15, axis=x, at=[(-10.55, 15.9, -0.6), (-10.55, -15.9, -0.6)])
+  | scale(K,K,K) | mat("intake_glow", color=(0.3,0.8,1.0), emissive=(0.3,0.8,1.0))
+
+# ── lights: red to port (+Y), green to starboard, white strobes, a red beacon on the mast
+cat_nav_red = sphere(0.45, segs=10, at=[(-53.5, 21.7, -2.4), (37, 5.3, 1.8), (36.9, 8.0, 2.4)])
+  | add(sphere(0.35, segs=10, at=(-3.4, 0, 15.6)))
+  | scale(K,K,K) | mat("nav_red", color=(1.0,0.1,0.1), emissive=(1.0,0.1,0.1))
+cat_nav_green = sphere(0.45, segs=10, at=[(-53.5, -21.7, -2.4), (37, -5.3, 1.8), (36.9, -8.0, 2.4)])
+  | scale(K,K,K) | mat("nav_green", color=(0.1,1.0,0.3), emissive=(0.1,1.0,0.3))
+cat_strobes = sphere(0.4, segs=10, at=[(-54.0, 0, 16.2), (44.5, 4.8, 2.0), (44.5, -4.8, 2.0)])
+  | scale(K,K,K) | mat("light_white", color=(1.0,0.97,0.9), emissive=(1.0,0.97,0.9))
+cat_chin_lens = sphere(0.32, segs=12, at=(46.45, 0, -0.65))
+  | scale(K,K,K) | mat("lens", color=(0.2,0.5,1.0), emissive=(0.2,0.5,1.0))

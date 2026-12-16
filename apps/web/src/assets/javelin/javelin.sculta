@@ -1,0 +1,134 @@
+# Javelin Interceptor — original model, built with Sculta (https://github.com/wrong-nebula/sculta)
+# Small single-seat, single-engine fighter. Nose points +X, Z up (exports to glTF Y-up).
+#
+# Rebuild (from the repo root):
+#   sculta eval --strict --scene --out /tmp/javelin.glb < apps/web/src/assets/javelin/javelin.sculta
+#   node apps/web/scripts/gen-hull-textures.mjs javelin /tmp/javelin.glb apps/web/src/assets/javelin [--preview /tmp/javelin_preview.glb]
+#   node apps/web/scripts/bake-glb.mjs /tmp/javelin.glb apps/web/src/assets/javelin/javelin.bin --length 32
+#   node apps/web/scripts/pack-models.mjs javelin
+#
+# Material names matter: the game assigns materials by name (see loadScultaShip in shipAsset.ts).
+# The "hull" material is UV-unwrapped and gets the generated textures, painted in the team colour.
+
+# ── hull outline: curved leading edge, rounded nose, squared wingtips
+_wing = [(2.852,0.429),(2.402,0.579),(1.962,0.741),(1.532,0.914),(1.113,1.1),(0.705,1.297),(0.307,1.505),(-0.081,1.726),(-0.458,1.958),(-0.824,2.203),(-1.18,2.458),(-1.526,2.726),(-1.854,3.0),(-2.3,3.0),(-1.6,0.9),(-1.6,-0.9),(-2.3,-3.0),(-1.854,-3.0),(-1.526,-2.726),(-1.18,-2.458),(-0.824,-2.203),(-0.458,-1.958),(-0.081,-1.726),(0.307,-1.505),(0.705,-1.297),(1.113,-1.1),(1.532,-0.914),(1.962,-0.741),(2.402,-0.579),(2.852,-0.429),(2.979,-0.366),(3.08,-0.266),(3.144,-0.14),(3.167,0.0),(3.144,0.14),(3.08,0.266),(2.979,0.366)]
+# raised armor plate on the wing
+_upper = [(2.419,0.307),(2.012,0.435),(1.619,0.571),(1.241,0.716),(0.877,0.869),(0.529,1.03),(0.195,1.199),(-0.125,1.377),(-0.43,1.562),(-0.72,1.756),(-0.995,1.959),(-1.256,2.169),(-1.565,2.45),(-1.823,2.45),(-1.3,0.8),(-1.3,-0.8),(-1.823,-2.45),(-1.565,-2.45),(-1.256,-2.169),(-0.995,-1.959),(-0.72,-1.756),(-0.43,-1.562),(-0.125,-1.377),(0.195,-1.199),(0.529,-1.03),(0.877,-0.869),(1.241,-0.716),(1.619,-0.571),(2.012,-0.435),(2.419,-0.307),(2.511,-0.262),(2.584,-0.191),(2.631,-0.101),(2.647,0.0),(2.631,0.101),(2.584,0.191),(2.511,0.262)]
+# cowl: wraps the back 1/5 of the canopy, then tapers down and in to the engine (elliptical sections)
+_cowl = loft([(-0.53,[(0.71,0.0),(0.7,0.085),(0.671,0.165),(0.625,0.233),(0.565,0.286),(0.495,0.319),(0.42,0.33),(0.345,0.319),(0.275,0.286),(0.215,0.233),(0.169,0.165),(0.14,0.085),(0.13,0.0),(0.14,-0.085),(0.169,-0.165),(0.215,-0.233),(0.275,-0.286),(0.345,-0.319),(0.42,-0.33),(0.495,-0.319),(0.565,-0.286),(0.625,-0.233),(0.671,-0.165),(0.7,-0.085)]),(-0.15,[(0.74,0.0),(0.729,0.085),(0.698,0.165),(0.649,0.233),(0.585,0.286),(0.51,0.319),(0.43,0.33),(0.35,0.319),(0.275,0.286),(0.211,0.233),(0.162,0.165),(0.131,0.085),(0.12,0.0),(0.131,-0.085),(0.162,-0.165),(0.211,-0.233),(0.275,-0.286),(0.35,-0.319),(0.43,-0.33),(0.51,-0.319),(0.585,-0.286),(0.649,-0.233),(0.698,-0.165),(0.729,-0.085)]),(0.4,[(0.71,0.0),(0.7,0.078),(0.671,0.15),(0.625,0.212),(0.565,0.26),(0.495,0.29),(0.42,0.3),(0.345,0.29),(0.275,0.26),(0.215,0.212),(0.169,0.15),(0.14,0.078),(0.13,0.0),(0.14,-0.078),(0.169,-0.15),(0.215,-0.212),(0.275,-0.26),(0.345,-0.29),(0.42,-0.3),(0.495,-0.29),(0.565,-0.26),(0.625,-0.212),(0.671,-0.15),(0.7,-0.078)]),(0.9,[(0.65,0.0),(0.641,0.067),(0.617,0.13),(0.577,0.184),(0.525,0.225),(0.465,0.251),(0.4,0.26),(0.335,0.251),(0.275,0.225),(0.223,0.184),(0.183,0.13),(0.159,0.067),(0.15,0.0),(0.159,-0.067),(0.183,-0.13),(0.223,-0.184),(0.275,-0.225),(0.335,-0.251),(0.4,-0.26),(0.465,-0.251),(0.525,-0.225),(0.577,-0.184),(0.617,-0.13),(0.641,-0.067)]),(1.35,[(0.57,0.0),(0.563,0.052),(0.543,0.1),(0.511,0.141),(0.47,0.173),(0.422,0.193),(0.37,0.2),(0.318,0.193),(0.27,0.173),(0.229,0.141),(0.197,0.1),(0.177,0.052),(0.17,0.0),(0.177,-0.052),(0.197,-0.1),(0.229,-0.141),(0.27,-0.173),(0.318,-0.193),(0.37,-0.2),(0.422,-0.193),(0.47,-0.173),(0.511,-0.141),(0.543,-0.1),(0.563,-0.052)]),(1.7,[(0.47,0.0),(0.465,0.036),(0.451,0.07),(0.429,0.099),(0.4,0.121),(0.366,0.135),(0.33,0.14),(0.294,0.135),(0.26,0.121),(0.231,0.099),(0.209,0.07),(0.195,0.036),(0.19,0.0),(0.195,-0.036),(0.209,-0.07),(0.231,-0.099),(0.26,-0.121),(0.294,-0.135),(0.33,-0.14),(0.366,-0.135),(0.4,-0.121),(0.429,-0.099),(0.451,-0.07),(0.465,-0.036)])]) | rot(0,-90,0)
+# tail fin: low swept blade, rounded corners, curved front edge rising out of the cowl
+_fin = extrude2d([(-0.3,0.0),(-2.4,0.0),(-2.554,0.385),(-2.563,0.423),(-2.558,0.462),(-2.542,0.497),(-2.515,0.525),(-2.481,0.544),(-2.443,0.55),(-2.239,0.55),(-2.2,0.544),(-2.049,0.481),(-1.897,0.424),(-1.744,0.373),(-1.589,0.327),(-1.433,0.288),(-1.275,0.253),(-1.116,0.225),(-0.956,0.203),(-0.794,0.186),(-0.631,0.175),(-0.466,0.17),(-0.3,0.17)], -0.04, 0.04) | rot(90,0,0) | move(0,0,0.55)
+
+# air intakes: top pair (ix,iy,iz) and smaller belly pair (bx,by,bz)
+ix = 0.6
+iy = 0.75
+iz = 0.28
+bx = 0.4
+by = 0.75
+bz = -0.25
+
+# ── HULL (one UV-unwrapped mesh; team-colored in game)
+javelin = extrude2d(_wing, -0.12, 0.12)
+  | bevel(sharp, 0.04)
+  | add(extrude2d(_upper, 0.12, 0.2))
+  | add(sphere(1.0, segs=48) | scale(2.6,0.85,0.55) | move(0.4,0,0))
+  | add(_cowl)
+  | add(_fin)
+  # top intakes: barrel, round rear taper, flat fillet fanning onto the wing
+  | add(cyl(0.22, 0.5, segs=32, axis=x, at=[(ix-0.25,iy,iz),(ix-0.25,-iy,iz)]))
+  | add(sphere(1.0, segs=32) | scale(0.9,0.22,0.2) | move(ix-0.5,iy,iz))
+  | add(sphere(1.0, segs=32) | scale(0.9,0.22,0.2) | move(ix-0.5,-iy,iz))
+  | add(sphere(1.0, segs=32) | scale(1.0,0.4,0.13) | move(ix-1.0,iy+0.12,0.2))
+  | add(sphere(1.0, segs=32) | scale(1.0,0.4,0.13) | move(ix-1.0,-iy-0.12,0.2))
+  # belly intakes
+  | add(cyl(0.18, 0.5, segs=32, axis=x, at=[(bx-0.25,by,bz),(bx-0.25,-by,bz)]))
+  | add(sphere(1.0, segs=32) | scale(0.9,0.18,0.17) | move(bx-0.5,by,bz))
+  | add(sphere(1.0, segs=32) | scale(0.9,0.18,0.17) | move(bx-0.5,-by,bz))
+  | add(sphere(1.0, segs=32) | scale(1.0,0.35,0.11) | move(bx-1.0,by+0.1,-0.12))
+  | add(sphere(1.0, segs=32) | scale(1.0,0.35,0.11) | move(bx-1.0,-by-0.1,-0.12))
+  # intake mouths
+  | cut(cyl(0.16, 0.4, segs=32, axis=x, at=[(ix,iy,iz),(ix,-iy,iz)]))
+  | cut(cyl(0.13, 0.4, segs=32, axis=x, at=[(bx,by,bz),(bx,-by,bz)]))
+  | unwrap(angle=45, margin=0.01)
+  | mat("hull", color=(0.29,0.66,0.85), metallic=0.45, roughness=0.4)
+
+javelin_canopy = sphere(0.45, segs=48) | scale(2.1,0.85,0.75) | move(1.1,0,0.42)
+  | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05)
+
+javelin_stripes = extrude2d([(-1.0,1.6),(-1.15,1.8),(-1.45,1.8),(-1.3,1.6)], 0.2, 0.22)
+  | add(extrude2d([(-1.0,-1.6),(-1.15,-1.8),(-1.45,-1.8),(-1.3,-1.6)], 0.2, 0.22))
+  | add(box(0.9, 0.08, 0.02, at=(2.1,0,0.35)))
+  | mat("paint", color=(0.95,0.95,0.92), roughness=0.5)
+
+javelin_intake_lips = torus(0.19, 0.03, segs=32, rings=8, rot=(0,90,0), at=[(ix,iy,iz),(ix,-iy,iz)])
+  | add(torus(0.155, 0.025, segs=32, rings=8, rot=(0,90,0), at=[(bx,by,bz),(bx,-by,bz)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_intake_cores = cyl(0.165, 0.04, segs=32, axis=x, at=[(ix-0.19,iy,iz),(ix-0.19,-iy,iz)])
+  | add(cone(0.09, 0.01, 0.16, segs=24, rot=(0,90,0), at=[(ix-0.1,iy,iz),(ix-0.1,-iy,iz)]))
+  | add(cyl(0.135, 0.04, segs=32, axis=x, at=[(bx-0.19,by,bz),(bx-0.19,-by,bz)]))
+  | add(cone(0.075, 0.01, 0.14, segs=24, rot=(0,90,0), at=[(bx-0.1,by,bz),(bx-0.1,-by,bz)]))
+  | mat("gunmetal", color=(0.12,0.12,0.14), metallic=0.85, roughness=0.4)
+
+# ── ENGINE
+javelin_engine = cyl(0.55, 1.2, segs=48, axis=x, at=(-1.9,0,0.05))
+  | add(cone(0.55, 0.7, 0.5, rot=(0,-90,0), segs=48, at=(-2.75,0,0.05)))
+  | cut(cyl(0.45, 1.0, segs=48, axis=x, at=(-2.9,0,0.05)))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+javelin_glow = cyl(0.46, 0.05, segs=48, axis=x, at=(-2.42,0,0.05))
+  | mat("glow", color=(0.3,0.8,1.0), emissive=(0.3,0.8,1.0))
+javelin_engine_rings = torus(0.56, 0.035, segs=32, rings=8, rot=(0,90,0), at=[(-1.95,0,0.05),(-2.4,0,0.05)])
+  | add(torus(0.7, 0.04, segs=40, rings=8, rot=(0,90,0), at=(-3.0,0,0.05)))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_actuators = [tube([(-2.25, 0.6*cos(pi/4+i*pi/2), 0.05+0.6*sin(pi/4+i*pi/2)), (-2.85, 0.65*cos(pi/4+i*pi/2), 0.05+0.65*sin(pi/4+i*pi/2))], r=0.03) for i in range(4)]
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_hoses = tube([(-0.2,0.75,0.4),(-0.55,0.77,0.48),(-1.0,0.76,0.46),(-1.45,0.68,0.37),(-1.8,0.58,0.26),(-2.05,0.5,0.15)], r=0.05)
+  | add(tube([(-0.2,-0.75,0.4),(-0.55,-0.77,0.48),(-1.0,-0.76,0.46),(-1.45,-0.68,0.37),(-1.8,-0.58,0.26),(-2.05,-0.5,0.15)], r=0.05))
+  | add(tube([(-0.35,0.75,-0.34),(-0.7,0.76,-0.42),(-1.2,0.71,-0.41),(-1.7,0.58,-0.32),(-2.1,0.45,-0.2)], r=0.04))
+  | add(tube([(-0.35,-0.75,-0.34),(-0.7,-0.76,-0.42),(-1.2,-0.71,-0.41),(-1.7,-0.58,-0.32),(-2.1,-0.45,-0.2)], r=0.04))
+  | mat("rubber", color=(0.08,0.08,0.09), roughness=0.8)
+javelin_hose_fittings = cyl(0.075, 0.12, segs=20, axis=x, at=[(-0.38,0.765,0.45),(-0.38,-0.765,0.45)])
+  | add(cyl(0.06, 0.1, segs=20, axis=x, at=[(-0.52,0.755,-0.39),(-0.52,-0.755,-0.39)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+
+# ── LASER CANNONS (under each wing)
+gy = 1.5
+gz = -0.2
+javelin_laser_body = cyl(0.15, 1.2, segs=32, axis=x, at=[(-0.7,gy,gz),(-0.7,-gy,gz)])
+  | add(sphere(1.0, segs=24) | scale(0.25,0.15,0.15) | move(-1.3,gy,gz))
+  | add(sphere(1.0, segs=24) | scale(0.25,0.15,0.15) | move(-1.3,-gy,gz))
+  | add(cone(0.15, 0.08, 0.2, segs=32, rot=(0,90,0), at=[(0.0,gy,gz),(0.0,-gy,gz)]))
+  | add(cyl(0.045, 1.1, segs=24, axis=x, at=[(0.65,gy,gz),(0.65,-gy,gz)]))
+  | add(cyl(0.075, 0.14, segs=24, axis=x, at=[(1.22,gy,gz),(1.22,-gy,gz)]))
+  | cut(cyl(0.04, 0.1, segs=24, axis=x, at=[(1.29,gy,gz),(1.29,-gy,gz)]))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+javelin_laser_fins = cyl(0.2, 0.03, segs=32, axis=x, at=[(-1.0,gy,gz),(-0.88,gy,gz),(-0.76,gy,gz),(-1.0,-gy,gz),(-0.88,-gy,gz),(-0.76,-gy,gz)])
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_laser_coils = torus(0.06, 0.022, segs=24, rings=8, rot=(0,90,0), at=[(0.35,gy,gz),(0.55,gy,gz),(0.75,gy,gz),(0.35,-gy,gz),(0.55,-gy,gz),(0.75,-gy,gz)])
+  | mat("copper", color=(0.85,0.5,0.25), metallic=0.95, roughness=0.3)
+javelin_laser_tips = cyl(0.035, 0.04, segs=24, axis=x, at=[(1.255,gy,gz),(1.255,-gy,gz)])
+  | mat("laser", color=(1.0,0.15,0.1), emissive=(1.0,0.15,0.1))
+
+# ── MISSILE LAUNCHERS (under each wing, bolted on with pylons + clamps)
+mx = -0.75
+my = 2.15
+mz = -0.33
+javelin_launcher = cyl(0.13, 1.0, segs=32, axis=x, at=[(mx-0.5,my,mz),(mx-0.5,-my,mz)])
+  | add(sphere(1.0, segs=24) | scale(0.3,0.13,0.13) | move(mx-1.0,my,mz))
+  | add(sphere(1.0, segs=24) | scale(0.3,0.13,0.13) | move(mx-1.0,-my,mz))
+  | cut(cyl(0.09, 0.3, segs=32, axis=x, at=[(mx,my,mz),(mx,-my,mz)]))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+javelin_launcher_lip = torus(0.11, 0.018, segs=32, rings=8, rot=(0,90,0), at=[(mx,my,mz),(mx,-my,mz)])
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_launcher_mounts = extrude2d([(-0.85,0),(-1.75,0),(-1.6,0.16),(-0.95,0.16)], -0.035, 0.035) | rot(-90,0,0) | move(0,my,-0.1)
+  | add(extrude2d([(-0.85,0),(-1.75,0),(-1.6,0.16),(-0.95,0.16)], -0.035, 0.035) | rot(-90,0,0) | move(0,-my,-0.1))
+  | add(box(1.0, 0.16, 0.03, at=[(-1.3,my,-0.125),(-1.3,-my,-0.125)]))
+  | add(cyl(0.148, 0.07, segs=32, axis=x, at=[(-1.0,my,mz),(-1.55,my,mz),(-1.0,-my,mz),(-1.55,-my,mz)]))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+javelin_launcher_bolts = cyl(0.022, 0.02, segs=12, at=[(-0.88,my+0.05,-0.145),(-0.88,my-0.05,-0.145),(-1.72,my+0.05,-0.145),(-1.72,my-0.05,-0.145),(-0.88,-my+0.05,-0.145),(-0.88,-my-0.05,-0.145),(-1.72,-my+0.05,-0.145),(-1.72,-my-0.05,-0.145)])
+  | add(cyl(0.02, 0.09, segs=12, axis=y, at=[(-1.15,my,-0.17),(-1.4,my,-0.17),(-1.15,-my,-0.17),(-1.4,-my,-0.17)]))
+  | add(cyl(0.018, 0.33, segs=12, axis=y, at=[(-1.0,my,mz),(-1.55,my,mz),(-1.0,-my,mz),(-1.55,-my,mz)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+javelin_missile = cyl(0.07, 0.25, segs=24, axis=x, at=[(mx-0.1,my,mz),(mx-0.1,-my,mz)])
+  | mat("missile", color=(0.92,0.92,0.9), roughness=0.4)
+javelin_missile_tip = cone(0.07, 0.01, 0.2, segs=24, rot=(0,90,0), at=[(mx+0.125,my,mz),(mx+0.125,-my,mz)])
+  | mat("warhead", color=(0.9,0.35,0.1), metallic=0.3, roughness=0.4)
