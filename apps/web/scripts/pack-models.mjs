@@ -4,7 +4,7 @@
 //   node apps/web/scripts/pack-models.mjs javelin    # just the named model(s)
 //
 // Inputs are whatever is in assets now (earlier bakes, or the fighter's FBX); outputs:
-//   spaceship/fighter.bin, bomber/bomber.bin, javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, freighter/freighter.bin
+//   spaceship/fighter.bin, bomber/bomber.bin, javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, anvil/anvil.bin, bulwark/bulwark.bin, wayfarer/wayfarer.bin, medic/medic.bin
 //
 // Simplification is vertex clustering (as in bake-glb.mjs): vertices merge when position, UV and normal
 // fall in the same cell, so texture seams and hard creases survive. The cell size is searched per model
@@ -20,7 +20,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readBaked, readFbx, readFreighter, simplify, write } from './model-pack-lib.mjs';
+import { readBaked, readFbx, simplify, write } from './model-pack-lib.mjs';
 
 const ASSETS = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'assets');
 
@@ -32,7 +32,10 @@ const jobs = [
   { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000 }, // UVs carry its hull textures
   { name: 'kestrel', src: 'kestrel/kestrel.bin', out: 'kestrel/kestrel.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
   { name: 'wasp', src: 'wasp/wasp.bin', out: 'wasp/wasp.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
-  { name: 'freighter', src: 'freighter/freighter.bin', out: 'freighter/freighter.bin', read: readFreighter, budget: 14000, keep: { normals: false, uv: false } },
+  { name: 'anvil', src: 'anvil/anvil.bin', out: 'anvil/anvil.bin', read: readBaked, budget: 16000 }, // UVs carry its hull textures
+  { name: 'bulwark', src: 'bulwark/bulwark.bin', out: 'bulwark/bulwark.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
+  { name: 'wayfarer', src: 'wayfarer/wayfarer.bin', out: 'wayfarer/wayfarer.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
+  { name: 'medic', src: 'medic/medic.bin', out: 'medic/medic.bin', read: readBaked, budget: 24000 }, // UVs carry its hull textures; one per game, so a larger budget keeps the bay lettering
 ];
 const only = process.argv.slice(2); // optional model names, e.g. `pack-models.mjs javelin`
 for (const j of jobs) {

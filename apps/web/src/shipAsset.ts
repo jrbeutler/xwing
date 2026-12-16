@@ -1,16 +1,11 @@
-// Loads the imported ship models once and hands out per-team clones.
+// Loads the ship models once and hands out per-team clones.
 // Until a model has loaded (or if it fails) the procedural model in visuals.ts stands in.
 //
-// Team colours: hulls are silver with highlights in the team colour (passed to build()).
-// - Textured models: greyscale detail maps (scripts/shrink-textures.py) shade the paint, and an accent
-//   mask (scripts/make-accent-masks.py, from the original colour maps) says where the team colour goes.
-// - Untextured models: a named part, or a region of the hull (wing tips, nose), carries the accent.
-// Lights and glow maps shine in the team colour too.
+// Team colours (passed to build()):
+// - The Sculta-built ships: generated hull textures, with an accent mask saying where the team paint wears to silver.
+// - Library models: baked in palette groups; the trim group takes the team colour.
+// Lights and glows shine in the team or exhaust colour too.
 import * as THREE from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
-import wayfarerUrl from './assets/wayfarer/wayfarer.fbx?url';
-import wayfarerBase from './assets/wayfarer/base.jpg?url';
-import wayfarerEmissive from './assets/wayfarer/emissive.jpg?url';
 // Original models built with Sculta (assets/<ship>/<ship>.sculta): packed by scripts/pack-models.mjs,
 // hull textures from scripts/gen-hull-textures.mjs.
 import javelinUrl from './assets/javelin/javelin.bin?url';
@@ -28,15 +23,29 @@ import waspDetail from './assets/wasp/wasp_hull_detail.png?url';
 import waspAccent from './assets/wasp/wasp_hull_accent.png?url';
 import waspOrm from './assets/wasp/wasp_hull_orm.png?url';
 import waspNormal from './assets/wasp/wasp_hull_normal.png?url';
-import bomberUrl from './assets/bomber/bomber.bin?url'; // packed by scripts/pack-models.mjs
-const bomberMaps = import.meta.glob('./assets/bomber/*.jpg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
-import freighterUrl from './assets/freighter/freighter.bin?url'; // packed by scripts/pack-models.mjs
+import anvilUrl from './assets/anvil/anvil.bin?url';
+import anvilDetail from './assets/anvil/anvil_hull_detail.png?url';
+import anvilAccent from './assets/anvil/anvil_hull_accent.png?url';
+import anvilOrm from './assets/anvil/anvil_hull_orm.png?url';
+import anvilNormal from './assets/anvil/anvil_hull_normal.png?url';
+import bulwarkUrl from './assets/bulwark/bulwark.bin?url';
+import bulwarkDetail from './assets/bulwark/bulwark_hull_detail.png?url';
+import bulwarkAccent from './assets/bulwark/bulwark_hull_accent.png?url';
+import bulwarkOrm from './assets/bulwark/bulwark_hull_orm.png?url';
+import bulwarkNormal from './assets/bulwark/bulwark_hull_normal.png?url';
+import wayfarerUrl from './assets/wayfarer/wayfarer.bin?url';
+import wayfarerDetail from './assets/wayfarer/wayfarer_hull_detail.png?url';
+import wayfarerAccent from './assets/wayfarer/wayfarer_hull_accent.png?url';
+import wayfarerOrm from './assets/wayfarer/wayfarer_hull_orm.png?url';
+import wayfarerNormal from './assets/wayfarer/wayfarer_hull_normal.png?url';
+import medicUrl from './assets/medic/medic.bin?url';
+import medicDetail from './assets/medic/medic_hull_detail.png?url';
+import medicAccent from './assets/medic/medic_hull_accent.png?url';
+import medicOrm from './assets/medic/medic_hull_orm.png?url';
+import medicNormal from './assets/medic/medic_hull_normal.png?url';
 /** The model library (scripts/bake-palette-fbx.mjs): capital-ship models not yet tied to a ship type, by id. */
 const libraryUrls = Object.fromEntries(Object.entries(import.meta.glob('./assets/library/*.bin', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
   .map(([path, url]) => [/([^/]+)\.bin$/.exec(path)![1], url]));
-
-/** Freighter display length (procedural-model units; ships are drawn at MODEL_SCALE = 1.3×, so 78 ≈ 101 mm). */
-const FREIGHTER_LENGTH = 78;
 
 export type Skin = 'blue' | 'red';
 
@@ -55,31 +64,6 @@ export interface ShipTemplate {
 const templates: Record<string, ShipTemplate> = {};
 export const shipTemplate = (typeId: string): ShipTemplate | null => templates[typeId] ?? null;
 
-// The FBX files reference textures by paths on the author's machine; never fetch those.
-const BLANK_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAoAAx9k7/gAAAAASUVORK5CYII=';
-const manager = new THREE.LoadingManager();
-manager.setURLModifier((url) => (/\.(png|jpe?g|tga|tiff?|bmp|dds)(\.\d+)?$/i.test(url) ? BLANK_PNG : url));
-
-/**
- * Wrap a loaded model so it faces +X (after turning it `rotY` about Y), is centred on the origin,
- * and is `length` long nose to tail.
- */
-function normalise(obj: THREE.Object3D, rotY: number, length: number) {
-  const pivot = new THREE.Group();
-  pivot.add(obj);
-  pivot.rotation.y = rotY;
-  const outer = new THREE.Group();
-  outer.add(pivot);
-  outer.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(outer);
-  const c = box.getCenter(new THREE.Vector3());
-  pivot.position.sub(c);
-  const k = length / box.getSize(new THREE.Vector3()).x;
-  outer.scale.setScalar(k);
-  outer.updateMatrixWorld(true);
-  return { outer, box: new THREE.Box3().setFromObject(outer) };
-}
-
 /** Bytes of an asset URL; inlined data: URLs are decoded directly (artifact sandboxes may block fetching them). */
 async function bytes(url: string): Promise<ArrayBuffer> {
   if (url.startsWith('data:')) {
@@ -91,7 +75,10 @@ async function bytes(url: string): Promise<ArrayBuffer> {
   return (await fetch(url)).arrayBuffer();
 }
 
-const castShadows = (o: THREE.Object3D) => o.traverse((m) => { if ((m as THREE.Mesh).isMesh) m.castShadow = true; });
+const castShadows = (o: THREE.Object3D) => o.traverse((m) => {
+  const mesh = m as THREE.Mesh;
+  if (mesh.isMesh && !(mesh.material as THREE.Material).transparent) mesh.castShadow = true; // see-through parts (the medic's bay field) cast none
+});
 
 /** Hull silver (sRGB hex; three converts it to linear). */
 const SILVER = 0xc6ccd5;
@@ -99,7 +86,7 @@ const SILVER = 0xc6ccd5;
 /**
  * Silver paint with team-coloured highlights. Where the accent is 1 the hull takes the team colour,
  * where it is 0 it stays silver; any detail map still shades both. The accent comes from a mask texture
- * (same UVs as the detail map) or from a per-vertex `accent` attribute (see markAccents).
+ * (same UVs as the detail map) or from a per-vertex `accent` attribute.
  */
 function teamPaint(team: number, params: THREE.MeshStandardMaterialParameters, accent: { map?: THREE.Texture | null; attribute?: boolean } = {}) {
   const m = new THREE.MeshStandardMaterial({ ...params, color: 0xffffff });
@@ -119,32 +106,6 @@ function teamPaint(team: number, params: THREE.MeshStandardMaterialParameters, a
   };
   m.customProgramCacheKey = () => `team-paint-${source}`;
   return m;
-}
-
-/**
- * Give an untextured model's meshes a per-vertex `accent` (1 = team colour) from where each vertex sits in
- * the finished model (+X forward, Z across): the outer part of the wings and the tip of the nose.
- */
-function markAccents(outer: THREE.Object3D, { wing = 0.7, nose = 0.82 } = {}) {
-  outer.updateMatrixWorld(true);
-  // Work in the model's own frame (before its display scale), measuring the extent and the vertices alike.
-  const inv = new THREE.Matrix4().copy(outer.matrixWorld).invert();
-  const meshes: { mesh: THREE.Mesh; pts: THREE.Vector3[] }[] = [];
-  const box = new THREE.Box3();
-  outer.traverse((n) => {
-    const mesh = n as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const toOuter = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
-    const pos = mesh.geometry.attributes.position;
-    const pts = Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(toOuter));
-    for (const p of pts) box.expandByPoint(p);
-    meshes.push({ mesh, pts });
-  });
-  const zMax = Math.max(Math.abs(box.min.z), Math.abs(box.max.z)), xMax = box.max.x;
-  for (const { mesh, pts } of meshes) {
-    const a = Float32Array.from(pts, (p) => (Math.abs(p.z) > wing * zMax || p.x > nose * xMax ? 1 : 0));
-    mesh.geometry.setAttribute('accent', new THREE.BufferAttribute(a, 1));
-  }
 }
 
 /** Memoise one material (or set) per team colour. */
@@ -206,71 +167,6 @@ function packedGroup(parts: PackedPart[], material: (p: PackedPart) => THREE.Mat
   return g;
 }
 
-async function loadFreighter() {
-  const parts = parsePacked(await bytes(freighterUrl));
-  // No textures came with this model: a silver hull with its armour plating in the team colour,
-  // flat-shaded to keep its hard-surface panelling crisp.
-  const paint = perColor((color) => ({
-    hull: teamPaint(color, { metalness: 0.6, roughness: 0.4, flatShading: true }),
-    plate: new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.8), metalness: 0.5, roughness: 0.45, flatShading: true }),
-  }));
-  const pick = (color: number, name: string) => (name === 'plate' ? paint(color).plate : paint(color).hull);
-  const outer = packedGroup(parts, (p) => pick(0xffffff, p.name));
-  // Baked at 44 units long; shown bigger so the heavy, hard-to-kill ship looks the part next to the fighters
-  // (it overhangs its 60 mm base, as the fighters overhang theirs; the base still defines the rules footprint).
-  const k = FREIGHTER_LENGTH / 44;
-  outer.scale.setScalar(k);
-  castShadows(outer);
-  const box = new THREE.Box3().setFromObject(outer);
-  templates.bulwark = {
-    build(_skin, color) { return paintClone(outer, (m) => pick(color, m.name)); },
-    engines: [{ x: box.min.x + 1, y: 0, z: 0, r: 3 * k }],
-  };
-}
-
-async function loadBomber(renderer: THREE.WebGLRenderer) {
-  const tl = new THREE.TextureLoader();
-  const map = (file: string, srgb = false) => {
-    const url = bomberMaps[`./assets/bomber/${file}`];
-    if (!url) return Promise.resolve(null);
-    return tl.loadAsync(url).then((t) => {
-      t.flipY = false; // glTF UV convention
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      return t;
-    });
-  };
-  const parts = parsePacked(await bytes(bomberUrl));
-  // Per source material: detail (greyscale), normal, roughness, metalness and glow maps; the team paints over them.
-  const maps = new Map<string, Awaited<ReturnType<typeof map>>[]>();
-  for (const p of parts) {
-    const id = /Material\.(\d+)/.exec(p.material)?.[1] ?? '';
-    if (!maps.has(id)) maps.set(id, await Promise.all([
-      map(`m${id}_base.jpg`, true), map(`m${id}_normal.jpg`), map(`m${id}_rough.jpg`), map(`m${id}_metal.jpg`), map(`m${id}_emissive.jpg`, true),
-      map(`m${id}_accent.jpg`),
-    ]));
-  }
-  // The one untextured part is the canopy.
-  const canopy = new THREE.MeshStandardMaterial({ color: 0x0b1626, metalness: 0.9, roughness: 0.1, emissive: 0x0c2f4a, emissiveIntensity: 0.6 });
-  const paint = perColor((color) => new Map([...maps].map(([id, [base, normal, rough, metal, emissive, accent]]) => [id, base
-    ? teamPaint(color, {
-      map: base, normalMap: normal, roughnessMap: rough, metalnessMap: metal, roughness: 1, metalness: 0.8,
-      emissiveMap: emissive, emissive: emissive ? color : 0x000000, emissiveIntensity: 2, side: THREE.DoubleSide,
-    }, { map: accent, attribute: true })
-    : canopy])));
-  const pick = (color: number, material: string) => paint(color).get(/Material\.(\d+)/.exec(material)?.[1] ?? '') ?? canopy;
-  const outer = packedGroup(parts, (p) => pick(0xffffff, p.material));
-  outer.children.forEach((m, i) => { m.userData.material = parts[i].material; });
-  markAccents(outer, { wing: 0.72, nose: 0.86 }); // its painted trim is thin, so the wing tips and nose carry the colour too
-  castShadows(outer);
-  const box = new THREE.Box3().setFromObject(outer);
-  templates.anvil = {
-    build(_skin, color) { return paintClone(outer, (m) => pick(color, m.userData.material)); },
-    // twin engine nacelles at the tail
-    engines: [-1, 1].map((s) => ({ x: box.min.x + 0.8, y: 0, z: s * box.max.z * 0.6, r: 2.2 })),
-  };
-}
-
 type Engine = { x: number; y: number; z: number; r: number };
 
 /**
@@ -280,7 +176,7 @@ type Engine = { x: number; y: number; z: number; r: number };
  */
 async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
   urls: { model: string; detail: string; accent: string; orm: string; normal: string },
-  engines: (outer: THREE.Group, box: THREE.Box3) => Engine[]) {
+  engines: (outer: THREE.Group, box: THREE.Box3) => Engine[], opts: { turret?: boolean } = {}) {
   const tl = new THREE.TextureLoader();
   const tex = (url: string, srgb = false) => tl.loadAsync(url).then((t) => {
     t.flipY = false; // glTF UV convention
@@ -296,14 +192,17 @@ async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
     normalMap: normal, normalMapType: THREE.ObjectSpaceNormalMap, // baked in the model's own frame
   }, { map: accent }));
   const pick = (skin: Skin, color: number, material: string): THREE.Material => {
-    if (material === 'hull') return hull(color);
-    if (material === 'glow') return scultaGlow[skin];
-    if (material === 'intake_glow') return scultaIntakeGlow[skin];
-    if (material === 'team') return scultaTeam(color).stripe;
-    return scultaFixed[material] ?? scultaFixed.gunmetal;
+    const name = material.replace(/^turret_/, ''); // turret parts reuse the ship's own materials
+    if (name === 'hull') return material === 'hull' ? hull(color) : scultaTeam(color).paint; // the turret's housing has no UVs
+    if (name === 'glow') return scultaGlow[skin];
+    if (name === 'intake_glow') return scultaIntakeGlow[skin];
+    if (name === 'team') return scultaTeam(color).stripe;
+    if (name === 'hull_trim') return scultaTeam(color).trim;
+    return scultaFixed[name] ?? scultaFixed.gunmetal;
   };
   const outer = packedGroup(parts, (p) => pick('blue', 0xffffff, p.material));
   outer.children.forEach((m, i) => { m.userData.material = parts[i].material; });
+  if (opts.turret) groupTurret(outer);
   castShadows(outer);
   templates[id] = {
     build(skin, color) { return paintClone(outer, (m) => pick(skin, color, m.userData.material)); },
@@ -325,21 +224,48 @@ const scultaFixed: Record<string, THREE.Material> = {
   warhead: new THREE.MeshStandardMaterial({ color: 0xe65a1a, metalness: 0.3, roughness: 0.4 }),
   torpedo: new THREE.MeshStandardMaterial({ color: 0x5a8cf2, metalness: 0.4, roughness: 0.3, emissive: 0x1a4099, emissiveIntensity: 0.8 }),
   paint: new THREE.MeshStandardMaterial({ color: 0xf2f2eb, metalness: 0.2, roughness: 0.5 }), // wing and nose markings
+  bomb: metal(0x26272b, 0.45, 0.6),
+  droid: new THREE.MeshStandardMaterial({ color: 0xebebe6, metalness: 0.2, roughness: 0.4 }),
   // lights: unlit, so they read at any distance
   lens: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3380ff).multiplyScalar(1.6) }),
   nav_red: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1a1a).multiplyScalar(1.8) }),
   nav_green: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x1aff4d).multiplyScalar(1.6) }),
   light_white: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff8e6).multiplyScalar(1.6) }),
   beacon: new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff9a1a).multiplyScalar(1.8) }),
+  bridge_glow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x99d9ff).multiplyScalar(1.4) }),
+  conduit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0x40b3ff).multiplyScalar(1.4) }), // power lines along the Anvil's prongs
+  // the medic ship
+  medic_red: new THREE.MeshStandardMaterial({ color: 0xd11414, metalness: 0.1, roughness: 0.4 }), // red crosses and lettering
+  hazard: new THREE.MeshStandardMaterial({ color: 0xf2bf1a, metalness: 0.3, roughness: 0.5 }), // the rescue bay's deck markings and crane
+  field: new THREE.MeshBasicMaterial({ color: 0x59b3ff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), // force field across the bay openings
 };
-/** Team-coloured parts that carry no hull textures: a bright stripe. */
+/** Team-coloured parts that carry no hull textures: a darker trim plate, a bright stripe, and plain paint (the turret housing). */
 const scultaTeam = perColor((color) => ({
+  trim: new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), metalness: 0.5, roughness: 0.45 }),
   stripe: new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.4, emissive: color, emissiveIntensity: 0.25 }),
+  paint: new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.4 }),
 }));
 /** The glow disc inside a nozzle burns in the side's exhaust colour, like the engine glow sprite. */
 const scultaGlow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.core }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.core }) };
-/** A glow that burns softer, in the exhaust's outer colour (e.g. the Wasp's stern thruster): not counted as a main engine. */
+/** The rims inside the Kestrel's intakes glow softly in the same exhaust colour. */
 const scultaIntakeGlow = { blue: new THREE.MeshBasicMaterial({ color: EXHAUST.blue.glow }), red: new THREE.MeshBasicMaterial({ color: EXHAUST.red.glow }) };
+
+/**
+ * Gather a Sculta ship's turret parts (every turret_* material) under one group pivoting on the turret dome's
+ * centre, tagged so the scene swivels it with the turret arc (see findGun in scene.ts).
+ */
+function groupTurret(outer: THREE.Group) {
+  const parts = outer.children.filter((m) => String(m.userData.material).startsWith('turret_'));
+  const ring = parts.find((m) => m.userData.material === 'turret_hull') ?? parts[0]; // the dome sits on the turret's axis
+  if (!ring) return;
+  outer.updateMatrixWorld(true);
+  const c = new THREE.Box3().setFromObject(ring).getCenter(new THREE.Vector3());
+  const pivot = new THREE.Group();
+  pivot.position.set(c.x, 0, c.z);
+  pivot.userData.turretGun = true;
+  for (const m of parts) { m.position.sub(pivot.position); pivot.add(m); }
+  outer.add(pivot);
+}
 
 /** One exhaust per side, at the back of the model, centred on that side's nozzle glow disc (the "glow" parts). */
 function glowEngines(outer: THREE.Group, box: THREE.Box3): Engine[] {
@@ -370,63 +296,82 @@ const loadJavelin = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 
     return [{ x: box.min.x + size.x * 0.02, y: box.min.y + size.y * 0.41, z: 0, r: size.x * 0.07 }];
   });
 
+/** The Kestrel: heavier fighter with an engine out on each wing. */
+const loadKestrel = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'kestrel',
+  { model: kestrelUrl, detail: kestrelDetail, accent: kestrelAccent, orm: kestrelOrm, normal: kestrelNormal }, glowEngines);
+
 /** The Wasp: a stingray-shaped interceptor, its leading edge one rounded curve to the wingtips; cockpit at the back over twin engine nacelles. */
 const loadWasp = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'wasp',
   { model: waspUrl, detail: waspDetail, accent: waspAccent, orm: waspOrm, normal: waspNormal }, glowEngines);
 
-/** The Kestrel: heavier fighter with an engine out on each wing. */
-const loadKestrel = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'kestrel',
-  { model: kestrelUrl, detail: kestrelDetail, accent: kestrelAccent, orm: kestrelOrm, normal: kestrelNormal },
+/** The Anvil: wingless "tuning fork" bomber with twin thrusters at the back and a belly turret that swivels. */
+const loadAnvil = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'anvil',
+  { model: anvilUrl, detail: anvilDetail, accent: anvilAccent, orm: anvilOrm, normal: anvilNormal }, glowEngines, { turret: true });
+
+/**
+ * The Bulwark: lean troop gunship, a beaked fuselage with a low armoured bridge, angled wings down to two slender gun
+ * sponsons, one engine per sponson.
+ * Baked 78 units long (ships are drawn at MODEL_SCALE = 1.3×, so ≈ 101 mm): bigger than its 60 mm base, as
+ * the heavy, hard-to-kill ship should look next to the fighters; the base still defines the rules footprint.
+ */
+const loadBulwark = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'bulwark',
+  { model: bulwarkUrl, detail: bulwarkDetail, accent: bulwarkAccent, orm: bulwarkOrm, normal: bulwarkNormal }, glowEngines);
+
+/**
+ * The Wayfarer: light freighter built as a troop-carrying light cruiser. A long lifting body with a bridge tower and
+ * the primary turret on the foredeck, two engine sponsons blended into its aft flanks and a booster on the stern
+ * (three exhausts, so the glow discs are split three ways rather than by side). The turret swivels with the turret arc.
+ * Baked 66 units long (≈ 86 mm at MODEL_SCALE): a medium ship, a little shorter than the Bulwark.
+ */
+const loadWayfarer = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'wayfarer',
+  { model: wayfarerUrl, detail: wayfarerDetail, accent: wayfarerAccent, orm: wayfarerOrm, normal: wayfarerNormal },
   (outer, box) => {
-    // an exhaust at each nozzle mouth (the back of the model), centred on that side's glow disc
-    const discs = [-1, 1].map(() => new THREE.Box3());
-    const v = new THREE.Vector3();
+    const discs = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3()]; // port nacelle (glTF -Z), main engine, starboard nacelle
+    const third = (box.max.z - box.min.z) / 6, v = new THREE.Vector3();
     outer.updateMatrixWorld(true);
     for (const m of outer.children) {
       if (m.userData.material !== 'glow' || !(m instanceof THREE.Mesh)) continue;
       const pos = m.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-        discs[v.z < 0 ? 0 : 1].expandByPoint(v);
+        discs[v.z < -third ? 0 : v.z > third ? 2 : 1].expandByPoint(v);
       }
     }
     const size = box.getSize(new THREE.Vector3());
-    return discs.map((d) => {
+    return discs.filter((d) => !d.isEmpty()).map((d) => {
       const c = d.getCenter(new THREE.Vector3());
       return { x: box.min.x + size.x * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
     });
-  });
+  }, { turret: true });
 
-/** The Wayfarer: a small textured FBX whose separate gun mesh swivels with the turret arc. */
-async function loadWayfarer(renderer: THREE.WebGLRenderer) {
-  const tl = new THREE.TextureLoader();
-  const tex = (url: string) => tl.loadAsync(url).then((t) => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    return t;
+/**
+ * The Medevac Tender: the campaign's medic ship. A command section forward on a braced neck, the white hospital
+ * section with twin ward pods on swept strakes, a drive-through rescue bay (raked openings in both flanks, a crane
+ * holding a recovered escape pod) and four canted engines, so four exhausts: the glow discs are split by side and
+ * by height. Baked 72 units long (≈ 94 mm at MODEL_SCALE): between the Wayfarer and the Bulwark.
+ */
+const loadMedic = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'medic',
+  { model: medicUrl, detail: medicDetail, accent: medicAccent, orm: medicOrm, normal: medicNormal },
+  (outer, box) => {
+    const discs = [new THREE.Box3(), new THREE.Box3(), new THREE.Box3(), new THREE.Box3()]; // [low, high] × [-Z, +Z]
+    const midY = (box.min.y + box.max.y) / 2, v = new THREE.Vector3();
+    const all = new THREE.Box3();
+    outer.updateMatrixWorld(true);
+    const glow = outer.children.filter((m): m is THREE.Mesh => m.userData.material === 'glow' && m instanceof THREE.Mesh);
+    for (const m of glow) all.expandByObject(m);
+    const cy = all.isEmpty() ? midY : (all.min.y + all.max.y) / 2;
+    for (const m of glow) {
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        discs[(v.y > cy ? 2 : 0) + (v.z > 0 ? 1 : 0)].expandByPoint(v);
+      }
+    }
+    return discs.filter((d) => !d.isEmpty()).map((d) => {
+      const c = d.getCenter(new THREE.Vector3());
+      return { x: box.min.x + (box.max.x - box.min.x) * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
+    });
   });
-  const [fbx, base, emissive] = await Promise.all([
-    bytes(wayfarerUrl).then((b) => new FBXLoader(manager).parse(b, '')), tex(wayfarerBase), tex(wayfarerEmissive),
-  ]);
-  // Its texture paints most of the hull, so a mask would make it mostly team colour: accent the
-  // outer pods and the nose instead.
-  const paint = perColor((color) => teamPaint(color, {
-    map: base, emissiveMap: emissive, emissive: color, emissiveIntensity: 2, metalness: 0.6, roughness: 0.42,
-  }, { attribute: true }));
-  fbx.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    m.material = paint(0xffffff);
-    if (/gun/i.test(m.name)) m.userData.turretGun = true; // swivels with the turret arc
-  });
-  const { outer, box } = normalise(fbx, Math.PI / 2, 58); // source nose points +Z; a medium ship, Bulwark-sized
-  markAccents(outer, { wing: 0.7, nose: 0.82 });
-  castShadows(outer);
-  templates.wayfarer = {
-    build(_skin, color) { const m = paint(color); return paintClone(outer, () => m); },
-    engines: [-1, 1].map((sd) => ({ x: box.min.x + 0.8, y: 0, z: sd * box.max.z * 0.4, r: 3 })),
-  };
-}
 
 /** Ids of the models in the library (e.g. 'destroyer-3', 'cruiser-4'). */
 export const LIBRARY_MODELS = Object.keys(libraryUrls).sort();
@@ -468,8 +413,8 @@ let modelsLoaded!: () => void;
 export const shipModelsReady = new Promise<void>((r) => { modelsLoaded = r; });
 
 export async function loadShipModels(renderer: THREE.WebGLRenderer): Promise<void> {
-  const results = await Promise.allSettled([loadKestrel(renderer), loadFreighter(), loadWasp(renderer), loadBomber(renderer), loadJavelin(renderer), loadWayfarer(renderer),
-    useLibraryModel('medic', 'destroyer-5', 64)]); // the campaign's medic ship: the ring amidships is its recovery bay
+  const results = await Promise.allSettled([loadKestrel(renderer), loadBulwark(renderer), loadWasp(renderer), loadAnvil(renderer), loadJavelin(renderer), loadWayfarer(renderer),
+    loadMedic(renderer)]); // the campaign's medic ship
   for (const r of results) if (r.status === 'rejected') console.warn('ship model failed to load; using built-in model', r.reason);
   modelsLoaded();
 }

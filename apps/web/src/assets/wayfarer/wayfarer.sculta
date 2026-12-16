@@ -1,0 +1,231 @@
+# Wayfarer Light Freighter — original model, built with Sculta (https://github.com/wrong-nebula/sculta)
+# Built as a light cruiser that carries troops. One long lifting body with tumblehome flanks, broadening into a
+# wide stern over the troop deck and drawn forward into a short, blunt prow; a bridge tower on its back that peaks
+# behind a wraparound windscreen and tapers straight down into the stern, copper heat-sink vents on its slope;
+# the primary turret on a foredeck barbette ringed by armour plates. Troops board through hazard-framed doors
+# mid-flank (a porthole row lights the troop deck) or the belly drop ramp. The game's kit is all on the hull:
+# missile pods in the prow's cheeks and torpedo tubes in the chin, a mine chute aft (devices), an ECM mast with a
+# ring antenna and a chin sensor blister (Jam, Calculate), a point-defence turret on the belly. Two main engines in
+# sponsons blended into the wide aft flanks, a booster on the stern, downswept stabilizers; manoeuvring thrusters,
+# landing-gear hatches, intake grilles and antenna whips for detail.
+# Nose points +X, +Y is the left (port) side, Z up (exports to glTF Y-up).
+#
+# Rebuild (from the repo root):
+#   sculta eval --strict --scene --out /tmp/wayfarer.glb < apps/web/src/assets/wayfarer/wayfarer.sculta
+#   node apps/web/scripts/gen-hull-textures.mjs wayfarer /tmp/wayfarer.glb apps/web/src/assets/wayfarer [--preview /tmp/wayfarer_preview.glb]
+#   node apps/web/scripts/bake-glb.mjs /tmp/wayfarer.glb apps/web/src/assets/wayfarer/wayfarer.bin --length 66
+#   node apps/web/scripts/pack-models.mjs wayfarer
+#
+# Material names matter: the game assigns materials by name (see loadScultaShip in shipAsset.ts).
+# The "hull" material is UV-unwrapped and gets the generated textures: team colour above the chines, bare
+# gunmetal on the belly and the stabilizers (zones in gen-hull-textures.mjs). Every turret_* material belongs to
+# the main turret, which the game swivels as one piece with the turret arc; the belly turret is fixed.
+smooth(28)
+
+# Sculpted 10-point section (z-up): dorsal ridge (0,rz), upper shoulder (wt,zt), waist (ws,zs), lower chine (wb,zb),
+# keel shoulder (kw,zk), keel (0,kz). d inflates (+) or shrinks (-). Lofts run along local z; rot(0,90,0) maps that onto +X.
+def P(rz,wt,zt,ws,zs,wb,zb,kw,zk,kz,d=0) = [(-(rz+d),0), (-(zt+d), wt+d), (-zs, ws+d), (-zb, wb+d), (-(zk-d), kw+d), (-(kz-d), 0), (-(zk-d), -kw-d), (-zb, -wb-d), (-zs, -ws-d), (-(zt+d), -wt-d)]
+# diamond airfoil for fins (with rot(-90,0,0) the span runs along +Y)
+def foil(xc, zc, ch, t) = [(xc - ch/2, -zc), (xc, -(zc + t)), (xc + ch/2, -zc), (xc, -(zc - t))]
+def vfoil(xc, ch, t) = [(xc - ch/2, 0), (xc, t), (xc + ch/2, 0), (xc, -t)]
+
+ey = 2.2    # engine sponson centreline (across)
+ez = -0.08   # engine axis height
+tx = 3.45    # turret axis (along)
+dx = 0.15    # troop doors (along)
+
+# ── MAIN HULL: a long lifting body, broad over the troop deck, tumblehome flanks, drawn out into a raked prow
+def body(d=0) = loft([
+    (-4.75, P(0.84, 0.96, 0.70, 1.78, 0.05, 1.66, -0.50, 0.98, -0.68, -0.72, d)),
+    (-3.1, P(1.18, 1.06, 1.00, 1.88, 0.12, 1.74, -0.62, 1.00, -0.90, -0.95, d)),
+    (-1.6, P(1.17, 0.88, 1.00, 1.56, 0.12, 1.44, -0.61, 0.82, -0.89, -0.94, d)),
+    (-0.6, P(1.16, 0.76, 1.00, 1.34, 0.12, 1.24, -0.60, 0.70, -0.88, -0.93, d)),
+    ( 2.2, P(0.92, 0.58, 0.78, 1.04, 0.06, 0.96, -0.50, 0.52, -0.74, -0.78, d)),
+    ( 4.6, P(0.58, 0.42, 0.48, 0.76, 0.00, 0.70, -0.40, 0.40, -0.56, -0.60, d)),
+    ( 5.8, P(0.34, 0.30, 0.28, 0.52, -0.05, 0.48, -0.32, 0.27, -0.45, -0.48, d)),
+    ( 6.35, P(0.14, 0.15, 0.10, 0.30, -0.08, 0.28, -0.24, 0.15, -0.32, -0.34, d)),
+    ( 6.6, P(-0.02, 0.04, -0.03, 0.10, -0.10, 0.09, -0.17, 0.04, -0.21, -0.22, d))]) | rot(0,90,0)
+# ── BRIDGE TOWER: a low raked sail on the back, its front raked like a windscreen
+def sail(d=0) = loft([
+    (-4.5, P(0.90, 0.46, 0.87, 0.70, 0.74, 0.72, 0.60, 0.46, 0.52, 0.50, d)),
+    (-3.0, P(1.24, 0.54, 1.21, 0.82, 1.06, 0.86, 0.78, 0.52, 0.62, 0.58, d)),
+    (-1.2, P(1.42, 0.52, 1.39, 0.78, 1.22, 0.80, 0.86, 0.48, 0.66, 0.62, d)),
+    ( 0.6, P(1.57, 0.48, 1.54, 0.72, 1.32, 0.74, 0.90, 0.46, 0.70, 0.66, d)),
+    ( 1.9, P(1.64, 0.38, 1.60, 0.58, 1.34, 0.62, 0.88, 0.38, 0.72, 0.68, d)),
+    ( 2.75, P(0.98, 0.12, 0.97, 0.22, 0.92, 0.26, 0.80, 0.16, 0.72, 0.70, d))]) | rot(0,90,0)
+# ── ENGINE SPONSONS: blended into the hull's aft flanks, swelling into the two main engines
+def sponbody(d=0) = loft([
+    (-0.9, P(0.30, 0.26, 0.26, 0.40, 0.00, 0.36, -0.26, 0.20, -0.36, -0.38, d)),
+    (-2.4, P(0.50, 0.38, 0.42, 0.56, 0.00, 0.50, -0.36, 0.28, -0.50, -0.54, d)),
+    (-4.3, P(0.58, 0.44, 0.48, 0.64, 0.00, 0.58, -0.40, 0.32, -0.56, -0.60, d)),
+    (-5.15, P(0.50, 0.38, 0.42, 0.55, 0.00, 0.50, -0.35, 0.28, -0.50, -0.53, d))]) | rot(0,90,0)
+def sside(m, s) = m | rot(-7*s, 0, 0) | move(0, ey*s, ez)
+def spons(d=0) = sside(sponbody(d), 1) | add(sside(sponbody(d), -1))
+# ── CENTRAL BOOSTER: a fairing on the stern's back
+def booster(d=0) = loft([
+    (-2.6, P(0.70, 0.20, 0.68, 0.30, 0.55, 0.30, 0.40, 0.20, 0.34, 0.32, d)),
+    (-4.0, P(1.00, 0.30, 0.96, 0.40, 0.70, 0.40, 0.40, 0.26, 0.30, 0.28, d)),
+    (-5.05, P(0.92, 0.28, 0.89, 0.36, 0.66, 0.36, 0.40, 0.24, 0.32, 0.30, d))]) | rot(0,90,0)
+# ── PROW BLISTERS: missile pods in the cheeks, torpedo housing under the chin
+def cheekbody(d=0) = loft([
+    (3.4, P(0.10, 0.10, 0.08, 0.16, -0.06, 0.15, -0.18, 0.08, -0.24, -0.26, d)),
+    (4.3, P(0.22, 0.18, 0.18, 0.26, -0.04, 0.24, -0.24, 0.14, -0.32, -0.34, d)),
+    (5.3, P(0.18, 0.15, 0.15, 0.22, -0.04, 0.20, -0.20, 0.12, -0.28, -0.30, d))]) | rot(0,90,0)
+def cheeks(d=0) = (cheekbody(d) | move(0, 0.68, -0.08)) | add(cheekbody(d) | move(0, -0.68, -0.08))
+def chin(d=0) = loft([
+    (3.2, P(-0.30, 0.20, -0.32, 0.30, -0.45, 0.28, -0.62, 0.16, -0.70, -0.72, d)),
+    (4.4, P(-0.24, 0.24, -0.27, 0.34, -0.42, 0.32, -0.60, 0.18, -0.68, -0.70, d)),
+    (5.6, P(-0.20, 0.14, -0.22, 0.20, -0.32, 0.19, -0.44, 0.11, -0.50, -0.52, d))]) | rot(0,90,0)
+# ── STABILIZERS: curved, downswept fins off the engine sponsons
+def stabs(t=0) = loft([(2.1, foil(-3.4, -0.2, 2.4, 0.11 + t)), (2.9, foil(-4.1, -0.55, 1.5, 0.08 + t)), (3.7, foil(-4.75, -1.15, 0.7, 0.045 + t))]) | rot(-90,0,0) | mirror(y)
+# ── TURRET BARBETTE on the foredeck
+def barbette(d=0) = revolve([(0.0, 0.0), (0.62 + d, 0.0), (0.56 + d, 0.22 + d), (0.44 + d, 0.30 + d), (0.0, 0.30 + d)], segs=48) | move(tx, 0, 0.56)
+
+# recesses: troop doors on the flanks, the belly drop ramp, the mine chute, the nozzles, missile and torpedo bores
+_doors = box(0.95, 0.16, 0.66, at=[(dx, 1.30, 0.06), (dx, -1.30, 0.06)])
+_ramp = box(1.9, 0.9, 0.08, at=(-2.0, 0, -0.95))
+_chute = box(0.5, 0.36, 0.2, at=(-4.4, 0, -0.72))
+_nozzle = cyl(0.42, 0.7, segs=40, axis=x, at=[(-5.2, 0, 0)])
+_boost_noz = cyl(0.22, 0.5, segs=32, axis=x, at=[(-5.15, 0, 0.66)])
+_mbores = cyl(0.055, 0.8, segs=14, axis=x, at=[(5.2, 0.68 + 0.13*(i%2) - 0.065, -0.08 + 0.12*floor((i%4)/2) - 0.06) for i in range(4)])
+_mbores2 = cyl(0.055, 0.8, segs=14, axis=x, at=[(5.2, -(0.68 + 0.13*(i%2) - 0.065), -0.08 + 0.12*floor((i%4)/2) - 0.06) for i in range(4)])
+_tbores = cyl(0.09, 0.9, segs=20, axis=x, at=[(5.5, 0.11, -0.38), (5.5, -0.11, -0.38)])
+
+hull = union([body(0), sail(0), spons(0), booster(0), cheeks(0), chin(0), stabs(0), barbette(0)])
+  | cut(_doors) | cut(_ramp) | cut(_chute)
+  | cut(sside(_nozzle, 1)) | cut(sside(_nozzle, -1)) | cut(_boost_noz)
+  | cut(_mbores) | cut(_mbores2) | cut(_tbores)
+  | unwrap(angle=35, margin=0.012)
+  | mat("hull", color=(0.78,0.78,0.74), metallic=0.45, roughness=0.4)
+
+# ── TROOP DOORS: recessed hatches mid-flank, hazard-striped frames, a lit troop deck (porthole row) fore and aft
+wf_doors = body(-0.04) | intersect(box(0.85, 4, 0.56, at=(dx, 0, 0.06))) | cut(body(-0.1))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+wf_door_frames = body(0.02) | intersect(box(1.1, 4, 0.8, at=(dx, 0, 0.06))) | cut(box(0.95, 4, 0.66, at=(dx, 0, 0.06))) | cut(body(-0.03))
+  | mat("hazard", color=(0.95,0.75,0.1), metallic=0.3, roughness=0.5)
+wf_portholes = body(0.015) | intersect(union([box(0.16, 4, 0.13, at=(-2.6 + 0.42*i + 1.5*floor(i/5), 0, 0.42)) for i in range(9)]))
+  | cut(body(-0.03))
+  | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05, emissive=(0.25,0.55,0.7))
+wf_ramp_edges = body(0.015) | intersect(box(2.1, 1.1, 0.3, at=(-2.0, 0, -0.95))) | cut(box(1.9, 0.9, 1, at=(-2.0, 0, -0.95))) | cut(body(-0.03))
+  | mat("hazard", color=(0.95,0.75,0.1), metallic=0.3, roughness=0.5)
+wf_ramp = box(1.86, 0.86, 0.03, at=(-2.0, 0, -0.9))
+  | add(union([box(0.04, 0.8, 0.03, at=(-2.8 + 0.4*i, 0, -0.92)) for i in range(5)]))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+
+# ── BRIDGE: a wraparound band of windows across the raked front of the tower, framed in the tower's own lines
+wf_glass = sail(0.025) | intersect(box(0.9, 4, 0.4) | rot(0, -38, 0) | move(2.2, 0, 1.22))
+  | add(sail(0.025) | intersect(box(1.0, 4, 0.14, at=(1.55, 0, 1.2))) | cut(box(4, 0.9, 4, at=(1.5, 0, 1.2))))
+  | add(sail(0.025) | intersect(box(1.6, 4, 0.12, at=(1.0, 0, 1.46))) | cut(box(4, 0.75, 4, at=(1.0, 0, 1.6))))
+  | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05, emissive=(0.04,0.12,0.16))
+wf_glass_frame = sail(0.04) | intersect(box(0.9, 4, 0.44) | rot(0, -38, 0) | move(2.2, 0, 1.22))
+  | intersect(union([box(4, 0.04, 4, at=(2.2, 0.16*(i - 2), 1.2)) for i in range(5)]))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+
+# ── MAIN TURRET on the foredeck barbette (primary turret arc; swivels: turret_* materials; the dome marks the pivot)
+wf_turret_dome = sphere(0.42, segs=32) | scale(1.2, 1, 0.62) | move(tx, 0, 0.92)
+  | mat("turret_hull", color=(0.29,0.66,0.85), metallic=0.45, roughness=0.4)
+wf_turret_guns = cyl(0.5, 0.12, segs=40, at=[(tx, 0, 0.88)])
+  | add(box(0.5, 0.42, 0.24, at=(tx + 0.45, 0, 1.0)) | bevel(sharp, 0.06, segs=2))
+  | add(cyl(0.065, 1.25, segs=16, axis=x, at=[(tx + 1.2, 0.12, 1.0), (tx + 1.2, -0.12, 1.0)]))
+  | add(cyl(0.095, 0.16, segs=16, axis=x, at=[(tx + 1.78, 0.12, 1.0), (tx + 1.78, -0.12, 1.0)]))
+  | mat("turret_gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+wf_turret_lens = sphere(0.06, segs=14, at=[(tx + 0.42, 0.21, 1.03), (tx + 0.42, -0.21, 1.03)])
+  | mat("turret_lens", color=(0.2,0.5,1.0), emissive=(0.2,0.5,1.0))
+
+# ── POINT-DEFENCE TURRET aft on the belly (fixed)
+wf_turrets = cyl(0.3, 0.12, segs=32, at=[(-3.7, 0, -0.84)]) | add(sphere(0.25, segs=24) | scale(1.15, 1, 0.75) | move(-3.7, 0, -0.92))
+  | add(cyl(0.05, 0.7, segs=12, axis=x, at=[(-3.25, 0.09, -0.97), (-3.25, -0.09, -0.97)]))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+
+# ── ECM / SENSOR SUITE (Jam, Calculate): a swept mast on the tower with a ring antenna, a chin sensor blister
+wf_sensor = loft([(1.3, vfoil(-1.0, 0.9, 0.05)), (2.3, vfoil(-1.45, 0.4, 0.03))])
+  | add(torus(0.22, 0.03, segs=32, rings=8, rot=(90,0,0), at=[(-1.45, 0, 2.42)]))
+  | add(cyl(0.025, 0.5, segs=10, at=[(-1.3, 0, 2.45)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+wf_jammer_tips = sphere(0.06, segs=16, at=[(-1.3, 0, 2.72)])
+  | add(sphere(0.12, segs=20) | scale(1.4, 1, 0.7) | move(2.9, 0, -0.72))
+  | mat("lens", color=(0.6,0.35,1.0), emissive=(0.6,0.35,1.0))
+
+# ── ORDNANCE: missiles waiting in the cheek tubes, torpedoes in the chin, a mine chute aft
+wf_missiles = cyl(0.05, 0.3, segs=12, axis=x, at=[(4.95, (1 - 2*floor(i/4))*(0.68 + 0.13*(i%2) - 0.065), -0.08 + 0.12*floor((i%4)/2) - 0.06) for i in range(8)])
+  | mat("missile", color=(0.85,0.85,0.82), metallic=0.4, roughness=0.4)
+wf_warheads = cone(0.05, 0.0, 0.1, segs=12, rot=(0,90,0), at=[(5.1, (1 - 2*floor(i/4))*(0.68 + 0.13*(i%2) - 0.065), -0.08 + 0.12*floor((i%4)/2) - 0.06) for i in range(8)])
+  | mat("warhead", color=(0.9,0.2,0.15), metallic=0.3, roughness=0.4)
+wf_torpedoes = cone(0.08, 0.0, 0.18, segs=16, rot=(0,90,0), at=[(5.15, 0.11, -0.38), (5.15, -0.11, -0.38)])
+  | mat("torpedo", color=(0.35,0.55,0.95), emissive=(0.1,0.25,0.6))
+wf_chute = box(0.46, 0.32, 0.04, at=(-4.4, 0, -0.64)) | add(union([box(0.03, 0.3, 0.03, at=(-4.58 + 0.12*i, 0, -0.66)) for i in range(4)]))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+
+# ── MARKINGS: team flash down the prow, bands on the sponsons, stripe on the stabilizers
+wf_stripes = body(0.025) | intersect(extrude2d([(5.4, 0.0), (4.4, 0.55), (4.1, 0.55), (5.1, 0.0), (4.1, -0.55), (4.4, -0.55)], 0, 3))
+  | add(spons(0.025) | intersect(box(0.3, 10, 10, at=(-2.9, 0, 0))))
+  | add(stabs(0.02) | intersect(box(10, 10, 10, at=(0, 0, -5.68))))
+  | mat("team", color=(0.95,0.55,0.15), metallic=0.3, roughness=0.4)
+
+# ── ENGINES: glow discs, stator vanes and cones in the nozzles, lip rings
+wf_glow = sside(cyl(0.4, 0.04, segs=40, axis=x, at=[(-4.88, 0, 0)]), 1) | add(sside(cyl(0.4, 0.04, segs=40, axis=x, at=[(-4.88, 0, 0)]), -1))
+  | add(cyl(0.2, 0.04, segs=32, axis=x, at=[(-4.93, 0, 0.66)]))
+  | mat("glow", color=(0.3,0.8,1.0), emissive=(0.3,0.8,1.0))
+def vanes(s) = sside(union([box(0.04, 0.34, 0.03) | rot(30*i+15,0,0) | move(-4.92, 0.2*cos((30*i+15)*pi/180), 0.2*sin((30*i+15)*pi/180)) for i in range(12)]), s)
+wf_engine_detail = vanes(1) | add(vanes(-1))
+  | add(sside(cone(0.15, 0.03, 0.42, segs=24, rot=(0,-90,0), at=[(-4.86, 0, 0)]), 1)) | add(sside(cone(0.15, 0.03, 0.42, segs=24, rot=(0,-90,0), at=[(-4.86, 0, 0)]), -1))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+wf_engine_rings = sside(torus(0.45, 0.04, segs=40, rings=8, rot=(0,90,0), at=[(-5.15, 0, 0)]), 1) | add(sside(torus(0.45, 0.04, segs=40, rings=8, rot=(0,90,0), at=[(-5.15, 0, 0)]), -1))
+  | add(torus(0.24, 0.03, segs=32, rings=8, rot=(0,90,0), at=[(-5.05, 0, 0.66)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+
+# ── LIGHTS: red port / green starboard on the stabilizer tips, white strobes on the tower and tail, amber beacon,
+#    headlamps in the chin
+wf_nav_red = sphere(0.07, segs=16, at=[(-4.75, 3.7, -1.15)])
+  | mat("nav_red", color=(1.0,0.1,0.1), emissive=(1.0,0.1,0.1))
+wf_nav_green = sphere(0.07, segs=16, at=[(-4.75, -3.7, -1.15)])
+  | mat("nav_green", color=(0.1,1.0,0.3), emissive=(0.1,1.0,0.3))
+wf_strobes = sphere(0.055, segs=14, at=[(-3.0, 0, 1.24), (-4.98, 0, 0.92)])
+  | mat("light_white", color=(1.0,0.97,0.9), emissive=(1.0,0.97,0.9))
+wf_beacon = sphere(0.06, segs=14, at=[(0.6, 0, 1.59)])
+  | mat("beacon", color=(1.0,0.6,0.1), emissive=(1.0,0.6,0.1))
+wf_headlamps = chin(0.01) | intersect(cyl(0.06, 2, segs=20, axis=x, at=[(5.0, 0.24, -0.5), (5.0, -0.24, -0.5)]))
+  | mat("light_white", color=(1.0,0.97,0.9), emissive=(1.0,0.97,0.9))
+
+# ── DETAIL PASS
+# heat-sink vents: copper fins standing in dark recessed panels down the tower's sloping back
+wf_vent_panels = sail(0.012) | intersect(box(1.9, 0.26, 3, at=[(-2.75, 0.3, 1), (-2.75, -0.3, 1)])) | cut(sail(-0.03))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+wf_vent_fins = sail(0.05) | intersect(union([box(0.045, 0.22, 3, at=(-3.6 + 0.19*(i%10), 0.3*(1 - 2*floor(i/10)), 1)) for i in range(20)])) | cut(sail(-0.03))
+  | mat("copper", color=(0.85,0.5,0.25), metallic=0.95, roughness=0.3)
+
+# armour: darker team-trim plates over the prow's shoulders and along the tower's front flanks
+wf_armour = body(0.03) | intersect(extrude2d([(2.7, 0.35), (4.3, 0.3), (4.6, 0.55), (4.2, 0.8), (2.7, 1.1)], 0.3, 2)) | cut(body(-0.02))
+  | add(body(0.03) | intersect(extrude2d([(2.7, -0.35), (4.3, -0.3), (4.6, -0.55), (4.2, -0.8), (2.7, -1.1)], 0.3, 2)) | cut(body(-0.02)))
+  | cut(barbette(0.06))
+  | mat("hull_trim", color=(0.55,0.4,0.25), metallic=0.4, roughness=0.45)
+
+# team stripe along each flank's waist, from the stern to the prow, broken by the doors
+wf_chine = body(0.02) | intersect(box(9.2, 10, 0.07, at=(0.2, 0, 0.2))) | cut(body(-0.02))
+  | cut(box(1.2, 10, 1, at=(dx, 0, 0.06)))
+  | mat("team", color=(0.95,0.55,0.15), metallic=0.3, roughness=0.4)
+
+# manoeuvring thruster quads at the nose and the stern corners
+def rcs(x, y, z) = box(0.22, 0.12, 0.16, at=(x, y, z)) | bevel(sharp, 0.03)
+wf_rcs = union([rcs(5.3, 0.62, 0.14), rcs(5.3, -0.62, 0.14), rcs(-4.55, 1.1, 0.56), rcs(-4.55, -1.1, 0.56)])
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+wf_rcs_nozzles = cyl(0.035, 0.06, segs=12, axis=y, at=[(5.25, 0.69, 0.14), (5.35, 0.69, 0.14), (5.25, -0.69, 0.14), (5.35, -0.69, 0.14), (-4.6, 1.17, 0.56), (-4.5, 1.17, 0.56), (-4.6, -1.17, 0.56), (-4.5, -1.17, 0.56)])
+  | add(cyl(0.035, 0.06, segs=12, at=[(5.3, 0.62, 0.24), (5.3, -0.62, 0.24), (-4.55, 1.1, 0.66), (-4.55, -1.1, 0.66)]))
+  | mat("gunmetal", color=(0.22,0.23,0.26), metallic=0.85, roughness=0.3)
+
+# landing-gear hatches on the belly: one under the chin, two under the troop deck aft
+def hatch(x, y, w, l) = body(0.012) | intersect(box(l, w, 0.6, at=(x, y, -0.9))) | cut(box(l - 0.08, w - 0.08, 1, at=(x, y, -0.9))) | cut(body(-0.03))
+wf_gear_hatches = union([hatch(3.9, 0, 0.5, 0.9), hatch(-3.7, 1.15, 0.55, 1.0), hatch(-3.7, -1.15, 0.55, 1.0)])
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+
+# intake grilles on top of the engine sponsons' roots
+wf_intakes = spons(0.03) | intersect(union([box(0.05, 0.5, 0.4, at=(-1.9 + 0.13*(i%5), ey*(1 - 2*floor(i/5)), 0.4)) for i in range(10)])) | cut(spons(-0.03))
+  | mat("darksteel", color=(0.35,0.36,0.4), metallic=0.9, roughness=0.35)
+
+# grab handles beside the troop doors
+wf_handles = union([tube([(dx + 0.52*(1 - 2*(i%2)), 1.24*(1 - 2*floor(i/2)), -0.12), (dx + 0.52*(1 - 2*(i%2)), 1.36*(1 - 2*floor(i/2)), -0.06), (dx + 0.52*(1 - 2*(i%2)), 1.36*(1 - 2*floor(i/2)), 0.2), (dx + 0.52*(1 - 2*(i%2)), 1.24*(1 - 2*floor(i/2)), 0.26)], r=0.018) for i in range(4)])
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
+
+# antenna whips raked back off the stern
+wf_antennas = tube([(-4.2, 0.2, 0.96), (-4.9, 0.28, 1.55)], r=0.015) | add(tube([(-4.2, -0.2, 0.96), (-4.9, -0.28, 1.55)], r=0.015))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.25)
