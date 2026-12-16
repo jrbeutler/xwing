@@ -1138,6 +1138,10 @@ async function animate(e: GameEvent) {
     case 'message':
       showCoach(e.title, e.text);
       return;
+    case 'reinforcementsWarning':
+      showBanner(`<span class="who">Reinforcements inbound</span><b>${e.count} ARRIVING AFTER ROUND ${e.arriveAfter}</b>`, 'crit incoming', 2200);
+      await scene.wait(900);
+      return;
     case 'reinforcements': {
       // Only the arriving ships: the rest stay as the playback has them so far.
       const arrived = e.shipIds.map((id) => structuredClone(shipById(id)));
@@ -1553,6 +1557,7 @@ function describe(e: GameEvent): string | null {
       return e.status === 'done' ? `<b>✓ Objective complete: ${what}</b>` : e.status === 'failed' ? `<b>✗ Objective failed: ${what}</b>` : `${what}: ${e.progress}/${e.of}`;
     }
     case 'message': return `💬 <b>${e.title}</b>: ${e.text}`;
+    case 'reinforcementsWarning': return `⚠ Enemy reinforcements inbound: ${e.count} arriving at the end of round ${e.arriveAfter}`;
     case 'reinforcements': return `⚠ Enemy reinforcements: ${e.shipIds.map((id) => nameHtml(id)).join(', ')}`;
     case 'jamSpent': return `${nameHtml(e.shipId)} is jammed: its ${e.lost[0].toUpperCase() + e.lost.slice(1)} is lost`;
     case 'destroyed': return `💥 ${nameHtml(e.shipId)} destroyed`;

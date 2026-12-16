@@ -1,5 +1,5 @@
 // Hold-out missions: when the enemy is cut down to its last ship with rounds still to survive, a fresh wave of
-// its starting ships arrives at its home edge, so there is always something to hold out against.
+// its starting ships is announced and arrives at its home edge a round later, so there is always something to hold out against.
 import { describe, expect, it } from 'vitest';
 import { aiDecide } from '../src/index';
 import { shipPolygon } from '../src/combat';
@@ -32,16 +32,26 @@ describe('reinforcements', () => {
     expect(game('op2-sweep').mission!.reserve).toBeUndefined();
   });
 
-  it('down to its last ship, the enemy gets a wave of two at its home edge when the round ends', () => {
+  it('down to its last ship, the enemy\'s wave is announced at the end of the round and arrives a round later', () => {
     let g = game('op4-hold');
     const before = g.ships.length;
     kill(g, 2);
     g = playTo(g, 2);
     expect(g.phase).not.toBe('over');
+    // End of round 1: a warning, no ships yet.
+    expect(g.ships).toHaveLength(before);
+    expect(g.mission!.reinforceAt).toBe(2);
+    expect(g.log.some((e) => e.type === 'reinforcementsWarning' && e.count === 2 && e.arriveAfter === 2)).toBe(true);
+    expect(g.log.some((e) => e.type === 'message' && e.title === 'Reinforcements inbound')).toBe(true);
+    expect(g.log.some((e) => e.type === 'reinforcements')).toBe(false);
+    // End of round 2: they fly in.
+    g = playTo(g, 3);
+    expect(g.phase).not.toBe('over');
     const arrived = g.ships.slice(before);
     expect(arrived).toHaveLength(2);
     expect(arrived.map((x) => x.name)).toEqual(['Reinforcement 1', 'Reinforcement 2']);
-    expect(g.log.some((e) => e.type === 'reinforcements')).toBe(true);
+    expect(g.mission!.reinforceAt).toBeUndefined();
+    expect(g.log.filter((e) => e.type === 'reinforcementsWarning')).toHaveLength(1);
     expect(g.log.some((e) => e.type === 'message' && e.title === 'Enemy reinforcements')).toBe(true);
     for (const sh of arrived) {
       expect(sh.owner).not.toBe(g.mission!.player);
@@ -55,27 +65,44 @@ describe('reinforcements', () => {
     expect(new Set(g.ships.map((x) => x.id)).size).toBe(g.ships.length);
   });
 
-  it('no wave while two or more enemy ships are still flying', () => {
+  it('no warning while two or more enemy ships are still flying', () => {
     const g = game('op4-hold');
     kill(g, 1);
-    expect(reinforce(g)).toBe(false);
+    expect(reinforce(g)).toBeNull();
   });
 
-  it('no wave once the last round to survive has been reached', () => {
+  it('the wave still arrives if the last enemy ship falls during the warning round', () => {
     const g = game('op4-hold');
     kill(g, 2);
-    g.round = 8;
-    expect(reinforce(g)).toBe(false);
-    g.round = 7;
-    expect(reinforce(g)).toBe(true);
+    expect(reinforce(g)).toBe('warned');
+    kill(g, 3);
+    expect(reinforce(g)).toBeNull(); // same round: not yet
+    g.round = 2;
+    expect(reinforce(g)).toBe('arrived');
   });
 
-  it('waves keep coming: wiped out again, the enemy sends another', () => {
+  it('no warning when the wave would arrive with no round left to fight', () => {
+    const g = game('op4-hold');
+    kill(g, 2);
+    g.round = 7; // arriving at the end of round 8 would be too late
+    expect(reinforce(g)).toBeNull();
+    g.round = 6;
+    expect(reinforce(g)).toBe('warned');
+    g.round = 7;
+    expect(reinforce(g)).toBe('arrived');
+  });
+
+  it('waves keep coming: cut down again, the enemy announces and sends another', () => {
     const g = game('op4-hold');
     kill(g, 3);
-    expect(reinforce(g)).toBe(true);
+    expect(reinforce(g)).toBe('warned');
+    g.round = 2;
+    expect(reinforce(g)).toBe('arrived');
     kill(g, enemyOf(g).length);
-    expect(reinforce(g)).toBe(true);
+    g.round = 3;
+    expect(reinforce(g)).toBe('warned');
+    g.round = 4;
+    expect(reinforce(g)).toBe('arrived');
     expect(g.mission!.waves).toBe(2);
     expect(enemyOf(g).filter((x) => !x.destroyed).map((x) => x.name)).toEqual(['Reinforcement 3', 'Reinforcement 4']);
   });

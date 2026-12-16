@@ -123,25 +123,47 @@ const WAVE_SIZE = 2;
 
 /**
  * Reinforcements (docs/MISSIONS.md): in a mission the player wins by holding out, an enemy cut down to its last
- * ship would leave nothing to hold out against. At the end of such a round, with rounds still to survive, a
- * fresh wave of the enemy's starting ships arrives at its home edge. True if any arrived.
+ * ship would leave nothing to hold out against. Run at the end of each round:
+ *   - a wave that was announced last round arrives now, at the enemy's home edge ('arrived');
+ *   - otherwise, if the enemy is down to its last ship and a wave arriving at the end of the next round would
+ *     still have a round left to fight in, the player is warned it is coming ('warned').
  */
-export function reinforce(s: GameState): boolean {
+export function reinforce(s: GameState): 'warned' | 'arrived' | null {
   const m = s.mission;
-  if (!m?.reserve?.length || m.result || m.recovery) return false;
-  const holding = m.objectives.some((o) => o.kind === 'survive' && o.status === 'open' && s.round < o.rounds);
-  if (!holding) return false;
+  if (!m?.reserve?.length || m.result || m.recovery) return null;
+  const survive = m.objectives.filter((o) => o.kind === 'survive' && o.status === 'open');
   const enemy = s.players.find((p) => p.id !== m.player)!.id;
   const theirs = s.ships.filter((x) => x.owner === enemy);
-  const alive = theirs.filter((x) => !x.destroyed && !x.removed);
   const started = m.reserveStart ?? theirs.length;
-  if (alive.length > 1 || alive.length >= started) return false;
   const count = Math.max(1, Math.min(WAVE_SIZE, started - 1));
+  if (m.reinforceAt !== undefined) {
+    if (s.round < m.reinforceAt) return null;
+    delete m.reinforceAt;
+    if (!survive.some((o) => s.round < o.rounds)) return null;
+    return arrive(s, enemy, count) ? 'arrived' : null;
+  }
+  // Warn only if the wave, arriving at the end of next round, still gets a round to fight.
+  if (!survive.some((o) => s.round + 1 < o.rounds)) return null;
+  const alive = theirs.filter((x) => !x.destroyed && !x.removed);
+  if (alive.length > 1 || alive.length >= started) return null;
+  m.reinforceAt = s.round + 1;
+  s.log.push({ type: 'reinforcementsWarning', count, arriveAfter: m.reinforceAt });
+  s.log.push({
+    type: 'message', title: 'Reinforcements inbound',
+    text: `Sensors show ${count === 1 ? 'another raider' : `${count} more raiders`} jumping in. They arrive at the far edge at the end of round ${m.reinforceAt}.`,
+  });
+  return 'warned';
+}
+
+/** A wave of `count` reinforcements at the enemy's home edge. False if there was no room for any. */
+function arrive(s: GameState, enemy: PlayerId, count: number): boolean {
+  const m = s.mission!;
+  const reserve = m.reserve!;
   // The home edge: where the enemy set up (its ships' starting row and facing).
-  const home = m.reserve[0].pose;
+  const home = reserve[0].pose;
   const arrived: ShipState[] = [];
   for (let k = 0; k < count; k++) {
-    const entry = m.reserve[((m.waves ?? 0) * count + k) % m.reserve.length];
+    const entry = reserve[((m.waves ?? 0) * count + k) % reserve.length];
     const n = (m.reinforcements ?? 0) + 1;
     const sh = buildShip({ ...entry, name: `Reinforcement ${n}` }, enemy, `${enemy}-${s.ships.filter((x) => x.owner === enemy).length}`, 1);
     const pose = arrivalPose(s, sh, home);

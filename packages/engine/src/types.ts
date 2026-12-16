@@ -412,6 +412,8 @@ export type GameEvent =
   | { type: 'message'; title: string; text: string }
   /** Enemy reinforcements arrived at their home edge (a hold-out mission). */
   | { type: 'reinforcements'; shipIds: string[] }
+  /** Enemy reinforcements are coming: `count` ships arrive at the end of round `arriveAfter`. */
+  | { type: 'reinforcementsWarning'; count: number; arriveAfter: number }
   | { type: 'info'; text: string };
 
 export type Phase = 'planning' | 'system' | 'activation' | 'engagement' | 'end' | 'over';
@@ -554,12 +556,14 @@ export interface MissionState {
   recovery?: boolean;
   /**
    * A hold-out (survive) mission's reinforcements: the enemy ships a wave is drawn from, how many ships the
-   * enemy started with, the waves sent so far and the reinforcement ships fielded so far (for their names).
+   * enemy started with, the waves sent so far, the reinforcement ships fielded so far (for their names), and
+   * the round at whose end an announced wave arrives.
    */
   reserve?: SquadEntry[];
   reserveStart?: number;
   waves?: number;
   reinforcements?: number;
+  reinforceAt?: number;
 }
 
 export type Command =
