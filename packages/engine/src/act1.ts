@@ -2,6 +2,7 @@
 // gear for the squadron's fighters. Built from the mission templates; the story is written here. campaign.ts
 // puts them in order with the hand-built operations.
 import type { Operation } from './campaign';
+import { units } from './hangar';
 import { defend, escort, hunt, recon, strike } from './templates';
 
 const K = 'kestrel', J = 'javelin';
@@ -10,7 +11,7 @@ const K = 'kestrel', J = 'javelin';
 export const OP3: Operation = {
   id: 'op-3', number: 3, title: 'Long Reach',
   intro: 'The raiders have learned to keep their distance, {officer}. So have we: the quartermaster found missile racks for the Javelins.',
-  grant: { upgrades: ['concussion-missiles'], note: 'Concussion Missiles are fitted to your Javelins. Lock a target first, then fire them at range 2-3; each launcher holds 3.' },
+  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-3; each launcher holds 3.' },
   missions: [
     hunt({
       id: 'op3-pickets', number: 3, title: 'Picket Line', difficulty: 2, seed: 3301,
@@ -20,7 +21,7 @@ export const OP3: Operation = {
       briefing: ['Destroy the three pickets. There is little cover out here: lock on early and use your missiles at range 2-3.'],
       hulls: [K, J], enemy: ['wasp', 'wasp', 'javelin'], obstacles: { asteroid: 1 },
       outcome: {
-        win: { flags: ['pickets-down'], text: 'The pickets are gone. For a while the raiders will not see us coming.' },
+        win: { grant: { upgrades: ['concussion-missiles'], note: 'A picket\'s missile rack, still loaded.' }, flags: ['pickets-down'], text: 'The pickets are gone. For a while the raiders will not see us coming.' },
         loss: { flags: [], text: 'The pickets saw us off. They will be watching for missiles now.' },
       },
     }),
@@ -31,7 +32,7 @@ export const OP3: Operation = {
       intro: 'Tenacity is slow, loud and full of ore. Raiders will hear her coming. Meet them before they reach her.',
       hulls: [K, J], enemy: ['wasp', 'wasp'],
       outcome: {
-        win: { flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
+        win: { grant: { upgrades: units('hull-plating', 2), note: 'The shipwrights turned some of the ore into Hull Plating for you.' }, flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
         loss: { flags: [], text: 'Tenacity is gone, and her ore with her.' },
       },
     }),
@@ -53,7 +54,7 @@ export const OP3: Operation = {
 export const OP4: Operation = {
   id: 'op-4', number: 4, title: 'Heavy Metal',
   intro: 'The Syndicate has brought a gunship into the Reach, {officer}. Lasers will not crack it. Torpedoes will.',
-  grant: { upgrades: ['proton-torpedoes'], note: 'Proton Torpedoes are fitted to your Kestrels. Lock on, then fire at range 2-3: 4 dice, and one hit always becomes a crit. Two shots each.' },
+  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 2-3: 4 dice, and one hit always becomes a crit. Two shots each.' },
   missions: [
     strike({
       id: 'op4-ironjaw', number: 4, title: 'Ironjaw', difficulty: 2, seed: 3401, target: { hull: 'bulwark', name: 'Ironjaw' },
@@ -64,7 +65,7 @@ export const OP4: Operation = {
       hulls: [K, K, J], enemy: ['wasp', 'wasp'],
       extras: [{ any: ['ironjaw-route'], note: 'You know Ironjaw\'s route: you catch it with only one escort.', fewerEnemies: 1 }],
       outcome: {
-        win: { flags: ['ironjaw-down'], text: 'Ironjaw broke in half. The raiders have lost their heavy hitter.' },
+        win: { grant: { upgrades: units('proton-torpedoes', 2), note: 'Ironjaw\'s magazine: two torpedo launchers.' }, flags: ['ironjaw-down'], text: 'Ironjaw broke in half. The raiders have lost their heavy hitter.' },
         loss: { flags: ['ironjaw-loose'], text: 'Ironjaw limped away. It will be back, patched and angry.' },
       },
     }),
@@ -76,7 +77,7 @@ export const OP4: Operation = {
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp', 'javelin'], obstacles: { asteroid: 3, debris: 1 },
       extras: [{ any: ['pickets-down'], note: 'Without their pickets the raiders come in one ship short.', fewerEnemies: 1 }],
       outcome: {
-        win: { flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
+        win: { grant: { upgrades: ['hull-plating', 'shield-booster'], note: 'The miners\' thanks: Hull Plating and a Shield Booster.' }, flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
         loss: { flags: [], text: 'The station fell before the last shuttle cleared. We did what we could.' },
       },
     }),
@@ -87,7 +88,7 @@ export const OP4: Operation = {
       intro: 'The bombers we missed are refuelling in the open. One of them is leading; get it and the rest will scatter.',
       hulls: [K, K, J], enemy: ['wasp', 'anvil'],
       outcome: {
-        win: { flags: ['bombers-caught'], text: 'The lead bomber is down and the others fled. The outpost can breathe.' },
+        win: { grant: { upgrades: ['proton-torpedoes'], note: 'One of the bombers\' torpedo launchers, intact.' }, flags: ['bombers-caught'], text: 'The lead bomber is down and the others fled. The outpost can breathe.' },
         loss: { flags: [], text: 'The bombers got away again.' },
       },
     }),
@@ -99,8 +100,8 @@ export const OP5: Operation = {
   id: 'op-5', number: 5, title: 'Ghost Signals',
   intro: 'Something is broadcasting from inside the gas clouds, {officer}, and it is not ours. The engineers have new kit for the hunt.',
   grant: {
-    upgrades: ['targeting-computer', 'nav-droid'],
-    note: 'A Targeting Computer (Javelins) adds the Calculate action: a token that turns one close call into a hit or an evade. A Nav Droid (Kestrels and Javelins) makes red banks and turns white.',
+    upgrades: ['targeting-computer', ...units('nav-droid', 2)],
+    note: 'A Targeting Computer (Javelins) adds the Calculate action: a token that turns one close call into a hit or an evade. Two Nav Droids (Kestrels and Javelins): each makes red banks and turns white.',
   },
   missions: [
     recon({
@@ -110,7 +111,7 @@ export const OP5: Operation = {
       intro: 'Four buoys are passing the signal along. Fly through each in turn and we can trace it to the source.',
       hulls: [J, K, K], enemy: ['javelin', 'wasp'], obstacles: { gas: 2, asteroid: 1 },
       outcome: {
-        win: { flags: ['ghost-traced'], text: 'The signal leads to a Syndicate spy satellite. Now we know how they always find our convoys.' },
+        win: { grant: { upgrades: ['targeting-computer'], note: 'The ghost was a drone. Its Targeting Computer is yours.' }, flags: ['ghost-traced'], text: 'The signal leads to a Syndicate spy satellite. Now we know how they always find our convoys.' },
         loss: { flags: [], text: 'The trail went cold in the clouds.' },
       },
     }),
@@ -121,7 +122,7 @@ export const OP5: Operation = {
       intro: 'Three raiders hide in the gas and pounce on anything that passes. Go in and calculate your shots.',
       hulls: [K, J, K], enemy: ['javelin', 'wasp', 'javelin'], obstacles: { gas: 2, debris: 1 },
       outcome: {
-        win: { flags: ['clouds-clear'], text: 'The clouds are clear. Our scouts can fly again.' },
+        win: { grant: { upgrades: ['nav-droid'], note: 'A Nav Droid from a raider wreck, its memory wiped clean.' }, flags: ['clouds-clear'], text: 'The clouds are clear. Our scouts can fly again.' },
         loss: { flags: [], text: 'The raiders still own the clouds.' },
       },
     }),
@@ -132,7 +133,7 @@ export const OP5: Operation = {
       intro: 'Mercy runs without lights. The raiders have learned her route anyway. Keep them off her.',
       hulls: [K, J], enemy: ['wasp', 'wasp'], obstacles: { asteroid: 4 },
       outcome: {
-        win: { flags: ['mercy-safe'], text: 'Mercy made all three stops. People out here will remember who kept her safe.' },
+        win: { grant: { upgrades: units('shield-booster', 2), note: 'Mercy\'s captain shared her spares: two Shield Boosters.' }, flags: ['mercy-safe'], text: 'Mercy made all three stops. People out here will remember who kept her safe.' },
         loss: { flags: [], text: 'Mercy was lost with all aboard.' },
       },
     }),
@@ -144,8 +145,8 @@ export const OP6: Operation = {
   id: 'op-6', number: 6, title: 'The Scrapyard',
   intro: 'There is an old battlefield at the edge of the Reach, {officer}, all wrecks and debris. The raiders strip it for parts. So can we.',
   grant: {
-    upgrades: ['rocket-pods', 'collision-scanner'],
-    note: 'Rocket Pods (Javelins) fire at range 1-2 with no lock needed. A Collision Scanner (Javelins) means touching an obstacle never costs you your action.',
+    upgrades: [...units('rocket-pods', 2), 'collision-scanner'],
+    note: 'Two Rocket Pods (Javelins) fire at range 1-2 with no lock needed. A Collision Scanner (Javelins) means touching an obstacle never costs you your action.',
   },
   missions: [
     defend({
@@ -157,7 +158,7 @@ export const OP6: Operation = {
       outcome: {
         win: {
           flags: ['wasp-salvaged'], text: 'The salvagers got the Wasp home and the mechanics have it flying. It is in your hangar.',
-          grant: { ships: [{ hull: 'wasp', name: 'Salvaged Wasp' }], note: 'A salvaged Wasp interceptor joins your hangar.' },
+          grant: { upgrades: ['rocket-pods'], ships: [{ hull: 'wasp', name: 'Salvaged Wasp' }], note: 'A salvaged Wasp interceptor joins your hangar, and the salvagers found a set of Rocket Pods.' },
         },
         loss: { flags: [], text: 'The raiders drove the salvagers off. The Wasp is theirs again.' },
       },
@@ -170,7 +171,7 @@ export const OP6: Operation = {
       hulls: [J, K], enemy: ['wasp', 'javelin'], obstacles: { debris: 3, asteroid: 2 },
       extras: [{ any: ['ghost-traced'], note: 'With their spy satellite found, the raiders don\'t know Old Bones\' route: one hunter fewer.', fewerEnemies: 1 }],
       outcome: {
-        win: { flags: ['parts-stocked'], text: 'Old Bones made it. The mechanics are very happy with you.' },
+        win: { grant: { upgrades: ['collision-scanner', 'nav-droid', 'hull-plating'], note: 'The junk run\'s best finds: a Collision Scanner, a Nav Droid and Hull Plating.' }, flags: ['parts-stocked'], text: 'Old Bones made it. The mechanics are very happy with you.' },
         loss: { flags: [], text: 'Old Bones went down in the wrecks.' },
       },
     }),
@@ -181,7 +182,7 @@ export const OP6: Operation = {
       intro: 'The cutter is a converted freighter, slow and well armoured. Two Javelins watch over it.',
       hulls: [K, J, K], enemy: ['javelin', 'javelin'], obstacles: { debris: 2, asteroid: 2 },
       outcome: {
-        win: { flags: ['cutter-down'], text: 'The cutter is scrap itself now. The raiders will have to pay for their parts.' },
+        win: { grant: { upgrades: units('rocket-pods', 2), note: 'The Cutter\'s rocket pods, cut out of the wreck.' }, flags: ['cutter-down'], text: 'The cutter is scrap itself now. The raiders will have to pay for their parts.' },
         loss: { flags: [], text: 'The cutter is still working the wrecks.' },
       },
     }),
@@ -193,8 +194,8 @@ export const OP8: Operation = {
   id: 'op-8', number: 8, title: 'Static',
   intro: 'An ion storm is rolling through the Reach, {officer}, and the Syndicate is using it for cover. We have ion cannons of our own now.',
   grant: {
-    upgrades: ['ion-cannon'],
-    note: 'An Ion Cannon (Kestrels) fires at range 1-3. A hit deals 1 damage and the rest become ion tokens: an ionized ship can only fly a slow straight and loses its action.',
+    upgrades: units('ion-cannon', 2),
+    note: 'Two Ion Cannons (Kestrels) fire at range 1-3. A hit deals 1 damage and the rest become ion tokens: an ionized ship can only fly a slow straight and loses its action.',
   },
   missions: [
     hunt({
@@ -205,7 +206,7 @@ export const OP8: Operation = {
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp', 'javelin'], obstacles: { gas: 3 },
       extras: [{ any: ['clouds-clear'], note: 'You cleared the gas clouds once already: one raider fewer dares the storm.', fewerEnemies: 1 }],
       outcome: {
-        win: { flags: ['storm-clear'], text: 'The storm is just weather again.' },
+        win: { grant: { upgrades: ['ion-cannon'], note: 'An Ion Cannon salvaged from a raider caught in the storm.' }, flags: ['storm-clear'], text: 'The storm is just weather again.' },
         loss: { flags: [], text: 'The raiders still hide in the storm.' },
       },
     }),
@@ -216,7 +217,7 @@ export const OP8: Operation = {
       intro: 'A gunship full of jammers is blinding the outpost. It is well protected. Use the ion cannons to stop its escorts.',
       hulls: [K, J, K], enemy: ['wasp', 'javelin'],
       outcome: {
-        win: { flags: ['sensors-back'], text: 'The jammer is gone and the outpost can see again.' },
+        win: { grant: { upgrades: ['targeting-computer'], note: 'The jammer\'s own Targeting Computer, now on our side.' }, flags: ['sensors-back'], text: 'The jammer is gone and the outpost can see again.' },
         loss: { flags: [], text: 'The jammer is still out there.' },
       },
     }),
@@ -227,7 +228,7 @@ export const OP8: Operation = {
       intro: 'Swift carries the treaty signed by every station in the Reach. The Syndicate would very much like it to disappear.',
       hulls: [K, J], enemy: ['javelin', 'wasp', 'wasp'], obstacles: { gas: 1, asteroid: 2 },
       outcome: {
-        win: { flags: ['treaty-signed', 'warned'], text: 'The treaty is delivered. The stations will stand with us in the fight to come.' },
+        win: { grant: { upgrades: units('shield-booster', 2), note: 'The envoys\' gift: two Shield Boosters.' }, flags: ['treaty-signed', 'warned'], text: 'The treaty is delivered. The stations will stand with us in the fight to come.' },
         loss: { flags: [], text: 'Swift is gone. The stations will each fight alone.' },
       },
     }),
@@ -239,8 +240,8 @@ export const OP9: Operation = {
   id: 'op-9', number: 9, title: 'Last Lines',
   intro: 'The Syndicate is massing for one big push on the outpost, {officer}. We have time for one more job before it comes. Make it count.',
   grant: {
-    upgrades: ['repair-droid', 'stealth-coating'],
-    note: 'A Repair Droid (Kestrels, Javelins) recovers a shield in the End phase, twice a battle. Stealth Coating (any ship) gives 1 extra dodge until you first take damage.',
+    upgrades: ['repair-droid', ...units('stealth-coating', 2)],
+    note: 'A Repair Droid (Kestrels, Javelins) recovers a shield in the End phase, twice a battle. Two Stealth Coatings (any ship): each gives 1 extra dodge until you first take damage.',
   },
   missions: [
     strike({
@@ -250,7 +251,7 @@ export const OP9: Operation = {
       intro: 'Their bombers are forming up with an escort. Kill the lead bomber and the rest of the group goes home.',
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp'],
       outcome: {
-        win: { flags: ['raid-spoiled'], text: 'The strike group scattered. They will come at the outpost with fewer ships.' },
+        win: { grant: { upgrades: units('proton-torpedoes', 2), note: 'Torpedoes meant for the outpost: two launchers, now ours.' }, flags: ['raid-spoiled'], text: 'The strike group scattered. They will come at the outpost with fewer ships.' },
         loss: { flags: [], text: 'The strike group is intact and on its way.' },
       },
     }),
@@ -261,7 +262,7 @@ export const OP9: Operation = {
       intro: 'Drop three buoys on their approach route. Fly through each spot to plant it.',
       hulls: [J, J, K], enemy: ['wasp', 'wasp'],
       outcome: {
-        win: { flags: ['early-warning'], text: 'The buoys are in. When the raiders come, we will know where.' },
+        win: { grant: { upgrades: ['repair-droid'], note: 'The picket station\'s Repair Droid volunteered.' }, flags: ['early-warning'], text: 'The buoys are in. When the raiders come, we will know where.' },
         loss: { flags: [], text: 'The raiders swept the buoys away. We will be fighting blind.' },
       },
     }),
@@ -273,7 +274,7 @@ export const OP9: Operation = {
       hulls: [K, J, K], enemy: ['wasp', 'javelin', 'wasp', 'javelin'],
       extras: [{ any: ['sensors-back'], note: 'The outpost\'s sensors are back: you see the probe coming and meet it one ship short.', fewerEnemies: 1 }],
       outcome: {
-        win: { flags: ['depot-held'], text: 'The probe failed. The squadron goes into the final fight with full tanks.' },
+        win: { grant: { upgrades: [...units('concussion-missiles', 2), 'proton-torpedoes'], note: 'The depot\'s ordnance: two missile racks and a torpedo launcher.' }, flags: ['depot-held'], text: 'The probe failed. The squadron goes into the final fight with full tanks.' },
         loss: { flags: [], text: 'The depot burned. We will be short of fuel.' },
       },
     }),

@@ -5,8 +5,8 @@ import {
   OPERATIONS, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
-  withHangar, currentGrant, gearFor, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
-  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip,
+  withHangar, currentGrant, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
+  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock,
 } from '@xw/engine';
 import { ask } from './dialog';
 import type { DeckView, Room } from './commandShip';
@@ -254,15 +254,15 @@ const shipSummary = (h: HangarShip) => `${hullName(h.hull)}${h.upgrades.length ?
 let openShip: string | undefined;
 
 /** One ship on its pad: its name (editable), its loadout (each item can come off) and the armory's gear that fits it. */
-function shipRow(h: HangarShip, armory: string[], at: number) {
+function shipRow(h: HangarShip, armory: string[], stock: Stock, at: number) {
   const limit = requisitionLimit(h, at), used = loadoutCost(h);
   const chips = h.upgrades.map((u) => `<span class="gear-chip">${esc(gearName(u))} <small>${gearCost(u, h.hull)}</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
   const options = gearFor(h, armory).filter((u) => !h.upgrades.includes(u));
   const free = emptySlots(h);
   const list = options.length
     ? `<details class="talents" data-ship="${h.id}" ${openShip === h.id ? 'open' : ''}><summary>Fit gear${free.length ? ` · free slots: ${esc(free.join(', '))}` : ' · every slot is full'}</summary><ul>${options.map((u) => {
-      const why = fitProblem(h, u, armory, at);
-      return `<li><button class="choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)}</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></button></li>`;
+      const why = fitProblem(h, u, stock, at), spare = stock[u] ?? 0;
+      return `<li><button class="choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)} · ${spare} spare</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></button></li>`;
     }).join('')}</ul></details>`
     : '<span class="hint">Nothing in the armory fits this ship yet.</span>';
   return `<li class="pilot-row ship-row">
@@ -322,6 +322,7 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
       <div class="board-head"><b>${esc(m.title)}</b>${pips(m.difficulty)}</div>
       <p>${esc(m.summary)}</p>
       <p class="hint">At stake: ${esc(m.stakes)}</p>
+      ${rewardHtml(m)}
       ${notes.map((n) => `<p class="hint note">${esc(n)}</p>`).join('')}
       <button class="go mini" data-fly="${m.id}">Choose crew</button>
     </li>`;
@@ -390,22 +391,38 @@ function medBay(body: HTMLElement) {
     </li>`).join('')}</ul>` : ''}`;
 }
 
+/** What a mission's win brings the squadron, for its card on the board. */
+function rewardHtml(m: CampaignMission) {
+  const g = m.outcome.win.grant;
+  const what = [...(g?.ships ?? []).map((x) => `${hullName(x.hull)} (${x.name})`), ...(g?.upgrades?.length ? [gearList(g.upgrades)] : [])];
+  return what.length ? `<p class="hint reward">🎁 Win to gain: ${esc(what.join(', '))}</p>` : '';
+}
+
+/** The armory: each item the squadron has had, with its spares and how many are fitted. */
+function armoryHtml(c: Squadron) {
+  if (!c.armory.length) return '<p class="hint">Armory: empty.</p>';
+  const fitted = (u: string) => c.hangar.filter((h) => h.upgrades.includes(u)).length;
+  const row = (u: string) => `<li><b>${esc(gearName(u))}</b> <span class="hint">${c.stock[u] ?? 0} spare · ${fitted(u)} fitted</span></li>`;
+  return `<details class="talents armory"><summary>Armory · ${Object.values(c.stock).reduce((a, n) => a + n, 0)} spare</summary><ul>${c.armory.map(row).join('')}</ul></details>`;
+}
+
 /** A pad in the hangar: every ship of that hull, to name and fit with gear from the armory. */
 function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
   const { p, c, at } = deckState();
   const ships = c.hangar.filter((h) => h.hull === hull);
   body.innerHTML = `
     <h2>${esc(hullName(hull))}</h2>
-    <p class="lead">${ships.length === 1 ? 'One' : ships.length} in the hangar. Fit gear from the armory to a free slot, up to the ship's requisition limit.
-      A ship shot down is lost with its loadout, but the gear stays in the armory.</p>
-    <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, at)).join('')}</ul>
-    <p class="hint">Armory: ${c.armory.length ? esc(c.armory.map(gearName).join(', ')) : 'empty'}.</p>`;
-  const save = (hangar: HangarShip[]) => { saveProgress({ ...p, campaign: { ...c, hangar } }); refresh(); };
-  body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c.hangar, b.dataset.fit!, b.dataset.gear!, c.armory, at)); }; });
-  body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c.hangar, b.dataset.unfit!, b.dataset.gear!)); }; });
+    <p class="lead">${ships.length === 1 ? 'One' : ships.length} in the hangar. Gear is limited: each set goes on one ship. Fit spares from the armory
+      to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
+      Missions won bring spares.</p>
+    <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
+    ${armoryHtml(c)}`;
+  const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { saveProgress({ ...p, campaign: { ...c, hangar: st.hangar, stock: st.stock } }); refresh(); };
+  body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c, b.dataset.fit!, b.dataset.gear!, at)); }; });
+  body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c, b.dataset.unfit!, b.dataset.gear!)); }; });
   body.querySelectorAll<HTMLDetailsElement>('details[data-ship]').forEach((d) => { d.ontoggle = () => { if (d.open) openShip = d.dataset.ship; else if (openShip === d.dataset.ship) openShip = undefined; }; });
   body.querySelectorAll<HTMLInputElement>('[data-rename]').forEach((i) => {
-    i.onchange = () => { if (i.value.trim()) save(renameShip(c.hangar, i.dataset.rename!, i.value)); else i.value = c.hangar.find((h) => h.id === i.dataset.rename)?.name ?? ''; };
+    i.onchange = () => { if (i.value.trim()) save({ hangar: renameShip(c.hangar, i.dataset.rename!, i.value), stock: c.stock }); else i.value = c.hangar.find((h) => h.id === i.dataset.rename)?.name ?? ''; };
     i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
   });
 }

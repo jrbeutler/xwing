@@ -1,7 +1,7 @@
 import {
   BASE_SIZE, DAMAGE_CARDS, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
-  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
+  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, gearList, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
 import { BattleScene, SHOT_TIMING, toV3, type AttackAngle } from './scene';
 import { openSetup, quickSetup, type BattleSetup } from './setup';
@@ -1729,6 +1729,7 @@ function showDebrief(first: boolean) {
       <div class="finale-kicker">${cm ? 'Operation' : 'Flight school · Mission'} ${m.number} · round ${state.round}</div>
       <h1 id="finale-title" aria-label="${title}">${letters}</h1>
       <p class="finale-why">${why}</p>
+      ${rewardLine(cm && won ? cm.outcome.win.grant : undefined)}
       <ul class="objective-list" style="text-align:left">${objs.map((o) => `<li class="${o.status}">${o.status === 'done' ? '✓' : o.status === 'failed' ? '✗' : '·'} ${o.label}</li>`).join('')}</ul>
       ${report.length ? pilotReportHtml(report) : ''}
       <div class="finale-buttons"><button class="opt" id="fn-board">View table</button>${cm ? '' : '<button class="opt" id="fn-retry">Retry</button>'}
@@ -1745,6 +1746,13 @@ function showDebrief(first: boolean) {
 }
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** The debrief's line for what a win brought the squadron: spares for the armory, ships for the hangar. */
+function rewardLine(g: CampaignMission['outcome']['win']['grant']) {
+  if (!g?.upgrades?.length && !g?.ships?.length) return '';
+  const what = [...(g.ships ?? []).map((x) => x.name), ...(g.upgrades?.length ? [gearList(g.upgrades)] : [])].join(', ');
+  return `<p class="finale-reward">🎁 ${esc(g.note)}<br><b>${esc(what)}</b> <span class="hint">${g.upgrades?.length ? 'Spares for the armory: fit them in the hangar.' : 'In the hangar.'}</span></p>`;
+}
 
 /** The debrief's squadron lines: how each pilot's mission went, and the experience they earned. */
 function pilotReportHtml(report: PilotReport[]) {
