@@ -1,9 +1,7 @@
 // The squadron's ships and gear (docs/CAMPAIGN.md): the hangar holds individual airframes, each with a hull and
-// a loadout; the armory holds the gear the squadron owns, in units: each unit goes on one ship at a time. The
-// story grants gear and ships at the start of operations (one unit of each new item, fitted so it gets flown)
-// and as mission rewards (spares for the armory). The player fits spares in the hangar, within a ship's
-// requisition limit, and picks which ship each pilot flies. Gear on a ship that is shot down is lost with it.
-// Pure functions over plain data, like the roster.
+// a loadout; the armory holds the gear the squadron has been issued. The story grants gear and ships at the start
+// of operations and through mission results; the player fits gear in the hangar, within a ship's requisition
+// limit, and picks which ship each pilot flies. Pure functions over plain data, like the roster.
 import { PILOTS, SHIP_TYPES, UPGRADES } from './content';
 import { upgradeCost } from './squad';
 import type { ShipClass, SlotType } from './types';
@@ -18,15 +16,8 @@ export interface HangarShip {
   upgrades: string[];
 }
 
-/** Spare units of gear in the armory, by item (fitted units are on their ships). */
-export type Stock = Record<string, number>;
-
-/** The squadron's ships and gear: the hangar, the items it has ever had (`armory`), the spares, ships built. */
-export interface Squadron { hangar: HangarShip[]; armory: string[]; stock: Stock; built: number }
-
 /** What the story hands the squadron: gear for the armory and ships for the hangar, and the line that says so. */
 export interface Grant {
-  /** Units of gear: an item listed twice is two units. */
   upgrades?: string[];
   ships?: { hull: string; name: string }[];
   /** For the board and the briefing ("The quartermaster has Concussion Missiles for the Javelins."). */
@@ -72,30 +63,19 @@ export function emptySlots(ship: Pick<HangarShip, 'hull' | 'upgrades'>): SlotTyp
   return free;
 }
 
-/** Units of gear as a count by item. */
-export function countGear(upgrades: string[]): Stock {
-  const out: Stock = {};
-  for (const u of upgrades) out[u] = (out[u] ?? 0) + 1;
-  return out;
-}
-
-/** "2 Hull Plating, Shield Booster": units of gear in words. */
-export const gearList = (upgrades: string[]) =>
-  Object.entries(countGear(upgrades)).map(([u, n]) => `${n > 1 ? `${n} ` : ''}${UPGRADES[u]?.name ?? u}`).join(', ');
-
 /** Why an item can't be fitted to a ship now ('' if it can). */
-export function fitProblem(ship: HangarShip, upgrade: string, stock: Stock, missionIndex: number): string {
+export function fitProblem(ship: HangarShip, upgrade: string, armory: string[], missionIndex: number): string {
   const u = UPGRADES[upgrade];
   if (!u || u.slot === 'talent') return 'Not ship gear';
+  if (!armory.includes(upgrade)) return 'Not in the armory';
   if (ship.upgrades.includes(upgrade)) return 'Already fitted';
-  if (!((stock[upgrade] ?? 0) > 0)) return 'None spare: win more, or take one off another ship';
   if (!emptySlots(ship).includes(u.slot)) return (SHIP_TYPES[ship.hull].slots as SlotType[]).includes(u.slot) ? `No free ${u.slot} slot` : `No ${u.slot} slot`;
   const room = requisitionLimit(ship, missionIndex) - loadoutCost(ship);
   if (gearCost(upgrade, ship.hull) > room) return `Over the requisition limit (${room} point${room === 1 ? '' : 's'} left)`;
   return '';
 }
 
-/** Items the squadron has had that this ship has a slot for (fittable now or not), cheapest first. */
+/** Armory items this ship has a slot for (fittable now or not), cheapest first. */
 export function gearFor(ship: HangarShip, armory: string[]): string[] {
   const slots: SlotType[] = SHIP_TYPES[ship.hull].slots;
   return armory.filter((u) => UPGRADES[u] && slots.includes(UPGRADES[u].slot) && UPGRADES[u].slot !== 'talent')
@@ -108,22 +88,13 @@ const replace = (hangar: HangarShip[], id: string, f: (s: HangarShip) => HangarS
   return next ? hangar.map((x) => (x.id === id ? next : x)) : hangar;
 };
 
-const take = (stock: Stock, u: string): Stock => ({ ...stock, [u]: (stock[u] ?? 0) - 1 });
-const give = (stock: Stock, ups: string[]): Stock => { const out = { ...stock }; for (const u of ups) out[u] = (out[u] ?? 0) + 1; return out; };
+/** Fit an item (unchanged if it can't go on). */
+export const fitGear = (hangar: HangarShip[], shipId: string, upgrade: string, armory: string[], missionIndex: number) =>
+  replace(hangar, shipId, (s) => (fitProblem(s, upgrade, armory, missionIndex) ? null : { ...s, upgrades: [...s.upgrades, upgrade] }));
 
-/** Fit a spare unit to a ship (unchanged if it can't go on). */
-export function fitGear<T extends Pick<Squadron, 'hangar' | 'stock'>>(st: T, shipId: string, upgrade: string, missionIndex: number): T {
-  const ship = st.hangar.find((x) => x.id === shipId);
-  if (!ship || fitProblem(ship, upgrade, st.stock, missionIndex)) return st;
-  return { ...st, hangar: replace(st.hangar, shipId, (s) => ({ ...s, upgrades: [...s.upgrades, upgrade] })), stock: take(st.stock, upgrade) };
-}
-
-/** Take an item off a ship: the unit goes back to the armory as a spare. */
-export function removeGear<T extends Pick<Squadron, 'hangar' | 'stock'>>(st: T, shipId: string, upgrade: string): T {
-  const ship = st.hangar.find((x) => x.id === shipId);
-  if (!ship?.upgrades.includes(upgrade)) return st;
-  return { ...st, hangar: replace(st.hangar, shipId, (s) => ({ ...s, upgrades: s.upgrades.filter((u) => u !== upgrade) })), stock: give(st.stock, [upgrade]) };
-}
+/** Take an item off (it goes back to the armory). */
+export const removeGear = (hangar: HangarShip[], shipId: string, upgrade: string) =>
+  replace(hangar, shipId, (s) => (s.upgrades.includes(upgrade) ? { ...s, upgrades: s.upgrades.filter((u) => u !== upgrade) } : null));
 
 /** Rename a ship (blank names are ignored). */
 export const renameShip = (hangar: HangarShip[], shipId: string, name: string) =>
@@ -142,43 +113,49 @@ function makeRoomFor(ship: HangarShip, upgrade: string, missionIndex: number): H
 }
 
 /**
- * The armorer fits a spare unit where the squadron will fly it: on the ship that can carry it and gives up
- * the least gear to make room (older items come off, oldest first, back into the armory). False if no ship
- * can take it.
+ * The armorer fits gear to every ship with room for it. With `issue` (gear just issued, which the squadron
+ * should get to fly), at least half the ships of each hull that can carry it get it, older items coming off
+ * those ships (oldest first) when a slot or the requisition limit is in the way.
  */
-function issueUnit(st: Squadron, upgrade: string, missionIndex: number): Squadron | null {
-  const slot = UPGRADES[upgrade]?.slot;
-  if (!slot) return null;
-  const capable = st.hangar.filter((s) => (SHIP_TYPES[s.hull].slots as SlotType[]).includes(slot) && !s.upgrades.includes(upgrade));
-  const lost = (s: HangarShip) => loadoutCost(s) - loadoutCost(makeRoomFor(s, upgrade, missionIndex));
-  for (const s of [...capable].sort((a, b) => lost(a) - lost(b))) {
-    const roomy = makeRoomFor(s, upgrade, missionIndex);
-    if (fitProblem(roomy, upgrade, st.stock, missionIndex)) continue;
-    const removed = s.upgrades.filter((u) => !roomy.upgrades.includes(u));
-    return {
-      ...st,
-      hangar: st.hangar.map((x) => (x.id === s.id ? { ...roomy, upgrades: [...roomy.upgrades, upgrade] } : x)),
-      stock: give(take(st.stock, upgrade), removed),
-    };
+function autoFit(hangar: HangarShip[], upgrades: string[], armory: string[], missionIndex: number, issue = false): HangarShip[] {
+  let out = hangar;
+  for (const u of upgrades) {
+    const slot = UPGRADES[u]?.slot;
+    if (!slot) continue;
+    const capable = (s: HangarShip) => (SHIP_TYPES[s.hull].slots as SlotType[]).includes(slot);
+    for (const s of out) if (capable(s)) out = fitGear(out, s.id, u, armory, missionIndex);
+    if (!issue) continue;
+    for (const hull of new Set(out.filter(capable).map((s) => s.hull))) {
+      const ships = out.filter((s) => s.hull === hull);
+      let need = Math.ceil(ships.length / 2) - ships.filter((s) => s.upgrades.includes(u)).length;
+      // The ships where it costs the least gear to fit it go first.
+      const lost = (s: HangarShip) => loadoutCost(s) - loadoutCost(makeRoomFor(s, u, missionIndex));
+      for (const s of [...ships].sort((a, b) => lost(a) - lost(b))) {
+        if (need <= 0) break;
+        if (s.upgrades.includes(u)) continue;
+        const roomy = makeRoomFor(s, u, missionIndex);
+        if (fitProblem(roomy, u, armory, missionIndex)) continue;
+        out = out.map((x) => (x.id === s.id ? { ...roomy, upgrades: [...roomy.upgrades, u] } : x));
+        need--;
+      }
+    }
   }
-  return null;
+  return out;
 }
 
-/**
- * The squadron after a grant: its units of gear go into the armory and its ships into the hangar. With `fit`
- * (an operation issuing new gear, which the squadron should get to fly), the armorer fits each unit to a ship;
- * otherwise (a mission's reward) they wait as spares for the player to fit.
- */
-export function applyGrant(st: Squadron, g: Grant, missionIndex: number, fit = false): Squadron {
-  const units = g.upgrades ?? [];
+/** The hangar and armory after a grant: new gear in the armory (and fitted where it fits), new ships built. */
+export function applyGrant(
+  st: { hangar: HangarShip[]; armory: string[]; built: number }, g: Grant, missionIndex: number,
+): { hangar: HangarShip[]; armory: string[]; built: number } {
+  const fresh = (g.upgrades ?? []).filter((u) => !st.armory.includes(u));
+  const armory = [...st.armory, ...fresh];
   let built = st.built;
   const ships = (g.ships ?? []).map((x) => newShip(x.hull, ++built, x.name));
-  let out: Squadron = {
-    hangar: [...st.hangar, ...ships], armory: [...st.armory, ...[...new Set(units)].filter((u) => !st.armory.includes(u))],
-    stock: give(st.stock, units), built,
-  };
-  if (fit) for (const u of units) out = issueUnit(out, u, missionIndex) ?? out;
-  return out;
+  // New ships come fitted with what the armory has for them (oldest gear first), then new gear goes on every
+  // ship that can take it.
+  const fitted = ships.map((s) => autoFit([s], st.armory, armory, missionIndex)[0]);
+  const hangar = autoFit([...st.hangar, ...fitted], fresh, armory, missionIndex, true);
+  return { hangar, armory, built };
 }
 
 /** Standard Kestrels join until the hangar has a ship for every seat. */
