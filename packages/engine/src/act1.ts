@@ -11,7 +11,7 @@ const K = 'kestrel', J = 'javelin';
 export const OP3: Operation = {
   id: 'op-3', number: 3, title: 'Long Reach',
   intro: 'The raiders have learned to keep their distance, {officer}. So have we: the quartermaster found missile racks for the Javelins.',
-  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-4, even beyond your lasers' reach; each launcher holds 3.' },
+  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-4, even beyond the reach of your lasers; each launcher holds 3.' },
   missions: [
     hunt({
       id: 'op3-pickets', number: 3, title: 'Picket Line', difficulty: 2, seed: 3301,
@@ -54,7 +54,7 @@ export const OP3: Operation = {
 export const OP4: Operation = {
   id: 'op-4', number: 4, title: 'Heavy Metal',
   intro: 'The Syndicate has brought a gunship into the Reach, {officer}. Lasers will not crack it. Torpedoes will.',
-  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 3-4, where your lasers can't reach: 4 dice, and one hit always becomes a crit. Two shots each.' },
+  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 3-4, beyond the reach of your lasers: 4 dice, and one hit always becomes a crit. Two shots each.' },
   missions: [
     strike({
       id: 'op4-ironjaw', number: 4, title: 'Ironjaw', difficulty: 2, seed: 3401, target: { hull: 'bulwark', name: 'Ironjaw' },
