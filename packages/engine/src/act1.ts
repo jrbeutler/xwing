@@ -32,7 +32,7 @@ export const OP3: Operation = {
       intro: 'Tenacity is slow, loud and full of ore. Raiders will hear her coming. Meet them before they reach her.',
       hulls: [K, J], enemy: ['wasp', 'wasp'],
       outcome: {
-        win: { grant: { upgrades: units('hull-plating', 2), note: 'The shipwrights turned some of the ore into Hull Plating for you.' }, flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
+        win: { grant: { upgrades: ['hull-plating'], note: 'The shipwrights turned some of the ore into a set of Hull Plating for you.' }, flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
         loss: { flags: [], text: 'Tenacity is gone, and her ore with her.' },
       },
     }),
@@ -77,7 +77,7 @@ export const OP4: Operation = {
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp', 'javelin'], obstacles: { asteroid: 3, debris: 1 },
       extras: [{ any: ['pickets-down'], note: 'Without their pickets the raiders come in one ship short.', fewerEnemies: 1 }],
       outcome: {
-        win: { grant: { upgrades: ['hull-plating', 'shield-booster'], note: 'The miners\' thanks: Hull Plating and a Shield Booster.' }, flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
+        win: { grant: { upgrades: ['shield-booster'], note: 'The miners\' thanks: a Shield Booster.' }, flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
         loss: { flags: [], text: 'The station fell before the last shuttle cleared. We did what we could.' },
       },
     }),
@@ -171,7 +171,7 @@ export const OP6: Operation = {
       hulls: [J, K], enemy: ['wasp', 'javelin'], obstacles: { debris: 3, asteroid: 2 },
       extras: [{ any: ['ghost-traced'], note: 'With their spy satellite found, the raiders don\'t know Old Bones\' route: one hunter fewer.', fewerEnemies: 1 }],
       outcome: {
-        win: { grant: { upgrades: ['collision-scanner', 'nav-droid', 'hull-plating'], note: 'The junk run\'s best finds: a Collision Scanner, a Nav Droid and Hull Plating.' }, flags: ['parts-stocked'], text: 'Old Bones made it. The mechanics are very happy with you.' },
+        win: { grant: { upgrades: ['collision-scanner', 'nav-droid'], note: 'The junk run\'s best finds: a Collision Scanner and a Nav Droid.' }, flags: ['parts-stocked'], text: 'Old Bones made it. The mechanics are very happy with you.' },
         loss: { flags: [], text: 'Old Bones went down in the wrecks.' },
       },
     }),

@@ -112,7 +112,7 @@ const HAND_BUILT: Operation[] = [
         ],
         maxRounds: 12,
         outcome: {
-          win: { grant: { upgrades: units('hull-plating', 2), note: 'Provision\'s crew spared you two sets of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
+          win: { grant: { upgrades: ['hull-plating'], note: 'Provision\'s crew spared you a set of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
           loss: { flags: ['supplies-lost'], text: 'The raiders took the cargo. Those parts will end up in Syndicate ships.' },
         },
       },
@@ -197,7 +197,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'gunship', label: 'Destroy the gunship', kind: 'destroy', tag: 'cargo' }],
         maxRounds: 10,
         outcome: {
-          win: { grant: { upgrades: units('hull-plating', 2), note: 'The recovered parts include two sets of Hull Plating.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
+          win: { grant: { upgrades: ['shield-booster'], note: 'The recovered parts include a Shield Booster.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
           loss: { flags: [], text: 'The gunship got away with the parts. Let it go: there are bigger fights ahead.' },
         },
       },

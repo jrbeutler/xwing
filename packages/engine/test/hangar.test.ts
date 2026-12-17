@@ -47,8 +47,8 @@ describe('the hangar', () => {
     const c = newCampaign('X');
     const won = withHangar(recordMission(c, 'op1-supply-run', 'win'));
     const lost = withHangar(recordMission(c, 'op1-supply-run', 'loss'));
-    expect(won.stock['hull-plating'] - lost.stock['hull-plating']).toBe(2);
-    expect(gearList(findCampaignMission('op1-supply-run')!.outcome.win.grant!.upgrades!)).toBe('2 Hull Plating');
+    expect(won.stock['hull-plating'] - lost.stock['hull-plating']).toBe(1);
+    expect(gearList(findCampaignMission('op1-supply-run')!.outcome.win.grant!.upgrades!)).toBe('Hull Plating');
   });
 
   it('every unit of gear is on one ship or spare: none appears or disappears except by grants and losses', () => {
