@@ -15,8 +15,12 @@ html, body { margin: 0; height: 100%; background: #020308; color: #e9eef5; font:
   font: 600 14px Barlow, sans-serif; color: #e9eef5; background: rgba(6, 12, 20, .72); border: 1px solid rgba(120, 170, 200, .35); border-radius: 6px;
   padding: 6px 12px; min-height: 34px; backdrop-filter: blur(6px); transition: border-color .2s, background .2s, opacity .3s; }
 .ix-tag b { font: 700 14px Oxanium, sans-serif; letter-spacing: .02em; }
+.ix-tag .sm { display: none; }
 .ix-tag i { font-style: normal; font-size: 12px; font-weight: 700; background: #ff5d5d; color: #fff; border-radius: 999px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; }
 .ix-tag.ship i { background: #57c7ff; color: #04131d; }
+/* a ship's tag shows only how many the squadron has, until the ship is chosen */
+.ix-tag.ship { padding: 5px 7px; min-height: 0; } .ix-tag.ship b { display: none; }
+.ix-tag.ship.picked { padding: 6px 12px; } .ix-tag.ship.picked b { display: inline; }
 .ix-tag.on { border-color: #57c7ff; background: rgba(10, 30, 46, .88); }
 .ix-tag.dim { opacity: 0; pointer-events: none; }
 .ix-tag:focus-visible { outline: 2px solid #a9f2e8; outline-offset: 2px; }
@@ -46,6 +50,7 @@ html, body { margin: 0; height: 100%; background: #020308; color: #e9eef5; font:
   .ix-panel h2 { font-size: 22px; }
   .ix-tag { font-size: 12.5px; padding: 4px 9px; min-height: 30px; gap: 6px; }
   .ix-tag b { font-size: 12.5px; }
+  .ix-tag .lg:has(+ .sm) { display: none; } .ix-tag .sm { display: inline; }
   .ix-head { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 }
 .ix-hint.bad { color: #ffb3b3; background: rgba(40,8,10,.85); padding: 8px 14px; border-radius: 8px; max-width: 90%; white-space: normal; text-align: center; }

@@ -184,7 +184,7 @@ function sign(text: string, color: string, w: number, x: number, y: number, z: n
 
 // ---------------------------------------------------------------- the hangar shell
 
-const W = 24, BACK = -20, FRONT = 40, H = 27, DOOR = 8.5, DOOR_H = 13.5;
+const W = 24, BACK = -20, FRONT = 40, H = 27, DOOR = 19, DOOR_H = 13.5;
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, FRONT - BACK), deck);
 floor.rotation.x = -Math.PI / 2; floor.position.z = (FRONT + BACK) / 2; floor.receiveShadow = true; scene.add(floor);
@@ -196,16 +196,11 @@ for (const x of [-DOOR + 1, DOOR - 1]) box(0.4, 0.02, 20, glow(0xffb347, 0.9), x
 // center's window sits above the door
 const back = (x0: number, x1: number, y0: number, y1: number) =>
   box(x1 - x0, y1 - y0, 1.2, wallMat((x1 - x0) / 8, (y1 - y0) / 8), (x0 + x1) / 2, (y0 + y1) / 2, BACK);
-const ROOMWIN = { x0: 11, x1: 20, y0: 8, y1: 13.8 }, CMD = { x0: -7, x1: 7, y0: 16, y1: 22 };
-back(-W, -ROOMWIN.x1, 0, H); back(ROOMWIN.x1, W, 0, H);
-for (const s of [-1, 1]) {
-  const [a, b] = s < 0 ? [-ROOMWIN.x0, -DOOR] : [DOOR, ROOMWIN.x0];
-  back(a, b, 0, H);
-  const [c, d] = s < 0 ? [-ROOMWIN.x1, -ROOMWIN.x0] : [ROOMWIN.x0, ROOMWIN.x1];
-  back(c, d, 0, ROOMWIN.y0); back(c, d, ROOMWIN.y1, H);
-}
-back(-DOOR, -CMD.x1, DOOR_H, H); back(CMD.x1, DOOR, DOOR_H, H);
-back(-CMD.x1, CMD.x1, DOOR_H, CMD.y0); back(-CMD.x1, CMD.x1, CMD.y1, H);
+// all three rooms sit in a row above the bay door, which is as wide as the row
+const ROOMWIN = { x0: 11, x1: DOOR, y0: 16, y1: 22 }, CMD = { x0: -7, x1: 7, y0: 16, y1: 22 };
+back(-W, -DOOR, 0, H); back(DOOR, W, 0, H);
+back(-DOOR, DOOR, DOOR_H, ROOMWIN.y0); back(-DOOR, DOOR, ROOMWIN.y1, H);
+for (const s of [-1, 1]) back(s < 0 ? -ROOMWIN.x0 : CMD.x1, s < 0 ? -CMD.x1 : ROOMWIN.x0, ROOMWIN.y0, ROOMWIN.y1);
 
 // side walls and ceiling
 for (const s of [-1, 1]) {
@@ -236,19 +231,14 @@ for (const s of [-1, 1]) {
 box(DOOR * 2 + 3.6, 1.6, 2.4, steel, 0, DOOR_H + 0.4, BACK + 0.8);
 box(DOOR * 2 - 1, 0.2, 0.2, glow(0x57c7ff, 2), 0, DOOR_H - 0.45, BACK + 2.05);
 
-// the catwalk under the command center's window
+// one catwalk under all three windows
 const walk = new THREE.Group(); scene.add(walk);
-box(CMD.x1 * 2 + 6, 0.35, 3.2, darkSteel, 0, CMD.y0 - 0.7, BACK + 1.8, walk);
-for (let x = -CMD.x1 - 2.6; x <= CMD.x1 + 2.6; x += 1.6) cyl(0.05, 0.05, 1.1, steel, x, CMD.y0, BACK + 3.3, walk, 8);
-const rail = cyl(0.07, 0.07, CMD.x1 * 2 + 5.4, steel, 0, CMD.y0 + 0.55, BACK + 3.3, walk, 8); rail.rotation.z = Math.PI / 2;
-box(CMD.x1 * 2 + 5.4, 0.06, 0.06, glow(0x57c7ff, 2.2), 0, CMD.y0 - 0.5, BACK + 3.4, walk);
-for (const s of [-1, 1]) {
-  const cx = s * (ROOMWIN.x0 + ROOMWIN.x1) / 2, len = ROOMWIN.x1 - ROOMWIN.x0 + 6;
-  box(len, 0.35, 3, darkSteel, cx, ROOMWIN.y0 - 0.7, BACK + 1.7, walk);
-  for (let x = cx - len / 2 + 0.3; x <= cx + len / 2; x += 1.6) cyl(0.05, 0.05, 1.1, steel, x, ROOMWIN.y0, BACK + 3.1, walk, 8);
-  const r = cyl(0.07, 0.07, len, steel, cx, ROOMWIN.y0 + 0.55, BACK + 3.1, walk, 8); r.rotation.z = Math.PI / 2;
-  box(len, 0.06, 0.06, glow(0x57c7ff, 2.2), cx, ROOMWIN.y0 - 0.5, BACK + 3.2, walk);
-  for (const x of [cx - len / 2 + 1, cx + len / 2 - 1]) box(0.5, ROOMWIN.y0 - 0.9, 0.5, steel, x, (ROOMWIN.y0 - 0.9) / 2, BACK + 3);
+{
+  const len = DOOR * 2 + 2, y = ROOMWIN.y0;
+  box(len, 0.35, 3.2, darkSteel, 0, y - 0.7, BACK + 1.8, walk);
+  for (let x = -len / 2 + 0.6; x <= len / 2 - 0.6; x += 1.6) cyl(0.05, 0.05, 1.1, steel, x, y, BACK + 3.3, walk, 8);
+  const rail = cyl(0.07, 0.07, len - 0.6, steel, 0, y + 0.55, BACK + 3.3, walk, 8); rail.rotation.z = Math.PI / 2;
+  box(len - 0.6, 0.06, 0.06, glow(0x57c7ff, 2.2), 0, y - 0.5, BACK + 3.4, walk);
 }
 
 // ---------------------------------------------------------------- space beyond the bay door
@@ -357,7 +347,7 @@ function roomBehind(room: Room, win: { x0: number; x1: number; y0: number; y1: n
   const edge = box(w + 0.6, 0.08, 0.1, glow(light, 1.2), 0, -0.38, 0.82, g);
   pickables.push({
     room, label, badge, hit: [glass], anchor: new THREE.Vector3(g.position.x, win.y1 + 1.6, BACK + 1),
-    lift: () => { (edge.material as THREE.MeshBasicMaterial).color.set(light).multiplyScalar(4); inner.intensity = 55; },
+    lift: () => { (edge.material as THREE.MeshBasicMaterial).color.set(light).multiplyScalar(2.5); inner.intensity = 42; },
     drop: () => { (edge.material as THREE.MeshBasicMaterial).color.set(light).multiplyScalar(1.2); inner.intensity = 30; },
   });
 }
@@ -494,9 +484,9 @@ function placeShips() { hulls.forEach((hull, i) => {
   holder.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
   meshes.push(pad.children[0]);
   const pick: Pickable = {
-    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `&times;${fitted.length}` : undefined,
+    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: `&times;${fitted.length}`,
     anchor: new THREE.Vector3(),
-    lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(4); spot.intensity = 650; },
+    lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(2); spot.intensity = 470; },
     drop: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(1.2); spot.intensity = 420; },
   };
   pickables.push(pick);
@@ -505,9 +495,11 @@ function placeShips() { hulls.forEach((hull, i) => {
 
 // ---------------------------------------------------------------- labels, hover and click
 
+/** Room names that fit three across an upright phone. */
+const SHORT: Partial<Record<Room, string>> = { crew: 'Crew', med: 'Med bay', cmd: 'Command' };
 let tagEls: HTMLElement[] = [];
 function placeTags() {
-  tagsEl.innerHTML = pickables.map((p, i) => `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}" data-i="${i}"><b>${esc(p.label)}</b>${p.badge ? `<i>${p.badge}</i>` : ''}</button>`).join('');
+  tagsEl.innerHTML = pickables.map((p, i) => `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${p.badge ? `<i>${p.badge}</i>` : ''}</button>`).join('');
   tagEls = Array.from(tagsEl.children) as HTMLElement[];
 }
 
@@ -630,7 +622,8 @@ function frame(t: number) {
     const half = el.offsetWidth / 2 + 6; // keep the whole label on screen
     el.style.transform = `translate(${THREE.MathUtils.clamp(((v.x + 1) / 2) * w, half, w - half)}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
     el.classList.toggle('on', p === hover || p === open);
-    el.classList.toggle('dim', !!open); // the open room's name is on its menu
+    el.classList.toggle('picked', p === open);
+    el.classList.toggle('dim', !!open && (p !== open || p.room !== 'bay')); // a room's name is on its menu; a ship keeps its tag
   });
   try { composer.render(dt); } catch (e) { report(e); renderer.render(scene, camera); }
   requestAnimationFrame(frame);
