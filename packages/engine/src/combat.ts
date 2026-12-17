@@ -37,13 +37,15 @@ export const shipPolygon = (s: ShipState, pose: Pose = s.pose) => basePolygon(po
  *   range 4 (26-36 cm)  +1 defense die: long range
  * In 200 AI-vs-AI games this cut range-1 shots from 21% to 9% versus the three-band rules.
  */
-export const RANGE_RULES: { edges: number[]; attack: Record<number, number>; defense: Record<number, number> } = {
+export const RANGE_RULES: { edges: number[]; attack: Record<number, number>; defense: Record<number, number>; primaryMax?: number } = {
   edges: [60, 160, 260, 360],
   attack: { 0: -1, 1: -1, [SWEET_SPOT_RANGE]: 1 },
   defense: { 4: 1 },
 };
-/** Furthest range band (primary weapons, locks). */
+/** Furthest range band (locks, and the measuring of every weapon). */
 export const maxRangeBand = () => RANGE_RULES.edges.length;
+/** Furthest band primary weapons reach: `primaryMax` if set, else the last band. */
+export const primaryMaxBand = () => Math.min(RANGE_RULES.primaryMax ?? Infinity, maxRangeBand());
 
 /** Range band for a distance in mm: 0 when touching, null beyond the last band. */
 export function rangeBand(d: number): number | null {
@@ -110,7 +112,7 @@ export function legalTargets(state: GameState, attacker: ShipState): TargetInfo[
       const turret = w.arc === 'turret';
       const arc: ArcName = turret ? attacker.turretArc : w.arc as ArcName;
       const m = measureArc(state, attacker, t, arc);
-      if (!m) continue;
+      if (!m || m.range > primaryMaxBand()) continue;
       // A turret primary is not a front-arc attack, so it has no bullseye.
       const cand: TargetInfo = { targetId: t.id, arc, attack: attacker.attack ?? w.attack, ...m, ...(turret ? { bullseye: false, turret: true } : {}) };
       if (!best || cand.attack > best.attack || (cand.attack === best.attack && cand.range < best.range)) best = cand;
@@ -244,7 +246,7 @@ export function stillThreatened(state: GameState, ship: ShipState): boolean {
   if (!state.ships || state.phase === 'over' || state.phase === 'end') return false;
   const waiting = state.phase === 'engagement' ? new Set(state.queue.slice(state.queueIndex + 1)) : null;
   return state.ships.some((e) => e.owner !== ship.owner && !e.removed && !e.disarmed && e.id !== ship.id && (!waiting || waiting.has(e.id)) &&
-    shipType(e).primaries.some((w) => measureArc(state, e, ship, w.arc === 'turret' ? e.turretArc : w.arc as ArcName) !== null));
+    shipType(e).primaries.some((w) => (measureArc(state, e, ship, w.arc === 'turret' ? e.turretArc : w.arc as ArcName)?.range ?? Infinity) <= primaryMaxBand()));
 }
 
 /**
