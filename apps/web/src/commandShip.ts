@@ -1,7 +1,8 @@
-// Prototype: the command ship's interior as the campaign's home screen. One fixed view into the hangar, the
-// biggest room, where the squadron's ships stand on their pads (one of each hull the squadron has). The smaller
-// rooms look onto the hangar through lit windows: crew quarters and the med bay on the deck, the command center
-// above the bay door. Clicking a ship or a window opens that room's menu. Not wired into the campaign yet.
+// The command ship: the campaign's home screen. One fixed view into the hangar, the biggest room, where the
+// squadron's ships stand on their pads (one of each hull the squadron has). The smaller rooms look onto the
+// hangar through lit windows in a row above the bay door: crew quarters, the command center and the med bay.
+// Clicking a ship or a window opens that room's menu, which campaign.ts fills. Loaded on demand (its own
+// renderer and scene are built the first time it opens, then kept, and stop drawing while it is closed).
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -9,44 +10,34 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { SHIP_TYPES, UPGRADES, withHangar, type CampaignProgress, type HangarShip } from '@xw/engine';
+import { SHIP_TYPES, type HangarShip } from '@xw/engine';
 import { buildShip } from './visuals';
-import { loadShipModels } from './shipAsset';
-import { loadProgress } from './campaign';
-import './interior.css';
+import { shipModelsReady } from './shipAsset';
+import './commandShip.css';
 
-type Room = 'crew' | 'med' | 'cmd' | 'bay';
+export type Room = 'crew' | 'med' | 'cmd' | 'bay';
 const TEAM = 0x57c7ff;
 
-// ---------------------------------------------------------------- the squadron (from the save, else a sample)
-
-function squadron(): { ships: HangarShip[]; sample: boolean } {
-  const want = new URLSearchParams(location.search).get('ships');
-  if (want) return { ships: want.split(',').filter((h) => SHIP_TYPES[h]).map((h, i) => ({ id: `s${i}`, name: SHIP_TYPES[h].name, hull: h, upgrades: [] })), sample: true };
-  const c = loadProgress().campaign as CampaignProgress | null;
-  if (c) {
-    const h = withHangar(c).hangar ?? [];
-    if (h.length) return { ships: h, sample: false };
-  }
-  return {
-    sample: true,
-    ships: [
-      { id: 'k1', name: 'Red Two', hull: 'kestrel', upgrades: ['hull-plating', 'shield-booster'] },
-      { id: 'k2', name: "Kord's Kestrel", hull: 'kestrel', upgrades: ['proton-torpedoes'] },
-      { id: 'w1', name: 'Salvaged Wasp', hull: 'wasp', upgrades: ['hull-plating'] },
-      { id: 'j1', name: 'Javelin One', hull: 'javelin', upgrades: ['concussion-missiles'] },
-    ],
-  };
+/** What the ship shows: its header, the squadron's ships, and the count on each room's tag. */
+export interface DeckView { title: string; sub: string; ships: HangarShip[]; badges: Partial<Record<Exclude<Room, 'bay'>, string>> }
+/** The rooms' menus (filled by the campaign), and the way off the ship. */
+export interface DeckMenus {
+  /** Fill a room's panel; `hull` is the ship type, for the hangar's pads. */
+  render(room: Room, hull: string | undefined, body: HTMLElement): void;
+  back(): void;
 }
-const { ships, sample } = squadron();
-const hulls = [...new Set(ships.map((s) => s.hull))].slice(0, 4);
+let view: DeckView = { title: '', sub: '', ships: [], badges: {} };
+let menus: DeckMenus | null = null;
+/** On the page and drawing. */
+let shown = false;
 
 // ---------------------------------------------------------------- renderer, camera, post
 
-const root = document.getElementById('interior')!;
+const root = document.createElement('div');
+root.id = 'command-ship';
 root.innerHTML = `
   <div class="ix-stage"><div class="ix-tags"></div>
-    <header class="ix-head"><h1>The Long Watch</h1><p>Squadron carrier &middot; ${sample ? 'sample squadron' : 'your squadron'}</p></header>
+    <header class="ix-head"><div><h1></h1><p></p></div><button class="ix-back">Menu</button></header>
     <p class="ix-hint">Loading the hangar…</p>
   </div>
   <aside class="ix-panel" hidden><button class="ix-close" aria-label="Close">&times;</button><div class="ix-body"></div></aside>`;
@@ -56,10 +47,8 @@ const panel = root.querySelector<HTMLElement>('.ix-panel')!;
 const body = root.querySelector<HTMLElement>('.ix-body')!;
 
 const hint = root.querySelector<HTMLElement>('.ix-hint')!;
-// anything that goes wrong is shown on screen, so a blank view always says why
+// anything that goes wrong drawing the ship is shown on screen, so a blank view always says why
 const report = (what: unknown) => { hint.textContent = `Problem: ${what instanceof Error ? what.message : String(what)}`; hint.classList.add('bad'); };
-addEventListener('error', (e) => report(e.error ?? e.message));
-addEventListener('unhandledrejection', (e) => report(e.reason));
 
 /** Phones and tablets: lighter shadows and a lower pixel ratio. */
 const handheld = matchMedia('(pointer: coarse)').matches || Math.min(window.screen.width, window.screen.height) < 600;
@@ -326,10 +315,11 @@ const coneMat = new THREE.ShaderMaterial({
 
 // ---------------------------------------------------------------- the rooms behind the windows
 
-interface Pickable { room: Room; hull?: string; anchor: THREE.Vector3; label: string; badge?: string; lift: () => void; drop: () => void; hit: THREE.Object3D[] }
+interface Pickable { room: Room; hull?: string; anchor: THREE.Vector3; label: string; lift: () => void; drop: () => void; hit: THREE.Object3D[] }
+/** The rooms' windows, then the ships' pads. */
 const pickables: Pickable[] = [];
 
-function roomBehind(room: Room, win: { x0: number; x1: number; y0: number; y1: number }, light: number, label: string, badge: string | undefined, dress: (g: THREE.Group, w: number, h: number) => void) {
+function roomBehind(room: Room, win: { x0: number; x1: number; y0: number; y1: number }, light: number, label: string, dress: (g: THREE.Group, w: number, h: number) => void) {
   const w = win.x1 - win.x0, h = win.y1 - win.y0, d = 7;
   const g = new THREE.Group(); g.position.set((win.x0 + win.x1) / 2, win.y0, BACK - 0.6); scene.add(g);
   const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.8, metalness: 0.3, side: THREE.BackSide }));
@@ -346,7 +336,7 @@ function roomBehind(room: Room, win: { x0: number; x1: number; y0: number; y1: n
   for (let x = -w / 2 + w / 3; x < w / 2 - 0.1; x += w / 3) box(0.15, h, 0.2, frameM, x, h / 2, 0.15, g);
   const edge = box(w + 0.6, 0.08, 0.1, glow(light, 1.2), 0, -0.38, 0.82, g);
   pickables.push({
-    room, label, badge, hit: [glass], anchor: new THREE.Vector3(g.position.x, win.y1 + 1.6, BACK + 1),
+    room, label, hit: [glass], anchor: new THREE.Vector3(g.position.x, win.y1 + 1.6, BACK + 1),
     lift: () => { (edge.material as THREE.MeshBasicMaterial).color.set(light).multiplyScalar(2.5); inner.intensity = 42; },
     drop: () => { (edge.material as THREE.MeshBasicMaterial).color.set(light).multiplyScalar(1.2); inner.intensity = 30; },
   });
@@ -365,7 +355,7 @@ const screen = (g: THREE.Group, w: number, h: number, x: number, y: number, z: n
   const s = new THREE.Mesh(new THREE.PlaneGeometry(w, h), glow(c, 1.6)); s.position.set(x, y, z); s.rotation.y = ry; g.add(s); return s;
 };
 
-roomBehind('crew', { x0: -ROOMWIN.x1, x1: -ROOMWIN.x0, y0: ROOMWIN.y0, y1: ROOMWIN.y1 }, 0xffc488, 'Crew quarters', '2', (g, w) => {
+roomBehind('crew', { x0: -ROOMWIN.x1, x1: -ROOMWIN.x0, y0: ROOMWIN.y0, y1: ROOMWIN.y1 }, 0xffc488, 'Crew quarters', (g, w) => {
   for (const x of [-w / 2 + 1.4, -w / 2 + 3.4]) for (const y of [0.6, 2.2]) {
     box(1.7, 0.15, 3, steel, x, y, -5, g); box(1.5, 0.25, 2.8, new THREE.MeshStandardMaterial({ color: y < 1 ? 0x3d5a78 : 0x6a3f4c, roughness: 0.9 }), x, y + 0.2, -5, g);
   }
@@ -374,7 +364,7 @@ roomBehind('crew', { x0: -ROOMWIN.x1, x1: -ROOMWIN.x0, y0: ROOMWIN.y0, y1: ROOMW
   figure(g, 0.8, 0, -1.6, 0x4f86ad, Math.PI * 0.9); figure(g, 2.3, 0, -1.7, 0xa9693e, -Math.PI * 0.9);
   screen(g, 2.2, 1.2, w / 2 - 0.05, 3, -3.5, 0xffb36b, -Math.PI / 2);
 });
-roomBehind('med', { x0: ROOMWIN.x0, x1: ROOMWIN.x1, y0: ROOMWIN.y0, y1: ROOMWIN.y1 }, 0xbff6ff, 'Med bay', '1', (g, w) => {
+roomBehind('med', { x0: ROOMWIN.x0, x1: ROOMWIN.x1, y0: ROOMWIN.y0, y1: ROOMWIN.y1 }, 0xbff6ff, 'Med bay', (g, w) => {
   const tube = new THREE.MeshStandardMaterial({ color: 0x9ff5ea, transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.2 });
   for (const x of [w / 2 - 1.5, w / 2 - 3.5]) {
     cyl(0.85, 0.95, 0.4, steel, x, 0.2, -4.8, g); cyl(0.8, 0.8, 3.4, tube, x, 2.1, -4.8, g); cyl(0.85, 0.85, 0.3, steel, x, 3.95, -4.8, g);
@@ -385,7 +375,7 @@ roomBehind('med', { x0: ROOMWIN.x0, x1: ROOMWIN.x1, y0: ROOMWIN.y0, y1: ROOMWIN.
   screen(g, 1.4, 0.9, -w / 2 + 2.6, 2.6, -6.9, 0x6ff0d8);
   screen(g, 0.9, 0.9, -w / 2 + 0.6, 3.3, -6.9, 0xff5d5d);
 });
-roomBehind('cmd', CMD, 0x4fe3d0, 'Command center', '!', (g, w, h) => {
+roomBehind('cmd', CMD, 0x4fe3d0, 'Command center', (g, w, h) => {
   cyl(1.7, 1.9, 1, darkSteel, 0, 0.5, -3.6, g); const holo = cyl(1.6, 1.6, 0.05, glow(0x4fe3d0, 2), 0, 1.03, -3.6, g);
   const map = new THREE.Group(); map.position.set(0, 2, -3.6); g.add(map);
   const hm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x4fe3d0).multiplyScalar(1.8), wireframe: true, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -440,7 +430,12 @@ function layoutBays() {
   });
 }
 
-function placeShips() { hulls.forEach((hull, i) => {
+/** Put one ship of each hull on a pad (at most four), replacing whatever stood there. */
+function placeShips(hulls: string[]) {
+  for (const b of bays) { scene.remove(b.group); pickables.splice(pickables.indexOf(b.pick), 1); }
+  bays.length = 0; shipGroups.length = 0;
+  if (open?.room === 'bay') closeRoom();
+  hulls.forEach((hull, i) => {
   const bay = new THREE.Group(); scene.add(bay);
   const pad = new THREE.Group(); bay.add(pad);
   cyl(R_PAD, R_PAD + 0.3, 0.3, darkSteel, 0, 0.15, 0, pad, 64);
@@ -479,27 +474,40 @@ function placeShips() { hulls.forEach((hull, i) => {
   bay.add(holder);
   shipGroups.push({ model: holder, y: lift, phase: i * 1.7 });
 
-  const fitted = ships.filter((s) => s.hull === hull);
   const meshes: THREE.Object3D[] = [];
   holder.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
   meshes.push(pad.children[0]);
   const pick: Pickable = {
-    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `&times;${fitted.length}` : undefined,
+    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name,
     anchor: new THREE.Vector3(),
     lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(2); spot.intensity = 470; },
     drop: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(1.2); spot.intensity = 420; },
   };
   pickables.push(pick);
   bays.push({ group: bay, holder, pick });
-}); layoutBays(); }
+  });
+  layoutBays();
+  placeTags();
+}
+/** The hulls on the pads now. */
+let padHulls = '';
 
 // ---------------------------------------------------------------- labels, hover and click
 
 /** Room names that fit three across an upright phone. */
 const SHORT: Partial<Record<Room, string>> = { crew: 'Crew', med: 'Med bay', cmd: 'Command' };
 let tagEls: HTMLElement[] = [];
+/** A tag's count: how many ships of the hull (two or more), or the room's own (pilots to train, in the med bay...). */
+function badgeOf(p: Pickable) {
+  if (p.room !== 'bay') return p.room in view.badges ? esc(view.badges[p.room as Exclude<Room, 'bay'>] ?? '') : '';
+  const n = view.ships.filter((s) => s.hull === p.hull).length;
+  return n > 1 ? `&times;${n}` : '';
+}
 function placeTags() {
-  tagsEl.innerHTML = pickables.map((p, i) => `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}${p.badge ? '' : ' solo'}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${p.badge ? `<i>${p.badge}</i>` : ''}</button>`).join('');
+  tagsEl.innerHTML = pickables.map((p, i) => {
+    const badge = badgeOf(p);
+    return `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}${badge ? '' : ' solo'}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${badge ? `<i>${badge}</i>` : ''}</button>`;
+  }).join('');
   tagEls = Array.from(tagsEl.children) as HTMLElement[];
 }
 
@@ -532,7 +540,8 @@ renderer.domElement.addEventListener('click', (e) => { const p = pickAt(e.client
 tagsEl.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (b) openRoom(pickables[+b.dataset.i!]); });
 tagsEl.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); setHover(b ? pickables[+b.dataset.i!] : null); });
 root.querySelector('.ix-close')!.addEventListener('click', () => closeRoom());
-addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRoom(); });
+root.querySelector('.ix-back')!.addEventListener('click', () => { const m = menus; closeCommandShip(); m?.back(); });
+addEventListener('keydown', (e) => { if (shown && e.key === 'Escape' && !document.querySelector('dialog[open]')) closeRoom(); });
 
 // the camera eases toward whatever is open, and leans a little with the pointer
 const camAt = HOME.at.clone(), camPos = HOME.pos.clone();
@@ -548,43 +557,28 @@ function openRoom(p: Pickable) {
   } else if (tall) { goal.at.set(a.x, a.y - 10, BACK); goal.pos.set(a.x * 0.9, a.y - 2, BACK + 22); }
   else { goal.at.set(a.x, a.y - 3, BACK); goal.pos.set(a.x * 0.8, a.y + 0.5, BACK + 22); }
   panel.hidden = false; root.classList.add('open');
-  body.innerHTML = menu(p);
+  fill();
+}
+/** Draw the open room's menu again (after something in it changed), keeping its scroll. */
+function fill() {
+  if (!open || !menus) return;
+  const y = panel.scrollTop;
+  body.innerHTML = '';
+  menus.render(open.room, open.hull, body);
+  panel.scrollTop = y;
 }
 function closeRoom() {
   open?.drop(); open = null; panel.hidden = true; root.classList.remove('open');
   goal.pos.copy(HOME.pos); goal.at.copy(HOME.at);
 }
 
-// ---------------------------------------------------------------- room menus (sample content for the prototype)
-
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-function menu(p: Pickable): string {
-  if (p.room === 'bay' && p.hull) {
-    const t = SHIP_TYPES[p.hull];
-    const list = ships.filter((s) => s.hull === p.hull);
-    return `<h2>${esc(t.name)}</h2><p class="lead">${list.length} in the hangar. Name them and fit gear from the armory.</p>
-      ${list.map((s) => `<div class="ix-card"><h3>${esc(s.name)}</h3>
-        <ul class="ix-chips">${s.upgrades.map((u) => `<li>${esc(UPGRADES[u]?.name ?? u)}</li>`).join('') || '<li class="none">No gear</li>'}</ul>
-        <div class="ix-row"><button class="ix-btn">Fit gear</button><button class="ix-btn ghost">Rename</button></div></div>`).join('')}`;
-  }
-  if (p.room === 'crew') return `<h2>Crew quarters</h2><p class="lead">Train pilots and spend XP on talents. Two pilots are ready to train.</p>
-    ${[['Kord', 'Kestrel · initiative 3', 14, 12], ['Ash Rennick', 'Wasp · initiative 2', 12, 12], ['Mila Torr', 'Kestrel · initiative 2', 9, 12]].map(([n, m, xp, next]) => `
-      <div class="ix-card"><h3>${n}</h3><p class="meta">${m}</p><div class="ix-bar"><i style="width:${Math.min(100, (+xp / +next) * 100)}%"></i></div>
-      <p class="meta">XP ${xp} / ${next}</p>${+xp >= +next ? '<button class="ix-btn">Train a talent</button>' : ''}</div>`).join('')}`;
-  if (p.room === 'med') return `<h2>Med bay</h2><p class="lead">Pilots pulled out by escape pods recover here before they can fly again.</p>
-    <div class="ix-card"><h3>Jax Oduya</h3><p class="meta">Ejected over the Ore Belt</p><div class="ix-bar hurt"><i style="width:40%"></i></div><p class="meta">Back after 1 more mission</p></div>
-    <div class="ix-card"><h3>Sera Lune</h3><p class="meta">Cleared to fly</p><div class="ix-bar"><i style="width:100%"></i></div></div>`;
-  return `<h2>Command center</h2><p class="lead">Operation 3, Long Reach. Pick a mission, choose ships, then pair pilots.</p>
-    <ol class="ix-steps"><li class="now">Mission</li><li>Ships</li><li>Pilots</li></ol>
-    ${[['Picket Line', 'Hunt', ['Concussion Missiles', 'Shield Booster']], ['Ore Hauler', 'Escort', ['Hull Plating ×2']], ['Dark Sweep', 'Recon', ['Concussion Missiles']]].map(([n, k, r]) => `
-      <button class="ix-card pick"><h3>${n}</h3><p class="meta">${k}</p><p class="meta">Rewards if you win</p>
-      <ul class="ix-chips">${(r as string[]).map((x) => `<li class="rw">${x}</li>`).join('')}</ul></button>`).join('')}`;
-}
 
 // ---------------------------------------------------------------- frame loop
 
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return; // not on the page
   renderer.setSize(w, h, false); composer.setSize(w, h); bloom.setSize(w, h);
   camera.aspect = w / h;
   const next: Shape = w / h < 0.8 ? 'tall' : w / h < 1.25 ? 'square' : 'wide';
@@ -598,13 +592,14 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
-resize();
-camPos.copy(goal.pos); camAt.copy(goal.at); // start at rest, not gliding in
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const v = new THREE.Vector3();
-let last = performance.now();
+let last = 0;
+let raf = 0;
 function frame(t: number) {
+  raf = 0;
+  if (!shown) return;
   const dt = Math.min(0.05, (t - last) / 1000); last = t;
   const k = 1 - Math.exp(-dt * (reduce ? 50 : 3));
   camPos.lerp(v.copy(goal.pos).add(new THREE.Vector3(look.x * 2.5, -look.y * 1.2, 0)), k);
@@ -618,6 +613,7 @@ function frame(t: number) {
   const w = stage.clientWidth, h = stage.clientHeight;
   tagEls.forEach((el, i) => {
     const p = pickables[i];
+    if (!p) return;
     v.copy(p.anchor).project(camera);
     const half = el.offsetWidth / 2 + 6; // keep the whole label on screen
     el.style.transform = `translate(${THREE.MathUtils.clamp(((v.x + 1) / 2) * w, half, w - half)}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
@@ -626,12 +622,55 @@ function frame(t: number) {
     el.classList.toggle('dim', !!open && (p !== open || p.room !== 'bay')); // a room's name is on its menu; a ship keeps its tag
   });
   try { composer.render(dt); } catch (e) { report(e); renderer.render(scene, camera); }
-  requestAnimationFrame(frame);
+  raf = requestAnimationFrame(frame);
 }
-// the ships go on their pads once the real models have loaded (the built-in stand-ins if they fail)
-// (at most ten seconds: then the built-in models stand in)
-const loaded = Promise.race([loadShipModels(renderer).catch(report), new Promise<void>((r) => setTimeout(r, 10000))]);
-void loaded.then(() => {
-  try { placeShips(); placeTags(); hint.textContent = 'Choose a ship or a lit window'; } catch (e) { report(e); }
-});
-requestAnimationFrame(frame);
+
+// The ships go on their pads once the real models have loaded (at most ten seconds: then the built-in models stand in).
+let modelsIn = false;
+const modelsLoaded = Promise.race([shipModelsReady, new Promise<void>((r) => setTimeout(r, 10000))]).then(() => { modelsIn = true; });
+
+/** Show the squadron's ships (one per hull) and the rooms' counts, and redraw an open room's menu. */
+export function refreshCommandShip(next: DeckView) {
+  view = next;
+  root.querySelector('.ix-head h1')!.textContent = view.title;
+  root.querySelector('.ix-head p')!.textContent = view.sub;
+  const hulls = [...new Set(view.ships.map((s) => s.hull))].filter((h) => SHIP_TYPES[h]).slice(0, 4);
+  if (modelsIn && hulls.join() !== padHulls) {
+    padHulls = hulls.join();
+    try { placeShips(hulls); } catch (e) { report(e); }
+  } else placeTags();
+  fill();
+}
+
+/** Open the ship over everything else (optionally with a room open). */
+export function openCommandShip(next: DeckView, rooms: DeckMenus, room?: Room) {
+  menus = rooms;
+  if (!shown) {
+    document.body.appendChild(root);
+    shown = true;
+    resize();
+    last = performance.now();
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+  refreshCommandShip(next);
+  closeRoom();
+  if (room) { const p = pickables.find((x) => x.room === room); if (p) openRoom(p); }
+  camPos.copy(goal.pos); camAt.copy(goal.at); // arrive at rest, not gliding in
+  void modelsLoaded.then(() => {
+    if (!shown) return;
+    if (!hint.classList.contains('bad')) hint.textContent = 'Choose a ship or a lit window';
+    refreshCommandShip(view);
+  });
+}
+
+/** Leave the ship: it stops drawing until it opens again. */
+export function closeCommandShip() {
+  if (!shown) return;
+  closeRoom();
+  setHover(null);
+  shown = false;
+  menus = null;
+  if (raf) cancelAnimationFrame(raf);
+  raf = 0;
+  root.remove();
+}
