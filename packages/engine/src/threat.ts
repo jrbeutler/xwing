@@ -11,12 +11,13 @@ const FAR_Y = 854;
 const SPOTS = [457, 170, 744, 300, 614, 80, 834];
 
 /**
- * The threat level of a campaign mission: one level per two missions flown, plus one per two points of the
- * crew's experience (initiative above where each pilot started, and each talent learned).
+ * The threat level of a campaign mission: one level per three missions flown, plus one per two points of the
+ * crew's experience (initiative above where each pilot started, each talent learned, and a point per 10 points
+ * of gear on the ships flying).
  */
-export function threatLevel(missionIndex: number, crew: Pick<RosterPilot, 'initiative' | 'talents' | 'officer'>[]): number {
-  const veterancy = crew.reduce((a, p) => a + Math.max(0, p.initiative - (p.officer ? OFFICER_INITIATIVE : 1)) + p.talents.length, 0);
-  return Math.floor(missionIndex / 2) + Math.floor(veterancy / 2);
+export function threatLevel(missionIndex: number, crew: Pick<RosterPilot, 'initiative' | 'talents' | 'officer'>[], gear = 0): number {
+  const veterancy = crew.reduce((a, p) => a + Math.max(0, p.initiative - (p.officer ? OFFICER_INITIATIVE : 1)) + p.talents.length, 0) + Math.floor(gear / 10);
+  return Math.floor(missionIndex / 3) + Math.floor(veterancy / 2);
 }
 
 /** What each threat level adds, for the briefing. */

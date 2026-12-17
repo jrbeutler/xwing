@@ -1,6 +1,7 @@
 import type { Pose, Polygon } from './geometry';
 import type { BaseSize, Bearing, Difficulty, Maneuver } from './maneuvers';
 import type { DamageCardId } from './damage';
+import type { SquadEntry } from './game';
 
 export type PlayerId = string;
 /** Firing arcs by facing: primaries use front/rear; a turret's arc can face any of the four. */
@@ -269,6 +270,8 @@ export interface ShipState {
   tags?: string[];
   /** The campaign roster pilot flying this ship. */
   rosterId?: string;
+  /** The campaign hangar airframe this ship is. */
+  hangarId?: string;
   /** In a mission: the round this ship flew off the table (a retreat; it is also out of play, `destroyed`). */
   fled?: number;
   /** Withdrew when the player won (the recovery phase): out of play, not destroyed by anyone. */
@@ -409,6 +412,10 @@ export type GameEvent =
   | { type: 'objective'; id: string; status: ObjectiveStatus; progress: number; of: number }
   /** A mission message for the player (a coach tip or a scripted line). */
   | { type: 'message'; title: string; text: string }
+  /** Enemy reinforcements arrived at their home edge (a hold-out mission). */
+  | { type: 'reinforcements'; shipIds: string[] }
+  /** Enemy reinforcements are coming: `count` ships arrive at the end of round `arriveAfter`. */
+  | { type: 'reinforcementsWarning'; count: number; arriveAfter: number }
   | { type: 'info'; text: string };
 
 export type Phase = 'planning' | 'system' | 'activation' | 'engagement' | 'end' | 'over';
@@ -549,6 +556,16 @@ export interface MissionState {
   rescue?: boolean;
   /** Won, and in the recovery phase: the enemy has withdrawn, the medic picks up the pods still out. */
   recovery?: boolean;
+  /**
+   * A hold-out (survive) mission's reinforcements: the enemy ships a wave is drawn from, how many ships the
+   * enemy started with, the waves sent so far, the reinforcement ships fielded so far (for their names), and
+   * the round at whose end an announced wave arrives.
+   */
+  reserve?: SquadEntry[];
+  reserveStart?: number;
+  waves?: number;
+  reinforcements?: number;
+  reinforceAt?: number;
 }
 
 export type Command =

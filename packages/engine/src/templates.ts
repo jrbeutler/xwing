@@ -153,5 +153,13 @@ export function rescue(b: TemplateBase): CampaignMission {
   }, ['wasp', 'javelin']);
 }
 
+/** Hunt: destroy every enemy ship. */
+export function hunt(b: TemplateBase): CampaignMission {
+  return mission(b, 'Destroy', {
+    briefing: ['Destroy every enemy ship.'],
+    objectives: [{ id: 'hunt', label: 'Destroy the enemy patrol', kind: 'destroy' }],
+  }, ['wasp', 'javelin']);
+}
+
 /** Every template, for tests and tools. */
-export const TEMPLATES = { strike, escort, defend, recon, duel, rescue };
+export const TEMPLATES = { strike, escort, defend, recon, duel, rescue, hunt };

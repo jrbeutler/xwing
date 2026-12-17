@@ -6,7 +6,7 @@ import { shipPolygon } from '../src/combat';
 import { apply, viewFor } from '../src/game';
 import { polygonDistance, polygonsOverlap } from '../src/geometry';
 import {
-  OPERATIONS, campaignOver, currentOperation, missionAsFlown, missionBoard, newCampaign, recordMission,
+  OPERATIONS, campaignOver, currentOperation, findCampaignMission, missionAsFlown, missionBoard, newCampaign, recordMission,
   type CampaignMission, type CampaignProgress,
 } from '../src/campaign';
 import { missionGame, OFFICER_TAG, TRAINING } from '../src/training';
@@ -21,34 +21,40 @@ function playOut(g: GameState, steps = 5000): GameState {
   return g;
 }
 
-/** Every campaign that can be played: each mission on each board, won or lost. */
-function allPaths(): CampaignProgress[] {
-  const out: CampaignProgress[] = [];
+/**
+ * Walk every distinct point a campaign can reach (each mission on each board, won or lost): a board depends
+ * only on how far the campaign is and which of the flags missions need are set, so each such state is visited once.
+ */
+function walkStates(visit: (p: CampaignProgress) => void, end?: (p: CampaignProgress) => void) {
+  const seen = new Set<string>();
+  // Only flags some mission needs change a board.
+  const gating = new Set(OPERATIONS.flatMap((o) => o.missions.flatMap((m) => [...(m.needs ?? []), ...(m.needsAny ?? [])])));
   const walk = (p: CampaignProgress) => {
-    if (campaignOver(p)) { out.push(p); return; }
+    const key = `${p.history.length}|${p.flags.filter((f) => gating.has(f)).sort().join(',')}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (campaignOver(p)) { end?.(p); return; }
+    visit(p);
     for (const m of missionBoard(p)) for (const r of ['win', 'loss'] as const) walk(recordMission(p, m.id, r));
   };
   walk(newCampaign('Test'));
-  return out;
+  return seen.size;
 }
 
 describe('campaign boards', () => {
   it('every path offers 2-4 missions on every board, and every mission is offered on some path', () => {
-    const seen = new Set<string>();
-    const walk = (p: CampaignProgress) => {
-      if (campaignOver(p)) return;
+    const offered = new Set<string>();
+    let ends = 0;
+    const states = walkStates((p) => {
       const board = missionBoard(p);
       expect(board.length, `${currentOperation(p)!.id} with ${p.flags.join(',')}`).toBeGreaterThanOrEqual(2);
       expect(board.length).toBeLessThanOrEqual(4);
-      for (const m of board) {
-        seen.add(m.id);
-        for (const r of ['win', 'loss'] as const) walk(recordMission(p, m.id, r));
-      }
-    };
-    walk(newCampaign('Test'));
-    expect([...seen].sort()).toEqual(OPERATIONS.flatMap((o) => o.missions.map((m) => m.id)).sort());
-    expect(allPaths().every((p) => p.history.length === OPERATIONS.length)).toBe(true);
-  });
+      for (const m of board) offered.add(m.id);
+    }, (p) => { ends++; expect(p.history.length).toBe(OPERATIONS.length); });
+    expect([...offered].sort()).toEqual(OPERATIONS.flatMap((o) => o.missions.map((m) => m.id)).sort());
+    expect(ends).toBeGreaterThan(0);
+    console.log(`${states} campaign states, ${ends} endings`);
+  }, 120000);
 
   it('a result sets its flags and moves on; a mission not on the board is ignored', () => {
     let p = newCampaign('Rhea');
@@ -62,14 +68,14 @@ describe('campaign boards', () => {
   });
 
   it('earlier results add or remove ships', () => {
-    const assault = OPERATIONS[3].missions.find((m) => m.id === 'op4-assault')!;
+    const assault = findCampaignMission('op4-assault')!;
     const plain = missionAsFlown(assault, { ...newCampaign('X'), flags: [] });
     const backed = missionAsFlown(assault, { ...newCampaign('X'), flags: ['supplies', 'kord-rescued', 'raiders-bold'] });
     expect(plain.notes).toEqual([]);
     expect(backed.def.player.length).toBe(plain.def.player.length + 2);
     expect(backed.def.enemy.length).toBe(plain.def.enemy.length + 1);
     expect(backed.notes.length).toBe(3);
-    const relay = OPERATIONS[1].missions.find((m) => m.id === 'op2-hold-relay')!;
+    const relay = findCampaignMission('op2-hold-relay')!;
     expect(missionAsFlown(relay, { ...newCampaign('X'), flags: ['raiders-thinned'] }).def.enemy.length).toBe(relay.enemy.length - 1);
   });
 });

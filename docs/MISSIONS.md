@@ -15,6 +15,10 @@ built, including the flight-school lesson for the medic, rising threat and missi
   away, and a campaign mission is flown once: win or lose, no retry. Results set flags that shape later boards.
 - **Roster**: the squadron persists between campaign missions. The player picks who flies each mission, and
   spends experience in a hangar between missions.
+- **Story pilots**: a mission's result can bring a named pilot into the squadron (an outcome's `joins`). They
+  join the roster like any wingman (hangar, experience, injury, loss) but fly their own pilot card, so they keep
+  their ability. Rescuing Captain Ilse Kord (Downed Pilot) is the first; her Kestrel adds a seat to later missions.
+  Saves from before this get the pilots their history earned when loaded (`withRoster`).
 - **The officer has no plot armour**: they eject and need rescuing like anyone else. Captured, they are rescued
   by the rest of the squadron; only a failed rescue ends the campaign.
 
@@ -50,7 +54,12 @@ interface Mission {
 
 **Objectives** (squadron layer to start), each with an id, a short label for the HUD and progress:
 - `destroy`: every enemy, or ships with a tag.
-- `survive`: keep going until round N (with at least one ship, or a tagged ship, alive).
+- `survive`: keep going until round N (with at least one ship, or a tagged ship, alive). If the enemy (a
+  fighting AI side) is cut down to its last ship, the player is warned at the end of that round that
+  reinforcements are inbound, and they arrive at its home edge at the end of the next round (only warned if the
+  wave would still get a round to fight in): two copies of its starting ships (call-sign pilots, not aces or tagged
+  ships), fresh, clear of ships and obstacles, named Reinforcement 1, 2... Waves keep coming each time it is
+  cut down again (`reinforce` in game.ts).
 - `reach`: a ship (or any of yours) ends a move inside a zone or at a table edge.
 - `course`: fly through markers in order (the first training mission).
 - `protect`: a tagged friendly ship must not be destroyed (a `fail` objective).
@@ -255,6 +264,8 @@ Earned per mission, by pilots who come home:
 - **Later**: enemy pilots eject too; the medic picks them up as prisoners (intel, prisoner exchanges).
 
 ### The longer campaign
+(Superseded by `CAMPAIGN.md`: thirty operations in three acts, with the hangar, the armory and the gear schedule.)
+
 | Act | Operations | Story |
 |---|---|---|
 | I: Outer Reach | 1-4 | The current arc; its Showdown ends Act I, not the campaign |

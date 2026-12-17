@@ -34,10 +34,12 @@ function expectSound(g: GameState, label: string) {
 }
 
 describe('threat level', () => {
-  it('rises a level every two missions, and with the crew\'s experience', () => {
+  it('rises a level every three missions, and with the crew\'s experience and gear', () => {
     const rookie = { initiative: 1, talents: [] as string[] }, officer = { initiative: 2, talents: [] as string[], officer: true };
     expect(threatLevel(0, [officer, rookie])).toBe(0);
-    expect([1, 2, 3, 4, 5].map((n) => threatLevel(n, [officer, rookie]))).toEqual([0, 1, 1, 2, 2]);
+    expect([1, 2, 3, 5, 6].map((n) => threatLevel(n, [officer, rookie]))).toEqual([0, 0, 1, 1, 2]);
+    expect(threatLevel(0, [officer, rookie], 19)).toBe(0); // 1 point for 10 gear
+    expect(threatLevel(0, [officer, rookie], 20)).toBe(1); // 2 points: a level
     expect(threatLevel(0, [{ ...officer, initiative: 4 }, { ...rookie, initiative: 2, talents: ['marksman'] }])).toBe(2); // 2 + 1 + 1 = 4 points
   });
 
@@ -58,10 +60,10 @@ describe('threat level', () => {
 
   it('a campaign mission flown later, or by veterans, meets a harder force (and the briefing says so)', () => {
     const m = OPERATIONS[0].missions[1];
-    const later: CampaignProgress = { ...newCampaign('X'), history: [1, 2, 3, 4].map(() => ({ op: 'op-1', mission: m.id, result: 'win' as const })) };
+    const later: CampaignProgress = { ...newCampaign('X'), history: [1, 2, 3, 4, 5, 6].map(() => ({ op: 'op-1', mission: m.id, result: 'win' as const })) };
     const { def, notes } = missionAsFlown(m, later);
-    expect(def.enemy[0].initiative).toBe(3);
-    expect(notes.some((n) => n.startsWith('Threat 2'))).toBe(true);
+    expect(def.enemy[0].initiative).toBeGreaterThanOrEqual(3); // threat 2 from the missions alone, more for the gear
+    expect(notes.some((n) => /^Threat [2-9]/.test(n))).toBe(true);
     expect(missionAsFlown(m, newCampaign('X')).notes.some((n) => n.startsWith('Threat'))).toBe(false);
   });
 

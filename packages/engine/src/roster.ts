@@ -4,9 +4,10 @@
 import { PILOTS, SHIP_TYPES, UPGRADES } from './content';
 import type { SquadEntry } from './game';
 import { hullOf, talentSlotCount } from './squad';
+import { trainedFor, specialtyOf, type HangarShip } from './hangar';
 import { OFFICER_TAG } from './training';
 import { isMedic } from './rescue';
-import type { GameState } from './types';
+import type { GameState, ShipClass } from './types';
 
 export interface RosterPilot {
   id: string;
@@ -27,6 +28,28 @@ export interface RosterPilot {
   capturedAt?: number;
   /** The mission (history index) they joined before. */
   joined: number;
+  /**
+   * A named pilot who joined through the story (rescued, recruited...): the pilot card they fly, which brings
+   * their ability. Call-sign pilots have none and fly their seat's call-sign card.
+   */
+  card?: string;
+  /** Classes cross-trained for (Act II): flown without the off-class initiative cost. */
+  specialties?: ShipClass[];
+}
+
+/** A named pilot a mission's result adds to the squadron (CampaignMission outcomes' `joins`). */
+export interface StoryPilot {
+  /** Roster id, unique in the campaign (the pilot joins once). */
+  id: string;
+  /** Their pilot card: initiative, signature talents and ability. */
+  pilotId: string;
+  name: string;
+}
+
+/** A story pilot as a roster pilot, joining before the mission at history index `joined`. */
+export function storyRecruit(x: StoryPilot, joined: number): RosterPilot {
+  const card = PILOTS[x.pilotId];
+  return { id: x.id, name: x.name, card: card.id, initiative: card.initiative, talents: [...(card.talents ?? [])], xp: 0, kills: 0, missions: 0, status: 'active', joined };
 }
 
 /** What each pilot earns (docs/MISSIONS.md). */
@@ -44,7 +67,7 @@ const NAMES = [
 ];
 
 /** Replacements arrive better trained as the war goes on: initiative 1 in Act I, 2 in Act II, 3 in Act III. */
-export const replacementInitiative = (missionIndex: number) => (missionIndex < 4 ? 1 : missionIndex < 7 ? 2 : 3);
+export const replacementInitiative = (missionIndex: number) => (missionIndex < 10 ? 1 : missionIndex < 20 ? 2 : 3);
 
 function recruit(n: number, missionIndex: number): RosterPilot {
   const name = NAMES[n % NAMES.length] + (n >= NAMES.length ? ` ${Math.floor(n / NAMES.length) + 1}` : '');
@@ -86,14 +109,21 @@ function genericPilotFor(hull: string): string {
   return (all.find((p) => p.ship === hull) ?? all[0]).id;
 }
 
+/** A call-sign card of a class (a fighter pilot flying a bomber keeps a fighter pilot's card: off-class). */
+function genericPilotOfClass(cls: ShipClass): string {
+  return Object.values(PILOTS).find((p) => !p.unique && !p.campaignOnly && p.specialty === cls)!.id;
+}
+
 /** Whether a player ship added by an earlier result is one the squadron flies (a call-sign fighter) or an ally. */
 export const isSeat = (e: SquadEntry) => !PILOTS[e.pilotId].unique && SHIP_TYPES[hullOf(e)].class === 'fighter';
 
 /**
  * The player's ships with roster pilots in the seats: the officer in the officer's ship, the rest in order.
- * Each seat keeps its hull and upgrades; the pilot brings their name, initiative and talents.
+ * Each seat flies the hangar ship chosen for its pilot (`ships`, by roster id: its hull, loadout and name stay
+ * with the airframe), or keeps the mission's own hull and upgrades. The pilot brings their name, initiative and
+ * talents; flying a class they aren't trained for costs 1 initiative (the off-class rule).
  */
-export function crewShips(player: SquadEntry[], seats: number[], crew: RosterPilot[]): SquadEntry[] {
+export function crewShips(player: SquadEntry[], seats: number[], crew: RosterPilot[], ships: Map<string, HangarShip> = new Map()): SquadEntry[] {
   const out = [...player];
   const officer = crew.find((p) => p.officer);
   // The officer's ship carries the officer; if they can't fly (captured), a wingman takes it.
@@ -102,8 +132,15 @@ export function crewShips(player: SquadEntry[], seats: number[], crew: RosterPil
   const fill = (i: number, p: RosterPilot | undefined) => {
     if (!p) return;
     const e = player[i];
+    const ship = ships.get(p.id);
+    const hull = ship?.hull ?? hullOf(e);
     const tags = p.officer ? e.tags : e.tags?.filter((t) => t !== OFFICER_TAG);
-    out[i] = { ...e, pilotId: genericPilotFor(hullOf(e)), shipType: hullOf(e), name: p.name, initiative: p.initiative, talents: [...p.talents], rosterId: p.id, ...(tags ? { tags } : {}) };
+    // Story pilots fly their own card (its specialty decides off-class); call-sign pilots a card of their training.
+    const pilotId = p.card ?? (trainedFor(p, hull) ? genericPilotFor(hull) : genericPilotOfClass(specialtyOf(p)));
+    out[i] = {
+      ...e, pilotId, shipType: hull, name: p.name, initiative: p.initiative, talents: [...p.talents], rosterId: p.id, ...(tags ? { tags } : {}),
+      ...(ship ? { upgrades: [...ship.upgrades], hangarId: ship.id } : {}),
+    };
   };
   if (officerSeat !== undefined) fill(officerSeat, officer);
   let k = 0;
@@ -135,6 +172,8 @@ export function killCredits(s: GameState): Map<string, number> {
 export interface PilotReport {
   pilotId: string;
   name: string;
+  /** The hangar ship they flew (lost if they were shot down). */
+  shipId?: string;
   /**
    * Home: on the table at the end. Retreated: flew off the table. Shot down and then: rescued (the medic picked
    * up their pod, or a mission without pods), lost (life support ran out), captured (the mission was lost).
@@ -171,7 +210,7 @@ export function missionReport(s: GameState): PilotReport[] {
     const base = XP.survived + (won ? XP.won : 0) + (x.tags?.includes(OFFICER_TAG) ? XP.officer : 0);
     const k = kills.get(x.id) ?? 0;
     const earned = outcome === 'home' ? base : outcome === 'retreated' ? Math.round((base * rounds) / of) : 0;
-    return { pilotId: x.rosterId!, name: x.name, outcome, rounds, of, kills: k, xp: earned + k * XP.kill };
+    return { pilotId: x.rosterId!, name: x.name, ...(x.hangarId ? { shipId: x.hangarId } : {}), outcome, rounds, of, kills: k, xp: earned + k * XP.kill };
   });
 }
 
@@ -201,8 +240,10 @@ export const canPromote = (p: RosterPilot) => p.status === 'active' && p.initiat
 export const freeTalentSlots = (p: RosterPilot) => Math.max(0, talentSlotCount(p.initiative) - p.talents.length);
 
 /** Talents a fighter pilot could learn: their class's pool, less what they know. */
-export const talentOptions = (p: RosterPilot) =>
-  Object.values(UPGRADES).filter((u) => u.slot === 'talent' && (!u.classes || u.classes.includes('fighter')) && !p.talents.includes(u.id)).map((u) => u.id);
+export const talentOptions = (p: RosterPilot) => {
+  const classes = [specialtyOf(p), ...(p.specialties ?? [])];
+  return Object.values(UPGRADES).filter((u) => u.slot === 'talent' && (!u.classes || u.classes.some((c) => classes.includes(c))) && !p.talents.includes(u.id)).map((u) => u.id);
+};
 
 export const canLearnTalent = (p: RosterPilot, talent?: string) =>
   p.status === 'active' && freeTalentSlots(p) > 0 && p.xp >= TALENT_COST && (!talent || talentOptions(p).includes(talent));

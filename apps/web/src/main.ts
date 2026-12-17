@@ -1138,6 +1138,19 @@ async function animate(e: GameEvent) {
     case 'message':
       showCoach(e.title, e.text);
       return;
+    case 'reinforcementsWarning':
+      showBanner(`<span class="who">Reinforcements inbound</span><b>${e.count} ARRIVING AFTER ROUND ${e.arriveAfter}</b>`, 'crit incoming', 2200);
+      await scene.wait(900);
+      return;
+    case 'reinforcements': {
+      // Only the arriving ships: the rest stay as the playback has them so far.
+      const arrived = e.shipIds.map((id) => structuredClone(shipById(id)));
+      disp.push(...arrived.filter((x) => !dispShip(x.id)));
+      scene.syncShips(arrived);
+      showBanner(`<span class="who">Enemy reinforcements</span><b>${e.shipIds.length} INBOUND</b>`, 'crit incoming', 2000);
+      await scene.wait(900);
+      return;
+    }
     case 'dialPeeked': {
       // The peeking player sees the maneuver; the other player only that their dial was seen.
       const target = shipById(e.targetId), mine = shipById(e.shipId).owner === me;
@@ -1544,6 +1557,8 @@ function describe(e: GameEvent): string | null {
       return e.status === 'done' ? `<b>✓ Objective complete: ${what}</b>` : e.status === 'failed' ? `<b>✗ Objective failed: ${what}</b>` : `${what}: ${e.progress}/${e.of}`;
     }
     case 'message': return `💬 <b>${e.title}</b>: ${e.text}`;
+    case 'reinforcementsWarning': return `⚠ Enemy reinforcements inbound: ${e.count} arriving at the end of round ${e.arriveAfter}`;
+    case 'reinforcements': return `⚠ Enemy reinforcements: ${e.shipIds.map((id) => nameHtml(id)).join(', ')}`;
     case 'jamSpent': return `${nameHtml(e.shipId)} is jammed: its ${e.lost[0].toUpperCase() + e.lost.slice(1)} is lost`;
     case 'destroyed': return `💥 ${nameHtml(e.shipId)} destroyed`;
     case 'pod': return e.what === 'ejected' ? `🚨 ${esc(e.pod.name)} ejected: an escape pod is out`
@@ -1738,7 +1753,8 @@ function pilotReportHtml(report: PilotReport[]) {
     : r.outcome === 'rescued' ? (r.pilotId === 'officer' ? 'shot down, picked up by the medic' : 'shot down, picked up by the medic: injured, sits out the next mission')
     : r.outcome === 'captured' ? 'captured: the next board offers a rescue, their only chance'
     : 'lost: life support ran out before the medic got there';
-  return `<ul class="pilot-report">${report.map((r) => `<li class="${r.outcome === 'lost' || r.outcome === 'captured' ? 'down' : r.outcome}"><b>${esc(r.name)}</b> <span class="hint">${fate(r)}${r.kills ? ` · ${r.kills} kill${r.kills === 1 ? '' : 's'}` : ''}</span> <b class="xp">+${r.xp} XP</b></li>`).join('')}</ul>
+  const shipLost = (r: PilotReport) => (r.shipId && (r.outcome === 'rescued' || r.outcome === 'lost' || r.outcome === 'captured') ? ' · their ship is lost' : '');
+  return `<ul class="pilot-report">${report.map((r) => `<li class="${r.outcome === 'lost' || r.outcome === 'captured' ? 'down' : r.outcome}"><b>${esc(r.name)}</b> <span class="hint">${fate(r)}${shipLost(r)}${r.kills ? ` · ${r.kills} kill${r.kills === 1 ? '' : 's'}` : ''}</span> <b class="xp">+${r.xp} XP</b></li>`).join('')}</ul>
     ${report.some((r) => r.xp > 0) ? '<p class="hint">Spend experience in the hangar, from the mission board.</p>' : ''}`;
 }
 
