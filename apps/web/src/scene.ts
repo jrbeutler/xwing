@@ -12,7 +12,7 @@ import { loadShipModels } from './shipAsset';
 import { ArcRibbon, ION, SHOT_TIMING, ShotFx, jagged } from './shotFx';
 export { SHOT_TIMING };
 import { GHOST_BLUE, hologram, arcTime, bakeBoardTexture, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot } from './visuals';
-import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type ShotLook, type ShipState, RANGE_RULES } from '@xw/engine';
+import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type ShotLook, type ShipState, RANGE_RULES, primaryMaxBand } from '@xw/engine';
 
 const HALF = BOARD_SIZE / 2;
 const FLY_HEIGHT = 18;
@@ -540,7 +540,7 @@ export class BattleScene {
       const holder = new THREE.Group();
       // A turret primary reaches as far as any primary; a turret upgrade to the edge of its own last band.
       const turretWeapon = s.upgrades.map((u) => UPGRADES[u.id].weapon).find((w) => w?.arc === 'turret');
-      const reach = RANGE_RULES.edges[(turretPrimary ? RANGE_RULES.edges.length : turretWeapon?.maxRange ?? 2) - 1];
+      const reach = RANGE_RULES.edges[(turretPrimary ? primaryMaxBand() : turretWeapon?.maxRange ?? 2) - 1];
       const fan = buildArcs(size, ['front'], TURRET_COLOR, reach);
       fan.visible = false;
       holder.add(fan, buildTurretPointer(size));

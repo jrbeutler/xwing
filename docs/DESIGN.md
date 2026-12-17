@@ -100,8 +100,8 @@ Keep these rules so this stays cheap:
 | Coordinate | ✅ | A friendly ship at range 0-2, not stressed, immediately performs an action (Focus-only if ionized) and its linked action; it cannot coordinate in turn, and still acts in its own activation. Coordinate itself has no linked action |
 | Reload | ✅ | Recover 1 charge on a missile, torpedo or device below its starting charges; the ship is disarmed (no attacks) until the End phase |
 | Arcs | ✅ | 90° front/rear wedges through the base corners; bullseye strip detected |
-| Range | ✅ | Closest base-to-base distance *within the arc*; four bands with edges at 60/160/260/360 mm (house rule; the board game uses three 100 mm bands); range 0 allowed |
-| Attack | ✅ | **House rule, four bands** (`RANGE_RULES` in `combat.ts`): range 1 (0–6 cm) −1 attack die, range 2 (6–16 cm) +1 attack die, range 3 (16–26 cm) none, range 4 (26–36 cm) +1 defense die; primary weapons only. The board game has three 10 cm bands with +1 attack die at range 0–1 and +1 defense die at range 3. Obstructed: +1 defense die |
+| Range | ✅ | Closest base-to-base distance *within the arc*; four even bands with edges at 90/180/270/360 mm (house rule; the board game uses three 100 mm bands); range 0 allowed |
+| Attack | ✅ | **House rule, four bands, a best weapon for each** (`RANGE_RULES` in `combat.ts`): primary lasers +1 attack die at range 1–2 (0–18 cm), none at range 3 (18–27 cm), and they can't reach range 4 (27–36 cm), which belongs to ordnance: torpedoes and the Heavy Laser Cannon at range 3–4, Concussion Missiles at 2–4. Up close, Rocket Pods (4 dice, range 0–1) and the Autocannon (4 dice, range 0–2, one fewer dodge) hit hardest. Range modifiers apply to primary weapons only. The board game has three 10 cm bands with +1 attack die at range 0–1 and +1 defense die at range 3. Obstructed: +1 defense die |
 | Dice | ✅ | Attack 3 hit / 1 crit / 2 focus / 2 blank. Defense 3 evade / 2 focus / 3 blank |
 | Damage | ✅ | Shields absorb first. Crits that reach the hull deal a face-up damage card (2nd edition deck, `damage.ts`) |
 | Simultaneous fire | ✅ | Ships destroyed during an initiative step still attack in that step |
@@ -138,8 +138,12 @@ Fixed to match: the ion maneuver is a blue speed-1 bank or straight in the dial'
 white 1-straight), and becoming ionized breaks the ship's lock and stops it locking.
 
 Different from the official rules (house rules, or not built yet). The first two are deliberate:
-- Range: four bands and their dice modifiers (official: three 10 cm bands, +1 attack die at range 1,
-  +1 defense die at range 3); locks reach every band (official: range 0-3).
+- Range: four even 9 cm bands, primaries +1 attack die at range 1-2 and out of reach at range 4 (official: three
+  10 cm bands, +1 attack die at range 0-1, +1 defense die at range 3); ordnance reaches range 4; locks reach every
+  band (official: range 0-3). Chosen by simulation (`scripts/ranges.ts`): against the earlier house rules it
+  tripled range-1 shots, cut games that run out of time from 29% to about 17%, and evened ordnance-heavy against
+  gun-heavy squads. The AI's range preferences are worked out from these rules and the ship's loaded ordnance
+  (`RANGE_AI` in `ai.ts`).
 - Bumps: skip the action and gain 1 stress (official: bumping a friendly ship rolls an attack die for 1
   damage; bumping an enemy allows a red Focus or Calculate; either way the action is skipped).
 - Obstacles (official): an asteroid deals 1 damage plus a die roll for a second; a debris cloud gives a stress

@@ -16,16 +16,21 @@ for the long campaign and its gear.)
 - **Who flies what**: before each mission the player picks the pilots for its seats and the ship each one
   flies. Roster pilots are fighter pilots; flying a bomber or freighter costs **1 initiative** (the skirmish
   off-class rule) until they cross-train (Act II). Story pilots fly their own pilot card and keep its ability.
-- **The armory**: gear the squadron has been issued. An item, once unlocked, can be fitted to any number of
-  ships that have the slot (the quartermaster has spares). The gear **arrives at the start of an operation**,
-  whichever mission is chosen, so no one misses it; the armorer fits it to the ships with room for it, and to at least half of each hull that can carry it (taking older gear off those), and
-  the first mission that flies it opens with a coach tip on how it works.
-- **Fitting** happens in the hangar between missions: any unlocked item in a free slot, within the ship's
+- **The armory**: gear is **limited**. The squadron holds units of each item, and each unit goes on one ship at
+  a time; the rest wait in the armory as spares. New gear **arrives at the start of an operation** (usually two
+  units), whichever mission is chosen, so no one misses it. The armorer
+  fits each unit to a ship that can carry it, spread across the hulls (taking older gear off a ship to make room,
+  back into the armory as a spare), and the first mission that flies it opens with a coach tip on how it works.
+- **Mission rewards**: most missions pay out on a win: spares salvaged, captured or given in thanks (two
+  Proton Torpedoes from Ironjaw's magazine, Hull Plating from the ore hauler's shipwrights). The board shows
+  what each mission's win brings, and the debrief says what arrived. Rewards wait in the armory for the player to
+  fit. A lost mission earns nothing.
+- **Fitting** happens in the hangar between missions: a spare unit in a free slot, within the ship's
   **requisition limit** (the item's points, as in the squad builder): 12 points a small ship in Act I, 16 in
   Act II, 20 in Act III; medium ships +4. This keeps choices real: a Kestrel carries torpedoes and a droid, or
   armour and a cannon, not everything at once.
-- **Losses**: a ship destroyed in battle is gone, with its loadout (the gear stays in the armory, so a
-  replacement can be refitted). If the hangar runs short of ships for a mission's seats, standard Kestrels
+- **Losses**: a ship destroyed in battle is gone, **with the gear fitted to it**; only spares and gear on ships
+  that came home remain. If the hangar runs short of ships for a mission's seats, standard Kestrels
   arrive, like replacement pilots. Special hulls (bombers, the gunship, the freighter) only come from the
   story, so losing one hurts.
 - **Threat** also reads the squadron's gear: every 10 points of fitted gear among the ships flying adds to the
@@ -100,7 +105,8 @@ escorts with bomber strikes, defences with mines, multi-objective set pieces.
 
 1. **Systems** (done with Act I): the hangar and armory, grants at the start of operations and from outcomes,
    fitting with requisition limits, choosing each pilot's ship, losing ships, replacement Kestrels, coach tips
-   for new gear, the off-class rule for roster pilots, gear in threat.
+   for new gear, the off-class rule for roster pilots, gear in threat; limited gear (units and spares) and
+   mission rewards.
 2. **Act I** (done): ten operations as above.
 3. **Act II**: cross-training, the bomber and gunship arcs, Bram Holloway and Drav Okono.
 4. **Act III**: the freighter, the last aces, the combined missions and the finale.

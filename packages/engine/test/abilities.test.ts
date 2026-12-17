@@ -50,7 +50,7 @@ describe('dice abilities', () => {
     const [a, d] = g.ships;
     expect(defenseDiceFor(d, shot(d, 2), a)).toBe(3);
     expect(defenseDiceFor(d, shot(d, 3), a)).toBe(4);
-    expect(defenseDiceFor(d, shot(d, 4), a)).toBe(5); // plus the range-4 house-rule die
+    expect(defenseDiceFor(d, shot(d, 4), a)).toBe(4); // against ordnance: no house-rule die at range 4
   });
 
   it('Tobin Reyes: +1 attack die on primary attacks against a stressed ship', () => {

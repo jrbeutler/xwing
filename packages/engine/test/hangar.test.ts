@@ -5,8 +5,8 @@ import {
   OPERATIONS, findCampaignMission, missionAsFlown, missionBoard, newCampaign, prepareCrew, recordMission, withHangar, type CampaignProgress,
 } from '../src/campaign';
 import {
-  applyGrant, defaultShips, fitGear, fitProblem, loadoutCost, newShip, removeGear, requisitionLimit, startingHangar, withReplacementShips,
-  type HangarShip,
+  applyGrant, countGear, defaultShips, fitGear, fitProblem, gearList, loadoutCost, newShip, removeGear, requisitionLimit, startingHangar, units,
+  withReplacementShips, type HangarShip, type Squadron,
 } from '../src/hangar';
 import { missionGame } from '../src/training';
 
@@ -18,20 +18,23 @@ function advance(n: number, c: CampaignProgress = newCampaign('X')): CampaignPro
 }
 
 describe('the hangar', () => {
-  it('starts with four Kestrels, fitted with the hull plating issued for operation 1', () => {
+  it('starts with four Kestrels, two fitted with the hull plating issued for operation 1', () => {
     const c = withHangar(newCampaign('X'));
     expect(c.hangar.map((h) => h.hull)).toEqual(['kestrel', 'kestrel', 'kestrel', 'kestrel']);
     expect(c.armory).toEqual(['hull-plating']);
-    expect(c.hangar.every((h) => h.upgrades.includes('hull-plating'))).toBe(true);
+    expect(c.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
   });
 
-  it('each operation\'s gear arrives as it begins, and at least half of each capable hull carries it', () => {
-    const op2 = withHangar(advance(1));
+  it('each operation\'s gear arrives as it begins, a unit per ship, fitted across the hulls that carry it', () => {
+    const op2 = withHangar(recordMission(newCampaign('X'), 'op1-listening-post', 'win')); // no reward
     expect(op2.hangar.filter((h) => h.hull === 'javelin')).toHaveLength(2);
     expect(op2.armory).toContain('shield-booster');
-    expect(op2.hangar.filter((h) => h.upgrades.includes('shield-booster')).length).toBeGreaterThanOrEqual(3); // 2 of 4 Kestrels, 1 of 2 Javelins
+    // Two Shield Boosters: one on a Javelin, one on a Kestrel without Hull Plating, so nothing comes off.
+    expect(op2.hangar.filter((h) => h.upgrades.includes('shield-booster')).map((h) => h.hull).sort()).toEqual(['javelin', 'kestrel']);
+    expect(op2.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
+    expect(op2.stock).toEqual({ 'hull-plating': 0, 'shield-booster': 0 });
     const op3 = withHangar(advance(2));
-    expect(op3.hangar.filter((h) => h.hull === 'javelin' && h.upgrades.includes('concussion-missiles')).length).toBeGreaterThanOrEqual(1);
+    expect(op3.hangar.filter((h) => h.hull === 'javelin' && h.upgrades.includes('concussion-missiles'))).toHaveLength(2);
     const op4 = withHangar(advance(3));
     expect(op4.hangar.filter((h) => h.hull === 'kestrel' && h.upgrades.includes('proton-torpedoes')).length).toBeGreaterThanOrEqual(2);
     // Every item the plan lists for Act I is in the armory by the Showdown.
@@ -39,6 +42,29 @@ describe('the hangar', () => {
     for (const u of ['hull-plating', 'shield-booster', 'concussion-missiles', 'proton-torpedoes', 'targeting-computer', 'nav-droid',
       'rocket-pods', 'collision-scanner', 'autocannon', 'patch-droid', 'ion-cannon', 'repair-droid', 'stealth-coating']) expect(act1.armory).toContain(u);
     for (const h of act1.hangar) expect(loadoutCost(h)).toBeLessThanOrEqual(requisitionLimit(h, 9));
+  });
+
+  it('a won mission\'s reward waits in the armory as spares; a lost one earns nothing', () => {
+    const c = newCampaign('X');
+    const won = withHangar(recordMission(c, 'op1-supply-run', 'win'));
+    const lost = withHangar(recordMission(c, 'op1-supply-run', 'loss'));
+    expect(won.stock['hull-plating'] - lost.stock['hull-plating']).toBe(1);
+    expect(gearList(findCampaignMission('op1-supply-run')!.outcome.win.grant!.upgrades!)).toBe('Hull Plating');
+  });
+
+  it('every unit of gear is on one ship or spare: none appears or disappears except by grants and losses', () => {
+    let c = newCampaign('X');
+    const granted: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      const m = missionBoard(c)[0];
+      granted.push(...(OPERATIONS[i].grant?.upgrades ?? []), ...(m.outcome.win.grant?.upgrades ?? []));
+      c = recordMission(c, m.id, 'win');
+    }
+    granted.push(...(OPERATIONS[9].grant?.upgrades ?? []));
+    const h = withHangar(c);
+    const held = countGear([...h.hangar.flatMap((s) => s.upgrades), ...Object.entries(h.stock).flatMap(([u, n]) => units(u, n))]);
+    expect(held).toEqual(countGear(granted));
+    for (const n of Object.values(h.stock)) expect(n).toBeGreaterThanOrEqual(0);
   });
 
   it('grants are applied once, however often the progress is read', () => {
@@ -64,11 +90,12 @@ describe('the hangar', () => {
 
 describe('fitting gear', () => {
   const kestrel = (ups: string[] = []): HangarShip => ({ ...newShip('kestrel', 1), upgrades: ups });
-  const armory = ['hull-plating', 'shield-booster', 'proton-torpedoes', 'nav-droid', 'autocannon', 'concussion-missiles'];
+  const armory = { 'hull-plating': 1, 'shield-booster': 1, 'proton-torpedoes': 1, 'nav-droid': 1, autocannon: 1, 'concussion-missiles': 1, 'ion-cannon': 0 };
 
-  it('needs the item in the armory, a free slot of its kind and room under the requisition limit', () => {
+  it('needs a spare unit, a free slot of its kind and room under the requisition limit', () => {
     expect(fitProblem(kestrel(), 'proton-torpedoes', armory, 0)).toBe('');
-    expect(fitProblem(kestrel(), 'ion-cannon', armory, 0)).toBe('Not in the armory');
+    expect(fitProblem(kestrel(), 'ion-cannon', armory, 0)).toMatch(/^None spare/);
+    expect(fitProblem(kestrel(), 'repair-droid', armory, 0)).toMatch(/^None spare/);
     expect(fitProblem(kestrel(), 'concussion-missiles', armory, 0)).toBe('No missile slot');
     expect(fitProblem(kestrel(['hull-plating']), 'shield-booster', armory, 0)).toBe('No free modification slot');
     expect(fitProblem(kestrel(['proton-torpedoes']), 'autocannon', armory, 0)).toBe(''); // 9 + 3: exactly the Act I limit
@@ -81,22 +108,36 @@ describe('fitting gear', () => {
     expect(requisitionLimit({ hull: 'bulwark' }, 0)).toBe(16);
   });
 
-  it('fitting and removing change only that ship, and refuse what does not fit', () => {
-    const hangar = [kestrel(), { ...newShip('kestrel', 2) }];
-    const fitted = fitGear(hangar, 'ship-1', 'proton-torpedoes', armory, 0);
-    expect(fitted[0].upgrades).toEqual(['proton-torpedoes']);
-    expect(fitted[1]).toBe(hangar[1]);
-    expect(fitGear(fitted, 'ship-1', 'proton-torpedoes', armory, 0)).toBe(fitted);
-    expect(removeGear(fitted, 'ship-1', 'proton-torpedoes')[0].upgrades).toEqual([]);
+  it('fitting takes a spare and removing returns it; only that ship changes, and what does not fit is refused', () => {
+    const st = { hangar: [kestrel(), { ...newShip('kestrel', 2) }], stock: { 'proton-torpedoes': 1 } };
+    const fitted = fitGear(st, 'ship-1', 'proton-torpedoes', 0);
+    expect(fitted.hangar[0].upgrades).toEqual(['proton-torpedoes']);
+    expect(fitted.hangar[1]).toBe(st.hangar[1]);
+    expect(fitted.stock['proton-torpedoes']).toBe(0);
+    expect(fitGear(fitted, 'ship-2', 'proton-torpedoes', 0)).toBe(fitted); // none spare
+    const off = removeGear(fitted, 'ship-1', 'proton-torpedoes');
+    expect(off.hangar[0].upgrades).toEqual([]);
+    expect(off.stock['proton-torpedoes']).toBe(1);
+    expect(fitGear(off, 'ship-2', 'proton-torpedoes', 0).hangar[1].upgrades).toEqual(['proton-torpedoes']);
   });
 
-  it('a grant fits new ships with older gear, and new gear on the ships that can take it', () => {
-    const st = applyGrant({ ...startingHangar(), armory: [] }, { upgrades: ['hull-plating'], note: '' }, 0);
-    const out = applyGrant(st, { ships: [{ hull: 'javelin', name: 'J' }], upgrades: ['concussion-missiles'], note: '' }, 2);
-    const j = out.hangar.find((h) => h.name === 'J')!;
-    expect(j.upgrades).toEqual(['hull-plating', 'concussion-missiles']);
-    expect(out.hangar.filter((h) => h.hull === 'kestrel').every((h) => !h.upgrades.includes('concussion-missiles'))).toBe(true);
+  it('an issue fits each unit to a ship; a reward leaves its units spare; new ships arrive bare', () => {
+    const start: Squadron = { ...startingHangar(), armory: [], stock: {} };
+    const st = applyGrant(start, { upgrades: units('hull-plating', 2), note: '' }, 0, true);
+    expect(st.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
+    expect(st.stock['hull-plating']).toBe(0);
+    const out = applyGrant(st, { ships: [{ hull: 'javelin', name: 'J' }], upgrades: ['concussion-missiles'], note: '' }, 2, true);
+    expect(out.hangar.find((h) => h.name === 'J')!.upgrades).toEqual(['concussion-missiles']);
     expect(out.built).toBe(5);
+    const reward = applyGrant(out, { upgrades: units('hull-plating', 2), note: '' }, 2);
+    expect(reward.hangar.map((h) => h.upgrades)).toEqual(out.hangar.map((h) => h.upgrades));
+    expect(reward.stock['hull-plating']).toBe(2);
+    expect(reward.armory).toEqual(['hull-plating', 'concussion-missiles']);
+  });
+
+  it('a unit that no ship can carry waits in the armory', () => {
+    const st = applyGrant({ ...startingHangar(), armory: [], stock: {} }, { upgrades: ['concussion-missiles'], note: '' }, 0, true);
+    expect(st.stock['concussion-missiles']).toBe(1);
   });
 });
 
@@ -114,7 +155,7 @@ describe('ships in missions', () => {
     expect(defaultShips(hangar, ['wasp'])).toEqual(['ship-2']); // no Wasp: the best fighter
   });
 
-  it('a ship shot down is lost from the hangar; one that came home stays', () => {
+  it('a ship shot down is lost from the hangar with its gear; one that came home stays', () => {
     const c = withHangar(advance(3));
     const m = missionBoard(c)[0];
     const { crew, ships } = prepareCrew(m, c);
@@ -122,6 +163,10 @@ describe('ships in missions', () => {
     const after = withHangar(recordMission(c, m.id, 'win', report));
     expect(after.hangar.some((h) => h.id === ships[0])).toBe(true);
     for (const id of ships.slice(1)) expect(after.hangar.some((h) => h.id === id)).toBe(false);
+    const gone = c.hangar.filter((h) => ships.slice(1).includes(h.id)).flatMap((h) => h.upgrades);
+    const count = (x: typeof c) => x.hangar.flatMap((h) => h.upgrades).length + Object.values(x.stock).reduce((a, n) => a + n, 0);
+    const reward = m.outcome.win.grant?.upgrades?.length ?? 0, issue = OPERATIONS[4].grant?.upgrades?.length ?? 0;
+    expect(count(after)).toBe(count(c) - gone.length + reward + issue);
   });
 
   it('a fighter pilot in a bomber flies at 1 lower initiative; a story pilot keeps their card', () => {

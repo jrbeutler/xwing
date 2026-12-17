@@ -4,7 +4,7 @@
 import { isMedic, podsOut, POD_LIFE } from './rescue';
 import { Pose, fwd } from './geometry';
 import { BOARD_SIZE, Maneuver, maneuverFinalPose, maneuverPath } from './maneuvers';
-import { attackOdds, clipToArc, legalTargets, maxRangeBand, measureArc, RANGE_RULES, rangeBand, shipPolygon, shipSize, shipType } from './combat';
+import { attackOdds, clipToArc, hasAmmo, legalTargets, maxRangeBand, measureArc, primaryMaxBand, RANGE_RULES, rangeBand, shipPolygon, shipSize, shipType } from './combat';
 import { UPGRADES } from './content';
 import { actionOptions, activeShips, coordinatedOptions, ION_MANEUVER, ionManeuverFor, isIonized, devicePolygon, inBounds, legalDial, maneuverFor, pendingFor } from './game';
 import type { DamageCardId } from './damage';
@@ -30,6 +30,44 @@ const THREAT3 = [0, 20, 30, 15];
 const PREFERS4 = { standoff: [0, 4, 30, 24, 14], interceptor: [0, 14, 30, 18, 8] };
 const THREAT4 = [0, 12, 30, 18, 10];
 const tables = () => (RANGE_RULES.edges.length >= 4 ? { PREFERS: PREFERS4, THREAT: THREAT4 } : { PREFERS: PREFERS3, THREAT: THREAT3 });
+
+/**
+ * 'fixed': the hand-tuned tables above (primaries only, for the earlier range rules). `almost` is the pull of
+ * the band just past the primaries' reach, so a ship far from its target still closes in. 'derived': each ship's tables come from the range
+ * rules (bands its primary reaches, their dice modifiers) and from the bands its loaded secondary weapons
+ * reach, so the AI follows whatever range rules are in force. Mutable for experiments.
+ */
+export const RANGE_AI = { mode: 'derived' as 'fixed' | 'derived', secondary: 26, secondaryThreat: 22, almost: 10 };
+const atkMod = (b: number) => RANGE_RULES.attack[b] ?? 0;
+const defMod = (b: number) => RANGE_RULES.defense[b] ?? 0;
+/** Bands where a ship's loaded secondary weapons can fire (front arc or turret). */
+function secondaryBands(sh: ShipState): Set<number> {
+  const out = new Set<number>();
+  for (const u of sh.upgrades) {
+    const w = UPGRADES[u.id]?.weapon;
+    if (w && hasAmmo(u)) for (let b = w.minRange; b <= w.maxRange; b++) out.add(b);
+  }
+  return out;
+}
+/** How much `sh` wants an enemy in its front arc at each band. */
+function prefersFor(sh: ShipState, role: keyof typeof PREFERS3): number[] {
+  if (RANGE_AI.mode === 'fixed') return tables().PREFERS[role];
+  const t = [0];
+  for (let b = 1; b <= maxRangeBand(); b++) {
+    t[b] = b > primaryMaxBand() ? RANGE_AI.almost * (b === primaryMaxBand() + 1 ? 1 : 0)
+      : 22 + 8 * atkMod(b) - 8 * defMod(b) + (b === 1 && role === 'standoff' ? -10 : 0) + (b >= 3 && role === 'interceptor' ? -4 : 0);
+  }
+  for (const b of secondaryBands(sh)) if (b >= 1) t[b] = Math.max(t[b], RANGE_AI.secondary);
+  return t;
+}
+/** How dangerous it is to sit in `e`'s arc at each band. */
+function threatOf(e: ShipState): number[] {
+  if (RANGE_AI.mode === 'fixed') return tables().THREAT;
+  const t = [0];
+  for (let b = 1; b <= maxRangeBand(); b++) t[b] = b > primaryMaxBand() ? 0 : Math.max(0, 20 + 10 * atkMod(b) - 10 * defMod(b));
+  for (const b of secondaryBands(e)) if (b >= 1) t[b] = Math.max(t[b], RANGE_AI.secondaryThreat);
+  return t;
+}
 
 const bandOf = (d: number) => { const b = rangeBand(Math.max(d, 1e-3)); return b ?? 0; };
 const roleOf = (sh: ShipState): keyof typeof PREFERS3 => (shipType(sh).agility >= 3 ? 'interceptor' : 'standoff');
@@ -112,17 +150,18 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
   const role = roleOf(sh);
   const turret = hasTurretPrimary(sh);
   let nearest = Infinity;
-  const { PREFERS, THREAT } = tables();
+  const prefers = prefersFor(sh, role);
   for (const e of activeShips(s).filter((x) => x.owner !== sh.owner)) {
+    const threat = threatOf(e);
     const eSize = shipSize(e);
     // A training ship with a weakened gun (the first lesson's drones) is that much less of a threat.
-    const bite = e.attack !== undefined ? e.attack / 3 : 1;
+    const bite = e.attack !== undefined ? Math.max(1, e.attack) / 3 : 1; // a gun of 0 still rolls a die up close
     let gapE = 0;
     // Each likely enemy end position counts by its probability.
     for (const { pose: ep, w } of predictions?.get(e.id) ?? straightAhead(e)) {
       const ePoly = basePolygon(ep, eSize);
-      score += w * arcScore(pose, size, ePoly, PREFERS[role], turret);
-      score -= w * 0.6 * bite * arcScore(ep, eSize, poly, THREAT, hasTurretPrimary(e));
+      score += w * arcScore(pose, size, ePoly, prefers, turret);
+      score -= w * 0.6 * bite * arcScore(ep, eSize, poly, threat, hasTurretPrimary(e));
       const gap = polygonDistance(poly, ePoly).d;
       gapE += w * gap;
       if (gap < 25) score -= w * 30; // about to collide: a bump costs the action and a stress
@@ -130,8 +169,10 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
     nearest = Math.min(nearest, gapE);
   }
   // Keep a distance: range 1 is for interceptors only; beyond range 3, close in.
-  const [r1, ...rest] = RANGE_RULES.edges, reach = rest.length ? rest[rest.length - 1] : r1;
-  if (nearest < r1) score -= role === 'interceptor' ? 6 : 22;
+  const [r1, ...rest] = RANGE_RULES.edges;
+  const reachBand = RANGE_AI.mode === 'fixed' ? RANGE_RULES.edges.length : Math.max(primaryMaxBand(), ...secondaryBands(sh));
+  const reach = RANGE_AI.mode === 'fixed' ? (rest.length ? rest[rest.length - 1] : r1) : RANGE_RULES.edges[reachBand - 1];
+  if (nearest < r1 && (RANGE_AI.mode === 'fixed' || atkMod(1) <= 0)) score -= role === 'interceptor' ? 6 : 22;
   if (nearest > reach && nearest < Infinity) score -= (nearest - reach) * 0.05;
   // Don't fly into friends either.
   for (const f of activeShips(s)) {
@@ -151,11 +192,10 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
 const MEDIC = { perMm: 0.8, inReach: 200, threat: 0.8, braveWithPods: 0.4, close: 25, hangBack: 0.1, behind: 60, perRound: 140 };
 function medicScore(s: GameState, sh: ShipState, m: Maneuver, pose: Pose, poly: ReturnType<typeof basePolygon>, predictions?: Map<string, Prediction[]>): number {
   let v = 0;
-  const { THREAT } = tables();
   let nearest = Infinity;
   for (const e of activeShips(s).filter((x) => x.owner !== sh.owner && s.mission?.ai[x.owner] !== 'drone')) { // drones never shoot
     for (const { pose: ep, w } of predictions?.get(e.id) ?? straightAhead(e)) {
-      v -= w * MEDIC.threat * arcScore(ep, shipSize(e), poly, THREAT, hasTurretPrimary(e));
+      v -= w * MEDIC.threat * arcScore(ep, shipSize(e), poly, threatOf(e), hasTurretPrimary(e));
       nearest = Math.min(nearest, polygonDistance(poly, basePolygon(ep, shipSize(e))).d);
     }
   }
@@ -391,7 +431,7 @@ function turretTurn(s: GameState, sh: ShipState, options: ActionChoice[]): Actio
   const rotations = options.filter((o): o is Extract<ActionChoice, { type: 'rotateArc' }> => o.type === 'rotateArc');
   // Reach of the turret: range 3 for a turret primary, else the turret upgrade's.
   const turretPrimary = shipType(sh).primaries.some((w) => w.arc === 'turret');
-  const turret = turretPrimary ? { maxRange: maxRangeBand() } : sh.upgrades.map((u) => UPGRADES[u.id].weapon).find((w) => w?.arc === 'turret');
+  const turret = turretPrimary ? { maxRange: primaryMaxBand() } : sh.upgrades.map((u) => UPGRADES[u.id].weapon).find((w) => w?.arc === 'turret');
   if (!rotations.length || !turret) return undefined;
   const enemies = activeShips(s).filter((x) => x.owner !== sh.owner);
   const reach = (arc: ArcName) => Math.min(...enemies.map((e) => {
@@ -554,7 +594,7 @@ function bestRange(from: ShipState, to: ShipState): number | null {
       const clipped = clipToArc(from.pose, arc, shipPolygon(to));
       if (clipped.length < 3) continue;
       const r = rangeBand(polygonDistance(shipPolygon(from), clipped).d);
-      if (r !== null && r <= maxRangeBand() && (best === null || r < best)) best = r;
+      if (r !== null && r <= primaryMaxBand() && (best === null || r < best)) best = r;
     }
   }
   return best;

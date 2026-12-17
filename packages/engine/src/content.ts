@@ -242,26 +242,28 @@ export const UPGRADES: Record<string, UpgradeDef> = {
     text: 'Once per battle, in the End phase, if your shields are below their maximum, recover 1 shield.',
     effects: [{ kind: 'trigger', on: 'endPhase', cost: 'charge', if: { shieldsBelowMax: true }, do: [{ op: 'recoverShield' }], log: 'used' }],
   },
-  // Ordnance: secondary weapons. No range bonuses (those are for primary attacks); one charge per shot.
+  // Costs of the weapons below set by simulation (scripts/balance.ts, 600 games each) under the current range rules.
+  // Ordnance: secondary weapons. No range bonuses (those are for primary attacks); one charge per shot. Torpedoes
+  // and missiles reach range 4, where lasers can't; Rocket Pods are for point-blank range.
   'proton-torpedoes': {
-    id: 'proton-torpedoes', name: 'Proton Torpedoes', slot: 'torpedo', cost: 9, charges: 2,
-    weapon: { attack: 4, minRange: 2, maxRange: 3, requires: 'lock', effect: 'proton' },
-    text: 'Attack 4, range 2-3, needs a lock. Change 1 hit to a crit.',
+    id: 'proton-torpedoes', name: 'Proton Torpedoes', slot: 'torpedo', cost: 6, charges: 2,
+    weapon: { attack: 4, minRange: 3, maxRange: 4, requires: 'lock', effect: 'proton' },
+    text: 'Attack 4, range 3-4, needs a lock. Change 1 hit to a crit.',
   },
   'ion-torpedoes': {
-    id: 'ion-torpedoes', name: 'Ion Torpedoes', slot: 'torpedo', cost: 6, charges: 2,
-    weapon: { attack: 4, minRange: 2, maxRange: 3, requires: 'lock', effect: 'ion' },
-    text: 'Attack 4, range 2-3, needs a lock. If it hits: 1 damage, and every other hit is an ion token instead.',
+    id: 'ion-torpedoes', name: 'Ion Torpedoes', slot: 'torpedo', cost: 3, charges: 2,
+    weapon: { attack: 4, minRange: 3, maxRange: 4, requires: 'lock', effect: 'ion' },
+    text: 'Attack 4, range 3-4, needs a lock. If it hits: 1 damage, and every other hit is an ion token instead.',
   },
   'concussion-missiles': {
-    id: 'concussion-missiles', name: 'Concussion Missiles', slot: 'missile', cost: 6, charges: 3,
-    weapon: { attack: 3, minRange: 2, maxRange: 3, requires: 'lock' },
-    text: 'Attack 3, range 2-3, needs a lock.',
+    id: 'concussion-missiles', name: 'Concussion Missiles', slot: 'missile', cost: 3, charges: 3,
+    weapon: { attack: 3, minRange: 2, maxRange: 4, requires: 'lock' },
+    text: 'Attack 3, range 2-4, needs a lock.',
   },
   'rocket-pods': {
-    id: 'rocket-pods', name: 'Rocket Pods', slot: 'missile', cost: 5, charges: 2,
-    weapon: { attack: 3, minRange: 1, maxRange: 2, look: 'rockets' },
-    text: 'Attack 3, range 1-2. No lock needed.',
+    id: 'rocket-pods', name: 'Rocket Pods', slot: 'missile', cost: 3, charges: 2,
+    weapon: { attack: 4, minRange: 0, maxRange: 1, look: 'rockets' },
+    text: 'Attack 4, range 0-1. No lock needed.',
   },
   // Turrets: secondary weapons firing through a turret arc the ship can turn with the Rotate action.
   'dorsal-turret': {
@@ -289,9 +291,9 @@ export const UPGRADES: Record<string, UpgradeDef> = {
   },
   // Cannons: front-arc secondary weapons with no charges, so they never run dry.
   'heavy-laser-cannon': {
-    id: 'heavy-laser-cannon', name: 'Heavy Laser Cannon', slot: 'cannon', cost: 4,
-    weapon: { attack: 4, minRange: 2, maxRange: 3, bullseyeOnly: true },
-    text: 'Attack 4, range 2-3, only at a ship in your bullseye.',
+    id: 'heavy-laser-cannon', name: 'Heavy Laser Cannon', slot: 'cannon', cost: 2,
+    weapon: { attack: 4, minRange: 3, maxRange: 4, bullseyeOnly: true },
+    text: 'Attack 4, range 3-4, only at a ship in your bullseye.',
   },
   'ion-cannon': {
     id: 'ion-cannon', name: 'Ion Cannon', slot: 'cannon', cost: 3,
@@ -299,9 +301,9 @@ export const UPGRADES: Record<string, UpgradeDef> = {
     text: 'Attack 3, range 1-3. If it hits: 1 damage, and every other hit is an ion token instead.',
   },
   autocannon: {
-    id: 'autocannon', name: 'Autocannon', slot: 'cannon', cost: 3,
-    weapon: { attack: 2, minRange: 1, maxRange: 2 },
-    text: 'Attack 2, range 1-2. The defender gets 1 fewer dodge.',
+    id: 'autocannon', name: 'Autocannon', slot: 'cannon', cost: 5,
+    weapon: { attack: 4, minRange: 0, maxRange: 2 },
+    text: 'Attack 4, range 0-2. The defender gets 1 fewer dodge.',
     effects: [{ kind: 'dice', when: 'attacking', dice: 'defense', delta: -1, if: { weapon: 'autocannon' } }],
   },
   // Crew: a second person aboard (medium ships).

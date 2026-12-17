@@ -1,7 +1,7 @@
 import {
-  BASE_SIZE, DAMAGE_CARDS, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
+  BASE_SIZE, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
-  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
+  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, gearList, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
 import { BattleScene, SHOT_TIMING, toV3, type AttackAngle } from './scene';
 import { openSetup, quickSetup, type BattleSetup } from './setup';
@@ -1729,6 +1729,7 @@ function showDebrief(first: boolean) {
       <div class="finale-kicker">${cm ? 'Operation' : 'Flight school · Mission'} ${m.number} · round ${state.round}</div>
       <h1 id="finale-title" aria-label="${title}">${letters}</h1>
       <p class="finale-why">${why}</p>
+      ${rewardLine(cm && won ? cm.outcome.win.grant : undefined)}
       <ul class="objective-list" style="text-align:left">${objs.map((o) => `<li class="${o.status}">${o.status === 'done' ? '✓' : o.status === 'failed' ? '✗' : '·'} ${o.label}</li>`).join('')}</ul>
       ${report.length ? pilotReportHtml(report) : ''}
       <div class="finale-buttons"><button class="opt" id="fn-board">View table</button>${cm ? '' : '<button class="opt" id="fn-retry">Retry</button>'}
@@ -1745,6 +1746,13 @@ function showDebrief(first: boolean) {
 }
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** The debrief's line for what a win brought the squadron: spares for the armory, ships for the hangar. */
+function rewardLine(g: CampaignMission['outcome']['win']['grant']) {
+  if (!g?.upgrades?.length && !g?.ships?.length) return '';
+  const what = [...(g.ships ?? []).map((x) => x.name), ...(g.upgrades?.length ? [gearList(g.upgrades)] : [])].join(', ');
+  return `<p class="finale-reward">🎁 ${esc(g.note)}<br><b>${esc(what)}</b> <span class="hint">${g.upgrades?.length ? 'Spares for the armory: fit them in the hangar.' : 'In the hangar.'}</span></p>`;
+}
 
 /** The debrief's squadron lines: how each pilot's mission went, and the experience they earned. */
 function pilotReportHtml(report: PilotReport[]) {
@@ -2326,7 +2334,7 @@ function applyCamera(ms = 500) {
 /** Range band (1-4) between two ships by the gap between their bases, or null beyond range 4. A guide, not the arc-aware rule. */
 function bandBetween(a: ShipState, b: ShipState): number | null {
   const gap = Math.hypot(a.pose.x - b.pose.x, a.pose.y - b.pose.y) - (sizeOf(a) + sizeOf(b)) / 2;
-  return gap <= 60 ? 1 : gap <= 160 ? 2 : gap <= 260 ? 3 : gap <= 360 ? 4 : null;
+  return rangeBand(Math.max(gap, 1e-3));
 }
 
 /**
@@ -3190,7 +3198,7 @@ function renderAttack(shipId: string, targets: Target[], bonusBy?: string) {
         return {
           icon: weaponIcon(w, turretPrimary), label: weaponShort(w), badge: u && UPGRADES[w].charges !== undefined ? u.charges : undefined, disabled: !ok,
           title: ok ? `${w === 'primary' ? 'Primary weapon (lasers)' : UPGRADES[w].name}: ${targetsFor(w).length} target${targetsFor(w).length > 1 ? 's' : ''}` : why(w),
-          help: w === 'primary' ? 'Your main guns. Range 1 fires one shot fewer, range 2 one more (the sweet spot), range 4 gives the defender an extra dodge. Then pick a ringed enemy; each shows your odds.'
+          help: w === 'primary' ? 'Your main guns. Range 1-2 fires one shot more, range 3 is plain, and range 4 is out of reach (missiles and torpedoes only). Then pick a ringed enemy; each shows your odds.'
             : `${UPGRADES[w].text}${ok ? ' Then pick a ringed enemy; each shows your odds.' : `<br><span class="red">${why(w)}</span>`}`,
           onClick: () => pickWeapon(w),
         };
@@ -3267,7 +3275,7 @@ function renderAttack(shipId: string, targets: Target[], bonusBy?: string) {
   detail.innerHTML = `<h2>${bonusBy ? 'Bonus attack' : 'Attack'}: ${s.name}</h2>${bonusNote}<p class="hint">${compact
     ? 'The camera drops in behind your ship, aimed at its best shot. The arrows beside the odds (or a tap on another ringed enemy) look at the other enemies in range; Fire shoots, and a tap on the enemy in your sights fires too. Weapons shows your other weapons.'
     : `The camera drops in behind your ship, aimed at its best shot: use the arrows (or ← → / Tab) to look at each enemy in range and compare
-    the odds, then Fire (Enter). Esc goes back to the table and the weapon ring (or press 1-${weaponIds.length}).`} Primary weapons: range 1 (very close) fires one shot fewer, range 2 is the sweet spot (an extra shot), range 3 is plain, and range 4 gives the defender an extra dodge;
+    the odds, then Fire (Enter). Esc goes back to the table and the weapon ring (or press 1-${weaponIds.length}).`} Primary weapons: range 1-2 fires an extra shot, range 3 is plain, and range 4 is beyond their reach (missiles, torpedoes and the Heavy Laser Cannon reach it);
     at range 0 (touching) you cannot spend tokens or re-fire missed shots, and nothing can take dodges from the defender;
     obstruction gives the defender an extra dodge. Tokens are spent automatically, and only when they help: focus is held for defense if an enemy can still shoot you this round. Or pick a line below.</p>`;
   for (const t of targets) {

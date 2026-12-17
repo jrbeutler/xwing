@@ -870,3 +870,6 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .ship-pick select { flex: 1; min-width: 0; min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit; font-size: 13px; }
 .crew-row > .warn { padding-left: 44px; }
 .note.grant { border-left: 3px solid #ffcf6b; padding-left: 10px; }
+.board-card .reward { color: #ffcf6b; }
+.finale-reward { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid #ffcf6b; text-align: left; background: rgba(255, 207, 107, 0.08); border-radius: 4px; }
+.armory ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }

@@ -9,7 +9,9 @@ import {
   type StoryPilot,
 } from './roster';
 import { MEDIC_TAG } from './rescue';
-import { applyGrant, defaultShips, loadoutCost, startingHangar, withReplacementShips, type Grant, type HangarShip } from './hangar';
+import {
+  applyGrant, defaultShips, loadoutCost, startingHangar, units, withReplacementShips, type Grant, type HangarShip, type Squadron, type Stock,
+} from './hangar';
 import { UPGRADES } from './content';
 import { hullOf } from './squad';
 import { applyThreat, threatLevel } from './threat';
@@ -55,8 +57,11 @@ export interface CampaignRecord { op: string; mission: string; result: 'win' | '
  */
 export interface CampaignProgress {
   officer: string; flags: string[]; history: CampaignRecord[]; roster?: RosterPilot[]; recruited?: number;
-  /** The squadron's ships, the gear it has been issued, ships ever built (for ids), and the grants received. */
-  hangar?: HangarShip[]; armory?: string[]; built?: number; granted?: string[];
+  /**
+   * The squadron's ships, every item it has had (`armory`), its spare units of gear (`stock`), ships ever built
+   * (for ids), and the grants received.
+   */
+  hangar?: HangarShip[]; armory?: string[]; stock?: Stock; built?: number; granted?: string[];
 }
 
 const N = Math.PI / 2, S = -Math.PI / 2;
@@ -84,7 +89,10 @@ const HAND_BUILT: Operation[] = [
   {
     id: 'op-1', number: 1, title: 'First Command',
     intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. Three jobs need doing and you have the pilots for one. Choose.',
-    grant: { upgrades: ['hull-plating'], note: 'Your Kestrels are fitted with Hull Plating: +1 hull. Gear lives in the hangar, where you can refit your ships between missions.' },
+    grant: {
+      upgrades: units('hull-plating', 2),
+      note: 'Two of your Kestrels are fitted with Hull Plating: +1 hull. Gear is scarce: each set goes on one ship, and a ship shot down takes its gear with it. Win missions to earn spares, and refit your ships in the hangar between missions.',
+    },
     missions: [
       {
         ...base(1), id: 'op1-supply-run', title: 'Supply Run', teaches: 'Escort', difficulty: 1,
@@ -104,7 +112,7 @@ const HAND_BUILT: Operation[] = [
         ],
         maxRounds: 12,
         outcome: {
-          win: { flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
+          win: { grant: { upgrades: ['hull-plating'], note: 'Provision\'s crew spared you a set of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
           loss: { flags: ['supplies-lost'], text: 'The raiders took the cargo. Those parts will end up in Syndicate ships.' },
         },
       },
@@ -120,7 +128,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'hunt', label: 'Destroy the raider patrol', kind: 'destroy' }],
         maxRounds: 12,
         outcome: {
-          win: { flags: ['raiders-thinned'], text: 'The patrol is gone. The Syndicate will have fewer pilots to send at you.' },
+          win: { grant: { upgrades: ['shield-booster'], note: 'The mechanics pulled a Shield Booster from a raider wreck.' }, flags: ['raiders-thinned'], text: 'The patrol is gone. The Syndicate will have fewer pilots to send at you.' },
           loss: { flags: ['raiders-bold'], text: 'The raiders drove you off. Word spreads: the Syndicate is getting bolder.' },
         },
       },
@@ -150,8 +158,8 @@ const HAND_BUILT: Operation[] = [
     id: 'op-2', number: 2, title: 'Pressure',
     intro: 'Good work out there, {officer}. The Syndicate noticed you. Keep the pressure on before they regroup.',
     grant: {
-      upgrades: ['shield-booster'], ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
-      note: 'Two Javelin interceptors join your hangar: faster than a Kestrel, with slots for missiles, droids and sensors. Shield Booster: +1 shield. Choose who flies what before each mission.',
+      upgrades: units('shield-booster', 2), ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
+      note: 'Two Javelin interceptors join your hangar: faster than a Kestrel, with slots for missiles, droids and sensors. Two Shield Boosters: +1 shield. Choose who flies what before each mission.',
     },
     missions: [
       {
@@ -170,7 +178,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'bombers', label: 'Destroy both bombers', kind: 'destroy', tag: 'bomber' }],
         maxRounds: 12,
         outcome: {
-          win: { flags: ['depot-burned'], text: 'The depot burns. The raiders will be short of ordnance for a long time.' },
+          win: { grant: { upgrades: units('concussion-missiles', 2), note: 'Two missile racks the raiders never got to use.' }, flags: ['depot-burned'], text: 'The depot burns. The raiders will be short of ordnance for a long time.' },
           loss: { flags: ['bombers-loose'], text: 'The bombers got away fully loaded. Expect them again.' },
         },
       },
@@ -189,7 +197,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'gunship', label: 'Destroy the gunship', kind: 'destroy', tag: 'cargo' }],
         maxRounds: 10,
         outcome: {
-          win: { flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
+          win: { grant: { upgrades: ['shield-booster'], note: 'The recovered parts include a Shield Booster.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
           loss: { flags: [], text: 'The gunship got away with the parts. Let it go: there are bigger fights ahead.' },
         },
       },
@@ -206,7 +214,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'hold', label: 'Survive until the end of round 6', kind: 'survive', rounds: 6 }],
         maxRounds: 6,
         outcome: {
-          win: { flags: ['relay-held'], text: 'The relay held. We will see the next raid coming.' },
+          win: { grant: { upgrades: ['shield-booster'], note: 'The relay crew sent a Shield Booster from their own stores.' }, flags: ['relay-held'], text: 'The relay held. We will see the next raid coming.' },
           loss: { flags: ['relay-lost'], text: 'The relay is gone. From here on, the raiders choose where we fight.' },
         },
       },
@@ -222,7 +230,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'sweep', label: 'Destroy both raiders', kind: 'destroy' }],
         maxRounds: 10,
         outcome: {
-          win: { flags: ['lanes-clear'], text: 'The lane is clear and the traders are grateful. Some of them fly, too.' },
+          win: { grant: { upgrades: ['shield-booster'], note: 'A grateful trader paid in kind: a Shield Booster.' }, flags: ['lanes-clear'], text: 'The lane is clear and the traders are grateful. Some of them fly, too.' },
           loss: { flags: [], text: 'The raiders held the lane. The traders will wait.' },
         },
       },
@@ -231,8 +239,8 @@ const HAND_BUILT: Operation[] = [
   {
     id: 'op-7', number: 7, title: 'Counterstrike',
     grant: {
-      upgrades: ['autocannon', 'patch-droid'],
-      note: 'An Autocannon (Kestrels) fires 2 dice at range 1-2 and the defender rolls 1 fewer dodge. A Patch Droid lets your Repair action fix any face-up damage card.',
+      upgrades: [...units('autocannon', 2), 'patch-droid'],
+      note: 'Two Autocannons (Kestrels): each fires 4 dice at range 0-2 and the defender rolls 1 fewer dodge: the best gun up close. A Patch Droid lets your Repair action fix any face-up damage card.',
     },
     intro: '{officer}, the Syndicate is massing for a push. We hit them first, or we help those already caught in it.',
     missions: [
@@ -248,7 +256,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'through', label: 'Get two ships to the far edge', kind: 'reach', zone: 'far-edge', count: 2 }],
         maxRounds: 10,
         outcome: {
-          win: { flags: ['warned'], text: 'The stations are warned and arming. You will have help in the final fight.' },
+          win: { grant: { upgrades: ['autocannon'], note: 'The stations sent an Autocannon from their armoury.' }, flags: ['warned'], text: 'The stations are warned and arming. You will have help in the final fight.' },
           loss: { flags: [], text: 'The blockade held. The stations will fend for themselves.' },
         },
       },
@@ -274,7 +282,7 @@ const HAND_BUILT: Operation[] = [
           win: {
             flags: ['kord-rescued'], text: 'Kord is home, patched up and asking to fly with you. Captain Ilse Kord joins your squadron.',
             joins: [{ id: 'story-kord', pilotId: 'ilse-kord', name: 'Ilse Kord' }],
-            grant: { ships: [{ hull: 'kestrel', name: 'Kord\'s Kestrel' }], note: 'Kord\'s Kestrel, repaired, joins your hangar.' },
+            grant: { upgrades: ['patch-droid'], ships: [{ hull: 'kestrel', name: 'Kord\'s Kestrel' }], note: 'Kord\'s Kestrel, repaired, joins your hangar, with her Patch Droid.' },
           },
           loss: { flags: [], text: 'Kord didn\'t make it. Her squadron will remember.' },
         },
@@ -291,7 +299,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'ace', label: 'Destroy Syl Ketch', kind: 'destroy', tag: 'ace' }],
         maxRounds: 12,
         outcome: {
-          win: { flags: ['ace-down'], text: 'Ketch is down. The raiders\' nerve goes with her.' },
+          win: { grant: { upgrades: ['targeting-computer'], note: 'Ketch\'s wingman ejected. Their Targeting Computer did not.' }, flags: ['ace-down'], text: 'Ketch is down. The raiders\' nerve goes with her.' },
           loss: { flags: [], text: 'Ketch got the better of you this time. She will be at the final fight.' },
         },
       },
@@ -385,23 +393,28 @@ export const newCampaign = (officer: string): CampaignProgress => withHangar({ o
 
 /**
  * The progress with its hangar and armory, every grant earned so far applied once: each operation's as it
- * begins, each flown mission's result's. Saves from before the hangar get the starting ships and everything
- * their history earned.
+ * begins (the armorer fits its gear), each flown mission's result's (spares for the armory). Saves from before
+ * the hangar get the starting ships and everything their history earned; saves from before limited gear keep
+ * what their ships carry, with no spares.
  */
-export function withHangar<T extends CampaignProgress>(p: T): T & { hangar: HangarShip[]; armory: string[]; built: number; granted: string[] } {
-  let st = p.hangar ? { hangar: p.hangar, armory: p.armory ?? [], built: p.built ?? p.hangar.length } : { ...startingHangar(), armory: [] as string[] };
+export function withHangar<T extends CampaignProgress>(p: T): T & Squadron & { granted: string[] } {
+  let st: Squadron = p.hangar
+    ? { hangar: p.hangar, armory: p.armory ?? [], stock: p.stock ?? {}, built: p.built ?? p.hangar.length }
+    : { ...startingHangar(), armory: [], stock: {} };
   const granted = new Set(p.granted ?? []);
-  const give = (key: string, g: Grant | undefined, at: number) => {
+  const give = (key: string, g: Grant | undefined, at: number, fit: boolean) => {
     if (!g || granted.has(key)) return;
     granted.add(key);
-    st = applyGrant(st, g, at);
+    st = applyGrant(st, g, at, fit);
   };
   const last = Math.min(p.history.length, OPERATIONS.length - 1);
   for (let i = 0; i <= last; i++) {
-    give(`op:${OPERATIONS[i].id}`, OPERATIONS[i].grant, i);
-    const h = p.history[i];
-    if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, i + 1);
+    const h = p.history[i - 1]; // the last operation's result, then this one's issue
+    if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, i, false);
+    give(`op:${OPERATIONS[i].id}`, OPERATIONS[i].grant, i, true);
   }
+  const h = p.history[last];
+  if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, last + 1, false);
   return { ...p, ...st, granted: [...granted] };
 }
 
@@ -562,7 +575,7 @@ export function recordMission(p: CampaignProgress, missionId: string, result: 'w
   const m = missionBoard(p).find((x) => x.id === missionId);
   if (!op || !m) return p;
   const r = withHangar(withRoster(p)), at = r.history.length;
-  // Ships shot down are lost with their loadout (the gear stays in the armory).
+  // Ships shot down are lost with the gear fitted to them.
   const downed = new Set(report.filter((x) => x.shipId && (x.outcome === 'rescued' || x.outcome === 'lost' || x.outcome === 'captured')).map((x) => x.shipId!));
   // Pilots captured last mission: a won rescue brings them home (injured); anything else, and they are lost.
   const freed = missionId.startsWith('rescue-') && result === 'win';
