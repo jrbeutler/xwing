@@ -1,6 +1,6 @@
 // Procedural art: ship models, asteroids, the table surface and the sky. No rules, no game state.
 import * as THREE from 'three';
-import { BOARD_SIZE, RANGE_RULES } from '@xw/engine';
+import { BOARD_SIZE, RANGE_RULES, primaryMaxBand } from '@xw/engine';
 import { EXHAUST, shipTemplate, type Skin } from './shipAsset';
 
 // ---------------- noise ----------------
@@ -529,8 +529,8 @@ export function hologram(model: THREE.Object3D, opacity = 1): THREE.Object3D {
 // ---------------- firing arcs ----------------
 /** Shared clock for the arc sweep pulse; BattleScene advances it every frame. */
 export const arcTime = { value: 0 };
-/** Reach of a primary weapon (the far edge of the last range band), measured from the base edge. */
-const ARC_RANGE = RANGE_RULES.edges[RANGE_RULES.edges.length - 1];
+/** Reach of a primary weapon (the far edge of its last range band), measured from the base edge. */
+const ARC_RANGE = RANGE_RULES.edges[primaryMaxBand() - 1];
 /** Keep arcs on the table (needs renderer.localClippingEnabled). */
 const BOARD_CLIP = [
   new THREE.Plane(new THREE.Vector3(1, 0, 0), BOARD_SIZE / 2), new THREE.Plane(new THREE.Vector3(-1, 0, 0), BOARD_SIZE / 2),

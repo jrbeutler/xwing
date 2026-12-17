@@ -32,11 +32,12 @@ const THREAT4 = [0, 12, 30, 18, 10];
 const tables = () => (RANGE_RULES.edges.length >= 4 ? { PREFERS: PREFERS4, THREAT: THREAT4 } : { PREFERS: PREFERS3, THREAT: THREAT3 });
 
 /**
- * 'fixed': the hand-tuned tables above (primaries only). 'derived': each ship's tables come from the range
+ * 'fixed': the hand-tuned tables above (primaries only, for the earlier range rules). `almost` is the pull of
+ * the band just past the primaries' reach, so a ship far from its target still closes in. 'derived': each ship's tables come from the range
  * rules (bands its primary reaches, their dice modifiers) and from the bands its loaded secondary weapons
  * reach, so the AI follows whatever range rules are in force. Mutable for experiments.
  */
-export const RANGE_AI = { mode: 'fixed' as 'fixed' | 'derived', secondary: 26, secondaryThreat: 22 };
+export const RANGE_AI = { mode: 'derived' as 'fixed' | 'derived', secondary: 26, secondaryThreat: 22, almost: 10 };
 const atkMod = (b: number) => RANGE_RULES.attack[b] ?? 0;
 const defMod = (b: number) => RANGE_RULES.defense[b] ?? 0;
 /** Bands where a ship's loaded secondary weapons can fire (front arc or turret). */
@@ -53,7 +54,7 @@ function prefersFor(sh: ShipState, role: keyof typeof PREFERS3): number[] {
   if (RANGE_AI.mode === 'fixed') return tables().PREFERS[role];
   const t = [0];
   for (let b = 1; b <= maxRangeBand(); b++) {
-    t[b] = b > primaryMaxBand() ? 0
+    t[b] = b > primaryMaxBand() ? RANGE_AI.almost * (b === primaryMaxBand() + 1 ? 1 : 0)
       : 22 + 8 * atkMod(b) - 8 * defMod(b) + (b === 1 && role === 'standoff' ? -10 : 0) + (b >= 3 && role === 'interceptor' ? -4 : 0);
   }
   for (const b of secondaryBands(sh)) if (b >= 1) t[b] = Math.max(t[b], RANGE_AI.secondary);
@@ -154,7 +155,7 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
     const threat = threatOf(e);
     const eSize = shipSize(e);
     // A training ship with a weakened gun (the first lesson's drones) is that much less of a threat.
-    const bite = e.attack !== undefined ? e.attack / 3 : 1;
+    const bite = e.attack !== undefined ? Math.max(1, e.attack) / 3 : 1; // a gun of 0 still rolls a die up close
     let gapE = 0;
     // Each likely enemy end position counts by its probability.
     for (const { pose: ep, w } of predictions?.get(e.id) ?? straightAhead(e)) {

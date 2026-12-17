@@ -51,10 +51,11 @@ describe('cannons', () => {
     game([{ pilotId: 'tobin-reyes', pose: { x: 300, y: 450, h: 0 }, upgrades: [cannon] }], [{ pilotId: 'syl-ketch', pose: { x: 300 + dx, y: 450 + dy, h: Math.PI } }]);
   const shots = (g: GameState, id: string) => legalTargets(g, g.ships[0]).filter((t) => t.weapon === id);
 
-  it('a heavy laser cannon only fires at range 2-3 into the bullseye', () => {
-    expect(shots(duel('heavy-laser-cannon', 200), 'heavy-laser-cannon')).toMatchObject([{ attack: 4, bullseye: true }]);
-    expect(shots(duel('heavy-laser-cannon', 200, 60), 'heavy-laser-cannon')).toHaveLength(0); // in arc, not in the bullseye
-    expect(shots(duel('heavy-laser-cannon', 80), 'heavy-laser-cannon')).toHaveLength(0); // range 1
+  it('a heavy laser cannon only fires at range 3-4 into the bullseye', () => {
+    expect(shots(duel('heavy-laser-cannon', 280), 'heavy-laser-cannon')).toMatchObject([{ attack: 4, bullseye: true }]);
+    expect(shots(duel('heavy-laser-cannon', 360), 'heavy-laser-cannon')).toMatchObject([{ attack: 4, bullseye: true }]); // range 4
+    expect(shots(duel('heavy-laser-cannon', 280, 60), 'heavy-laser-cannon')).toHaveLength(0); // in arc, not in the bullseye
+    expect(shots(duel('heavy-laser-cannon', 200), 'heavy-laser-cannon')).toHaveLength(0); // range 2
   });
 
   it('cannons have no charges: they never run out', () => {

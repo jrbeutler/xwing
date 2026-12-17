@@ -60,7 +60,7 @@ describe('attacks', () => {
     };
     const x = run(), y = run();
     expect(x).toEqual(y);
-    expect(x.r.attackRoll).toHaveLength(2); // range 1: attack 3, minus 1 for being too close
+    expect(x.r.attackRoll).toHaveLength(4); // range 1: attack 3, plus 1 up close
     if (x.r.hits + x.r.crits > 0) expect(x.b.shields).toBeLessThan(2);
   });
 });
@@ -117,16 +117,18 @@ describe('full game loop', () => {
   });
 });
 
-describe('house rules that keep fights at a distance', () => {
-  it('four range bands: -1 attack die at range 0-1, +1 at range 2, nothing at 3, +1 defense die at 4', async () => {
-    const { attackDiceFor, defenseDiceFor, rangeBand, SWEET_SPOT_RANGE } = await import('../src/combat');
+describe('house rules for range', () => {
+  it('four even bands: lasers +1 attack die at range 1-2, nothing at 3, out of reach at 4', async () => {
+    const { attackDiceFor, defenseDiceFor, rangeBand, primaryMaxBand, legalTargets } = await import('../src/combat');
     const g = duel({ x: 100, y: 400, h: 0 }, { x: 160, y: 400, h: Math.PI });
     const t = (range: number) => ({ targetId: 'b-0', arc: 'front' as const, attack: 3, range, obstructed: false, bullseye: false });
-    expect(SWEET_SPOT_RANGE).toBe(2);
-    expect([0, 1, 2, 3, 4].map((r) => attackDiceFor(g.ships[0], t(r)))).toEqual([2, 2, 4, 3, 3]);
-    const base = defenseDiceFor(g.ships[1], t(3));
-    expect(defenseDiceFor(g.ships[1], t(4))).toBe(base + 1);
-    expect([0, 30, 60, 61, 160, 161, 260, 261, 360, 361].map(rangeBand)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, null]);
+    expect([0, 1, 2, 3].map((r) => attackDiceFor(g.ships[0], t(r)))).toEqual([3, 4, 4, 3]); // range 0 adds no dice
+    expect(defenseDiceFor(g.ships[1], t(3))).toBe(defenseDiceFor(g.ships[1], t(1)));
+    expect([0, 30, 90, 91, 180, 181, 270, 271, 360, 361].map(rangeBand)).toEqual([0, 1, 1, 2, 2, 3, 3, 4, 4, null]);
+    expect(primaryMaxBand()).toBe(3);
+    // A target at range 4 (300 mm between the bases) is out of the lasers' reach.
+    const far = duel({ x: 100, y: 400, h: 0 }, { x: 100 + 300 + 40, y: 400, h: Math.PI });
+    expect(legalTargets(far, far.ships[0])).toEqual([]);
   });
 
   it('a maneuver that ends in a bump costs 1 stress', async () => {

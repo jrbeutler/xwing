@@ -26,6 +26,14 @@ export const CASES: Case[] = [
   { upgrade: 'hull-plating', host: kestrel(), reference: true },
   { upgrade: 'shield-booster', host: kestrel(), reference: true },
   { upgrade: 'stealth-coating', host: kestrel(), reference: true },
+  // The same references on a Javelin, for the Javelin's own slots.
+  { upgrade: 'hull-plating', host: javelin(), reference: true },
+  { upgrade: 'shield-booster', host: javelin(), reference: true },
+  // Ordnance.
+  { upgrade: 'proton-torpedoes', host: kestrel() },
+  { upgrade: 'ion-torpedoes', host: kestrel() },
+  { upgrade: 'concussion-missiles', host: javelin() },
+  { upgrade: 'rocket-pods', host: javelin() },
   // Cannons.
   { upgrade: 'heavy-laser-cannon', host: kestrel() },
   { upgrade: 'ion-cannon', host: kestrel() },
@@ -90,6 +98,6 @@ if (args.length) {
   for (const c of CASES.filter((x) => !only || only.includes(x.upgrade))) {
     const t0 = Date.now();
     const r = measure(c, games, seed0);
-    console.log(JSON.stringify({ upgrade: c.upgrade, cost: upgradeCost(c.upgrade, c.host), reference: !!c.reference, games, ...r, secs: (Date.now() - t0) / 1000 }));
+    console.log(JSON.stringify({ upgrade: c.upgrade, host: c.host.shipType, cost: upgradeCost(c.upgrade, c.host), reference: !!c.reference, games, ...r, secs: (Date.now() - t0) / 1000 }));
   }
 }

@@ -85,14 +85,15 @@ export const TRAINING: MissionDef[] = [
     intro: "Welcome to flight school, cadet. I'm Commander Ress. The drones out there shoot back, but only just. Fly the gates, then show me you can hit something.",
     briefing: [
       'Each round you plan a move for your ship in secret: tap your ship, tap a dot, press Set move. Then press Execute and every ship flies. After that, ships shoot at whatever is in their firing arc.',
-      'Blue moves are easy, white ones normal, and the number is the speed. Your firing arc is the cone in front of your ship, out to range 4.',
+      'Blue moves are easy, white ones normal, and the number is the speed. Your firing arc is the cone in front of your ship, out to range 3; your guns hit hardest at range 1-2.',
       'Fly through the two gates, then destroy both drones. They shoot back, but weakly.',
     ],
     ruleset: ATTACKS, obstacles: [],
     markers: [{ id: 'g1', label: '1', x: 457, y: 240, r: 26 }, { id: 'g2', label: '2', x: 560, y: 400, r: 26 }],
     player: [officer(cadet(457))],
-    // Slow, unshielded, agility-1 hulls with a single gun die: they shoot back, but barely.
-    enemy: [330, 600].map((x, i) => ({ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(x, i ? 700 : 660, S), name: `Drone ${i + 1}`, hull: 2, shields: 0, attack: 1, tags: ['drone'] })),
+    // Slow, unshielded, agility-1 hulls with a gun of 0: one die from the close-range bonus at range 1-2, none
+    // further out. They shoot back, but barely.
+    enemy: [330, 600].map((x, i) => ({ pilotId: 'rook-twelve', shipType: 'anvil', pose: at(x, i ? 700 : 660, S), name: `Drone ${i + 1}`, hull: 2, shields: 0, attack: 0, tags: ['drone'] })),
     enemyAi: 'trainer',
     objectives: [
       { id: 'course', label: 'Fly through both gates in order', kind: 'course', markers: ['g1', 'g2'] },
@@ -102,7 +103,7 @@ export const TRAINING: MissionDef[] = [
       tip({ roundStart: 1 }, 'Plan your move', '1. Tap your ship. 2. Tap a dot in front of it: the ghost shows where that maneuver ends. 3. Press <b>Set move</b> (or Enter). Picking a dot alone does nothing: the move must be set. 4. Press <b>Execute</b> to fly. Stuck? The 💡 button suggests a move.'),
       tip({ roundStart: 2 }, 'Line up a shot', 'When you pick a dot, the odds of hitting each drone from where you would end up appear over it. Stay out of the cone in front of a drone and it can\'t shoot you.'),
       tip({ first: 'attack' }, 'Shots and dodges', 'Each attack fires a few shots, each with about a 50% chance to hit. The target gets one dodge per point of agility, each with about a 38% chance to cancel a hit. Hits that get through damage shields first, then hull.'),
-      tip({ first: 'attacked' }, 'Under fire', 'A drone shot at you. Hits take your shields (●) first, then your hull (■). These drones fire one weak shot; real enemies hit much harder, which is what actions are for, next lesson.'),
+      tip({ first: 'attacked' }, 'Under fire', 'A drone shot at you. Hits take your shields (●) first, then your hull (■). These drones fire one weak shot, and only up close; real enemies hit much harder, which is what actions are for, next lesson.'),
     ],
     maxRounds: 14,
   },

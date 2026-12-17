@@ -15,21 +15,25 @@ const lineUp = (gap: number, upgrades: string[], defender = 'syl-ketch') => crea
 const weapons = (g: GameState) => legalTargets(g, g.ships[0]).map((t) => t.weapon ?? 'primary').sort();
 
 describe('which weapons can fire', () => {
-  it('torpedoes need a lock, a charge and range 2-3', () => {
-    const g = lineUp(150, ['proton-torpedoes']); // range 2
+  it('torpedoes need a lock, a charge and range 3-4', () => {
+    const g = lineUp(220, ['proton-torpedoes']); // range 3
     expect(weapons(g)).toEqual(['primary']); // no lock yet
     g.ships[0].lock = g.ships[1].id;
     expect(weapons(g)).toEqual(['primary', 'proton-torpedoes']);
     g.ships[0].upgrades.at(-1)!.charges = 0;
     expect(weapons(g)).toEqual(['primary']);
-    const close = lineUp(50, ['proton-torpedoes']); // range 1
+    const close = lineUp(150, ['proton-torpedoes']); // range 2
     close.ships[0].lock = close.ships[1].id;
     expect(weapons(close)).toEqual(['primary']);
+    const far = lineUp(300, ['proton-torpedoes']); // range 4: beyond the lasers, in torpedo range
+    far.ships[0].lock = far.ships[1].id;
+    expect(weapons(far)).toEqual(['proton-torpedoes']);
   });
 
-  it('rocket pods fire at range 1-2 without a lock', () => {
+  it('rocket pods fire at range 0-1 without a lock', () => {
     expect(weapons(lineUp(50, ['rocket-pods']))).toEqual(['primary', 'rocket-pods']);
-    expect(weapons(lineUp(250, ['rocket-pods']))).toEqual(['primary']); // range 3
+    expect(weapons(lineUp(0, ['rocket-pods']))).toEqual(['primary', 'rocket-pods']); // touching
+    expect(weapons(lineUp(150, ['rocket-pods']))).toEqual(['primary']); // range 2
   });
 
   it('secondary weapons get no range bonuses', () => {
@@ -37,9 +41,8 @@ describe('which weapons can fire', () => {
     const [a, d] = g.ships;
     const t = (weapon?: string, range = 2): TargetInfo => ({ targetId: d.id, arc: 'front', attack: 3, range, obstructed: false, bullseye: false, weapon });
     expect(attackDiceFor(a, t())).toBe(4);
-    expect(attackDiceFor(a, t('rocket-pods'))).toBe(3);
-    expect(defenseDiceFor(d, t(undefined, 4))).toBe(4); // the long-range defense die is for primary shots
-    expect(defenseDiceFor(d, t('proton-torpedoes', 4))).toBe(3);
+    expect(attackDiceFor(a, t('rocket-pods', 1))).toBe(3); // a weapon of attack 3: no close-range die
+    expect(attackDiceFor(a, t(undefined, 1))).toBe(4);
   });
 });
 
@@ -89,14 +92,14 @@ describe('firing ordnance', () => {
   });
 
   it('the attack command fires the chosen weapon', () => {
-    const g0 = lineUp(150, ['rocket-pods']);
+    const g0 = lineUp(50, ['rocket-pods']);
     const [a, d] = g0.ships;
     Object.assign(g0, { phase: 'engagement', queue: [a.id], queueIndex: 0, engagementInitiative: a.initiative });
     g0.pending = { kind: 'attack', playerId: 'a', shipId: a.id, targets: legalTargets(g0, a) };
     const g = apply(g0, { type: 'attack', playerId: 'a', targetId: d.id, weapon: 'rocket-pods' });
     const ev = g.log.find((e) => e.type === 'attack');
     expect(ev).toMatchObject({ weapon: 'rocket-pods' });
-    expect((ev as { attackRoll: unknown[] }).attackRoll).toHaveLength(3);
+    expect((ev as { attackRoll: unknown[] }).attackRoll).toHaveLength(4);
     expect(g.ships[0].upgrades.at(-1)!.charges).toBe(1);
     expect(() => apply(g0, { type: 'attack', playerId: 'a', targetId: d.id, weapon: 'proton-torpedoes' })).toThrow('Illegal target');
   });

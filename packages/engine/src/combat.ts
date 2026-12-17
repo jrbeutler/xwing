@@ -11,12 +11,6 @@ import { AttackFacts, attackEffects, diceDelta, diceSources, payFor, runTriggers
 import { rulesOf } from './rules';
 import type { ArcName, AttackFace, DefenseFace, GameState, Obstacle, ShipState, TargetInfo } from './types';
 
-/**
- * House rule: primary weapons roll one extra attack die at this range (the board game gives it at range 0-1).
- * Rewarding range 2 instead keeps fights from collapsing into knife-fights.
- */
-export const SWEET_SPOT_RANGE = 2;
-
 export const ATTACK_DIE: AttackFace[] = ['hit', 'hit', 'hit', 'crit', 'focus', 'focus', 'blank', 'blank'];
 export const DEFENSE_DIE: DefenseFace[] = ['evade', 'evade', 'evade', 'focus', 'focus', 'blank', 'blank', 'blank'];
 
@@ -26,21 +20,25 @@ export const shipPolygon = (s: ShipState, pose: Pose = s.pose) => basePolygon(po
 
 /**
  * The range rules in one place. `edges` are the far edge of each band in mm (range 1, 2, ...); primaries
- * reach the last one. `attack` / `defense` are the dice modifiers for a primary-weapon shot at each band
- * (0 = touching). Mutable so experiments can compare rule sets; the game uses the defaults.
+ * reach band `primaryMax` (the last band if unset). `attack` / `defense` are the dice modifiers for a
+ * primary-weapon shot at each band (0 = touching). Mutable so experiments can compare rule sets
+ * (scripts/ranges.ts); the game uses the defaults.
  *
- * House rules, four bands (the board game has three 10 cm bands with +1 attack die at range 0-1 and +1
- * defense die at range 3):
- *   range 1 (0-6 cm)    -1 attack die: too close to track the target
- *   range 2 (6-16 cm)   +1 attack die: the sweet spot
- *   range 3 (16-26 cm)  no modifier
- *   range 4 (26-36 cm)  +1 defense die: long range
- * In 200 AI-vs-AI games this cut range-1 shots from 21% to 9% versus the three-band rules.
+ * House rules, four even 9 cm bands, each with a weapon that is best there (the board game has three 10 cm
+ * bands with +1 attack die at range 0-1 and +1 defense die at range 3):
+ *   range 1 (0-9 cm)    lasers +1 attack die; Rocket Pods and the Autocannon (range 0-1, 0-2) hit hardest
+ *   range 2 (9-18 cm)   lasers +1 attack die; missiles start
+ *   range 3 (18-27 cm)  lasers plain; missiles, torpedoes and the Heavy Laser Cannon
+ *   range 4 (27-36 cm)  out of the lasers' reach: ordnance and the Heavy Laser Cannon only
+ * In 400 AI-vs-AI games against the earlier rules (-1 die at range 1, +1 at 2, +1 defense die at 4, ordnance
+ * at range 2-3), range-1 shots rose from 9% to about 30%, games that ran out of time fell from 29% to about
+ * 17%, and an ordnance-heavy squad went from losing to even against a gun-heavy one.
  */
 export const RANGE_RULES: { edges: number[]; attack: Record<number, number>; defense: Record<number, number>; primaryMax?: number } = {
-  edges: [60, 160, 260, 360],
-  attack: { 0: -1, 1: -1, [SWEET_SPOT_RANGE]: 1 },
-  defense: { 4: 1 },
+  edges: [90, 180, 270, 360],
+  attack: { 1: 1, 2: 1 },
+  defense: {},
+  primaryMax: 3,
 };
 /** Furthest range band (locks, and the measuring of every weapon). */
 export const maxRangeBand = () => RANGE_RULES.edges.length;

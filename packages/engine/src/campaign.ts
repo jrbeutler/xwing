@@ -240,7 +240,7 @@ const HAND_BUILT: Operation[] = [
     id: 'op-7', number: 7, title: 'Counterstrike',
     grant: {
       upgrades: [...units('autocannon', 2), 'patch-droid'],
-      note: 'Two Autocannons (Kestrels): each fires 2 dice at range 1-2 and the defender rolls 1 fewer dodge. A Patch Droid lets your Repair action fix any face-up damage card.',
+      note: 'Two Autocannons (Kestrels): each fires 4 dice at range 0-2 and the defender rolls 1 fewer dodge: the best gun up close. A Patch Droid lets your Repair action fix any face-up damage card.',
     },
     intro: '{officer}, the Syndicate is massing for a push. We hit them first, or we help those already caught in it.',
     missions: [

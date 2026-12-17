@@ -11,14 +11,14 @@ const K = 'kestrel', J = 'javelin';
 export const OP3: Operation = {
   id: 'op-3', number: 3, title: 'Long Reach',
   intro: 'The raiders have learned to keep their distance, {officer}. So have we: the quartermaster found missile racks for the Javelins.',
-  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-3; each launcher holds 3.' },
+  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-4, even beyond your lasers' reach; each launcher holds 3.' },
   missions: [
     hunt({
       id: 'op3-pickets', number: 3, title: 'Picket Line', difficulty: 2, seed: 3301,
       summary: 'Knock out a line of raider pickets watching the lanes from open space.',
       stakes: 'Blind their pickets and the raiders lose sight of our convoys.',
       intro: 'Three pickets sit in open space where nothing can sneak up on them. Nothing needs to: lock on and fire from range.',
-      briefing: ['Destroy the three pickets. There is little cover out here: lock on early and use your missiles at range 2-3.'],
+      briefing: ['Destroy the three pickets. There is little cover out here: lock on early and use your missiles at range 2-4, before your lasers can reach.'],
       hulls: [K, J], enemy: ['wasp', 'wasp', 'javelin'], obstacles: { asteroid: 1 },
       outcome: {
         win: { grant: { upgrades: ['concussion-missiles'], note: 'A picket\'s missile rack, still loaded.' }, flags: ['pickets-down'], text: 'The pickets are gone. For a while the raiders will not see us coming.' },
@@ -54,7 +54,7 @@ export const OP3: Operation = {
 export const OP4: Operation = {
   id: 'op-4', number: 4, title: 'Heavy Metal',
   intro: 'The Syndicate has brought a gunship into the Reach, {officer}. Lasers will not crack it. Torpedoes will.',
-  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 2-3: 4 dice, and one hit always becomes a crit. Two shots each.' },
+  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 3-4, where your lasers can't reach: 4 dice, and one hit always becomes a crit. Two shots each.' },
   missions: [
     strike({
       id: 'op4-ironjaw', number: 4, title: 'Ironjaw', difficulty: 2, seed: 3401, target: { hull: 'bulwark', name: 'Ironjaw' },
@@ -146,7 +146,7 @@ export const OP6: Operation = {
   intro: 'There is an old battlefield at the edge of the Reach, {officer}, all wrecks and debris. The raiders strip it for parts. So can we.',
   grant: {
     upgrades: [...units('rocket-pods', 2), 'collision-scanner'],
-    note: 'Two Rocket Pods (Javelins) fire at range 1-2 with no lock needed. A Collision Scanner (Javelins) means touching an obstacle never costs you your action.',
+    note: 'Two Rocket Pods (Javelins) fire 4 dice at point-blank range (0-1) with no lock needed. A Collision Scanner (Javelins) means touching an obstacle never costs you your action.',
   },
   missions: [
     defend({

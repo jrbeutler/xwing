@@ -2,7 +2,7 @@
 // mission can be played to a result (the AI flying both sides, the player's side drawn to its objectives).
 import { describe, expect, it } from 'vitest';
 import { aiDecide } from '../src/index';
-import { legalTargets } from '../src/combat';
+import { attackDiceFor, legalTargets } from '../src/combat';
 import { actionOptions, apply, legalDial, maneuverFor, viewFor } from '../src/game';
 import { touchesMarker } from '../src/mission';
 import { isSpecialManeuver } from '../src/rules';
@@ -35,13 +35,14 @@ describe('rulesets', () => {
     expect(g.mission!.ruleset.attacks).toBe(true);
   });
 
-  it('mission 1\'s drones shoot back with a single gun die and never take actions', () => {
+  it('mission 1\'s drones shoot back with a single gun die, only up close, and never take actions', () => {
     const g = missionGame(mission('training-1'), 1);
     const [cadet, drone] = g.ships;
-    // Put the cadet dead ahead of a drone at range 3 (no range bonus): it shoots with 1 die, not the Anvil's 2.
-    cadet.pose = { x: drone.pose.x, y: drone.pose.y - 250, h: Math.PI / 2 };
+    // Put the cadet dead ahead of a drone at range 2: its gun of 0 rolls the close-range die only, not the Anvil's 3.
+    cadet.pose = { x: drone.pose.x, y: drone.pose.y - 150, h: Math.PI / 2 };
     const t = legalTargets(g, drone).find((x) => x.targetId === cadet.id)!;
-    expect(t.attack).toBe(1);
+    expect(t.attack).toBe(0);
+    expect(attackDiceFor(drone, t)).toBe(1);
     expect(g.mission!.ai.p2).toBe('trainer');
     let s = g;
     for (let n = 0; n < 400 && s.round < 4 && s.phase !== 'over'; n++) {
