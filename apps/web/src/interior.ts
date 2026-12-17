@@ -7,6 +7,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SHIP_TYPES, UPGRADES, withHangar, type CampaignProgress, type HangarShip } from '@xw/engine';
 import { buildShip } from './visuals';
@@ -60,8 +61,11 @@ const report = (what: unknown) => { hint.textContent = `Problem: ${what instance
 addEventListener('error', (e) => report(e.error ?? e.message));
 addEventListener('unhandledrejection', (e) => report(e.reason));
 
+/** Phones and tablets: lighter shadows and a lower pixel ratio. */
+const handheld = matchMedia('(pointer: coarse)').matches || Math.min(window.screen.width, window.screen.height) < 600;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, handheld ? 1.5 : 2));
+renderer.debug.onShaderError = () => report('a shader would not compile on this device');
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
@@ -77,11 +81,28 @@ scene.environmentIntensity = 0.22;
 pmrem.dispose();
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 600);
-const HOME = { pos: new THREE.Vector3(0, 7.5, 38), at: new THREE.Vector3(0, 7.5, -20) };
+/** Where the camera rests, by the shape of the screen: wide, square-ish, or a phone held upright. */
+type Shape = 'wide' | 'square' | 'tall';
+const HOMES: Record<Shape, { pos: THREE.Vector3; at: THREE.Vector3; fov: number }> = {
+  wide: { pos: new THREE.Vector3(0, 8, 34), at: new THREE.Vector3(0, 7, -20), fov: 50 },
+  square: { pos: new THREE.Vector3(0, 10, 42), at: new THREE.Vector3(0, 6.5, -20), fov: 56 },
+  tall: { pos: new THREE.Vector3(0, 12, 42), at: new THREE.Vector3(0, 6.5, -8), fov: 62 },
+};
+let shape: Shape = 'wide';
+const HOME = { pos: HOMES.wide.pos.clone(), at: HOMES.wide.at.clone() };
 
 const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
 const composer = new EffectComposer(renderer, rt);
 composer.addPass(new RenderPass(scene, camera));
+// Clamp HDR and drop NaN/Inf before bloom (as the battle view does): on some GPUs one bad pixel otherwise
+// spreads through the bloom's downsampling until the whole frame is black.
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() { vec4 c = texture2D(tDiffuse, vUv); bool nan = !(c.r >= -1.0 && c.g >= -1.0 && c.b >= -1.0);
+      gl_FragColor = vec4(nan ? vec3(0.0) : clamp(c.rgb, 0.0, 32.0), 1.0); }`,
+}));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.82);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -163,7 +184,7 @@ function sign(text: string, color: string, w: number, x: number, y: number, z: n
 
 // ---------------------------------------------------------------- the hangar shell
 
-const W = 32, BACK = -20, FRONT = 40, H = 27, DOOR = 13, DOOR_H = 13.5;
+const W = 24, BACK = -20, FRONT = 40, H = 27, DOOR = 8.5, DOOR_H = 13.5;
 
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * 2, FRONT - BACK), deck);
 floor.rotation.x = -Math.PI / 2; floor.position.z = (FRONT + BACK) / 2; floor.receiveShadow = true; scene.add(floor);
@@ -175,7 +196,7 @@ for (const x of [-DOOR + 1, DOOR - 1]) box(0.4, 0.02, 20, glow(0xffb347, 0.9), x
 // center's window sits above the door
 const back = (x0: number, x1: number, y0: number, y1: number) =>
   box(x1 - x0, y1 - y0, 1.2, wallMat((x1 - x0) / 8, (y1 - y0) / 8), (x0 + x1) / 2, (y0 + y1) / 2, BACK);
-const ROOMWIN = { x0: 17, x1: 28, y0: 8, y1: 13.8 }, CMD = { x0: -10, x1: 10, y0: 16, y1: 22 };
+const ROOMWIN = { x0: 11, x1: 20, y0: 8, y1: 13.8 }, CMD = { x0: -7, x1: 7, y0: 16, y1: 22 };
 back(-W, -ROOMWIN.x1, 0, H); back(ROOMWIN.x1, W, 0, H);
 for (const s of [-1, 1]) {
   const [a, b] = s < 0 ? [-ROOMWIN.x0, -DOOR] : [DOOR, ROOMWIN.x0];
@@ -205,7 +226,7 @@ const ceil = box(W * 2, 1, FRONT - BACK, wallMat(8, 8), 0, H, (FRONT + BACK) / 2
 ceil.castShadow = false;
 for (let z = BACK + 4; z < FRONT; z += 8) {
   box(W * 2, 1.6, 1.2, darkSteel, 0, H - 1.2, z);
-  for (const x of [-18, 0, 18]) box(9, 0.18, 0.7, glow(0xdfeaff, 2.4), x, H - 2.1, z);
+  for (const x of [-14, 0, 14]) box(9, 0.18, 0.7, glow(0xdfeaff, 2.4), x, H - 2.1, z);
 }
 // door frame: heavy pillars with beacon lights
 for (const s of [-1, 1]) {
@@ -278,7 +299,7 @@ const space = new THREE.Group(); scene.add(space);
         gl_FragColor = vec4(col*(l*1.25 + .02) + vec3(.35,.6,1.)*rim*(l*1.6+.08), 1.);
       }`,
   }));
-  planet.position.set(55, -35, -230); space.add(planet);
+  planet.position.set(30, -32, -230); space.add(planet);
   // the force field across the door
   const field = new THREE.Mesh(new THREE.PlaneGeometry(DOOR * 2, DOOR_H), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -400,36 +421,53 @@ sign('BAY 1', '#57c7ff', 5, 0, DOOR_H + 0.45, BACK + 2.05);
     }), roughness: 0.85, metalness: 0.2,
   });
   const stack = (x: number, z: number, n: number, r = 0) => { for (let i = 0; i < n; i++) box(2, 2, 2, crate, x + (i === 2 ? 1 : 0), 1 + (i === 2 ? 2 : 0), z + (i === 1 ? 2.1 : 0), scene).rotation.y = r; };
-  stack(-27, -12, 3); stack(26.5, 14, 2, 0.1); stack(-27.5, 22, 2);
-  for (const [x, z] of [[24, -9], [25.6, -9]]) { cyl(0.8, 0.8, 3.2, new THREE.MeshStandardMaterial({ color: 0x8c2f2a, roughness: 0.5, metalness: 0.5 }), x, 1.6, z); cyl(0.3, 0.3, 0.4, steel, x, 3.4, z); }
+  stack(-W + 3.5, -12, 3); stack(W - 4.5, 16, 2, 0.1); stack(-W + 3, 22, 2);
+  for (const [x, z] of [[W - 7, -9], [W - 5.4, -9]]) { cyl(0.8, 0.8, 3.2, new THREE.MeshStandardMaterial({ color: 0x8c2f2a, roughness: 0.5, metalness: 0.5 }), x, 1.6, z); cyl(0.3, 0.3, 0.4, steel, x, 3.4, z); }
   // a fuel line snaking from the wall
-  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-W + 1, 0.2, 6), new THREE.Vector3(-22, 0.2, 7), new THREE.Vector3(-17, 0.2, 4), new THREE.Vector3(-14, 0.4, 2)]);
+  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-W + 1, 0.2, 26), new THREE.Vector3(-W + 5, 0.2, 27), new THREE.Vector3(-W + 8, 0.2, 24), new THREE.Vector3(-W + 9, 0.4, 21)]);
   scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.18, 10), new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.6 })));
 }
 
 // ---------------------------------------------------------------- ships on their pads
 
 const shipGroups: { model: THREE.Object3D; y: number; phase: number }[] = [];
-const padXs = hulls.length === 1 ? [0] : hulls.length === 2 ? [-8, 8] : hulls.length === 3 ? [-13.5, 0, 13.5] : [-19, -6.5, 6.5, 19];
+/** Each hull's bay (pad, light, ship) and its label, moved as one when the screen changes shape. */
+const bays: { group: THREE.Group; holder: THREE.Object3D; pick: Pickable }[] = [];
+const R_PAD = 5.6;
+
+/** Where the pads go: a row across a wide screen; two rows, staggered, on a phone held upright. */
+function padSpots(n: number, s: Shape): [number, number][] {
+  if (s === 'tall') return n === 1 ? [[0, 8]] : n === 2 ? [[0, 2], [0, 15]] : n === 3 ? [[-6, 2], [6, 2], [0, 15]] : [[-6, 1], [6, 1], [-6, 14], [6, 14]];
+  return n === 1 ? [[0, 9]] : n === 2 ? [[-7, 9], [7, 9]] : n === 3 ? [[-12, 9], [0, 9], [12, 9]] : [[-16.5, 9], [-5.5, 9], [5.5, 9], [16.5, 9]];
+}
+function layoutBays() {
+  const spots = padSpots(bays.length, shape);
+  bays.forEach((b, i) => {
+    const [x, z] = spots[i];
+    b.group.position.set(x, 0, z);
+    b.holder.rotation.y = -Math.PI / 2 + (x === 0 ? 0.6 : x < 0 ? 0.85 : -0.85);
+    b.pick.anchor.set(x, 0.3, z + R_PAD + 0.4);
+  });
+}
 
 function placeShips() { hulls.forEach((hull, i) => {
-  const x = padXs[i], z = 9;
-  const pad = new THREE.Group(); pad.position.set(x, 0, z); scene.add(pad);
-  cyl(6.4, 6.7, 0.3, darkSteel, 0, 0.15, 0, pad, 64);
-  cyl(5.4, 5.4, 0.04, steel, 0, 0.32, 0, pad, 64);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(6.1, 0.07, 8, 96), glow(TEAM, 1.2)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.32; pad.add(ring);
-  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; box(0.6, 0.06, 0.25, glow(0xffb347, 1.6), Math.cos(a) * 5.7, 0.33, Math.sin(a) * 5.7, pad).rotation.y = -a; }
+  const bay = new THREE.Group(); scene.add(bay);
+  const pad = new THREE.Group(); bay.add(pad);
+  cyl(R_PAD, R_PAD + 0.3, 0.3, darkSteel, 0, 0.15, 0, pad, 64);
+  cyl(R_PAD - 1, R_PAD - 1, 0.04, steel, 0, 0.32, 0, pad, 64);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(R_PAD - 0.3, 0.07, 8, 96), glow(TEAM, 1.2)); ring.rotation.x = Math.PI / 2; ring.position.y = 0.32; pad.add(ring);
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; box(0.6, 0.06, 0.25, glow(0xffb347, 1.6), Math.cos(a) * (R_PAD - 0.7), 0.33, Math.sin(a) * (R_PAD - 0.7), pad).rotation.y = -a; }
   // docking cradle: two arms that hold the ship
   for (const s of [-1, 1]) { box(0.6, 1.8, 0.6, steel, s * 1.6, 1.2, 0, pad); box(0.5, 0.3, 1.8, darkSteel, s * 1.6, 2.1, 0, pad); }
   // the overhead light
   const spot = new THREE.SpotLight(0xe8f1ff, 420, 40, 0.42, 0.55, 1.4);
-  spot.position.set(x, H - 2.5, z + 2); spot.target.position.set(x, 0, z);
-  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
-  scene.add(spot, spot.target);
-  box(2, 0.6, 2, darkSteel, x, H - 2.4, z + 2);
-  cyl(0.8, 0.8, 0.05, glow(0xe8f1ff, 3), x, H - 2.72, z + 2);
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 10, H - 3, 48, 1, true), coneMat);
-  cone.position.set(x, (H - 3) / 2, z + 1.4); scene.add(cone);
+  spot.position.set(0, H - 2.5, 2); spot.target.position.set(0, 0, 0);
+  spot.castShadow = true; spot.shadow.mapSize.setScalar(handheld ? 512 : 1024); spot.shadow.bias = -0.0004; spot.shadow.radius = 4;
+  bay.add(spot, spot.target);
+  box(2, 0.6, 2, darkSteel, 0, H - 2.4, 2, bay);
+  cyl(0.8, 0.8, 0.05, glow(0xe8f1ff, 3), 0, H - 2.72, 2, bay);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.8, R_PAD + 3, H - 3, 48, 1, true), coneMat);
+  cone.position.set(0, (H - 3) / 2, 1.4); bay.add(cone);
 
   const { model } = buildShip(hull, TEAM, 'blue');
   model.traverse((o) => {
@@ -438,31 +476,32 @@ function placeShips() { hulls.forEach((hull, i) => {
     if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
   });
   const holder = new THREE.Group(); holder.add(model);
-  // scale to a hangar size from the hull's real length, and face the ship toward the viewer a little
+  // scale to a hangar size from the hull's real length
   const box3 = new THREE.Box3();
   model.updateMatrixWorld(true);
   model.traverse((o) => { if ((o as THREE.Mesh).isMesh) box3.expandByObject(o); });
   const size = box3.getSize(new THREE.Vector3()), centre = box3.getCenter(new THREE.Vector3());
-  const length = THREE.MathUtils.clamp(SHIP_TYPES[hull].lengthM * 0.8, 8, 13);
+  const length = THREE.MathUtils.clamp(SHIP_TYPES[hull].lengthM * 0.7, 7.5, 11);
   const k = length / Math.max(size.x, 0.001);
   model.position.copy(centre).multiplyScalar(-k); model.scale.setScalar(k);
   const lift = 2.3 + size.y * k / 2;
-  holder.position.set(x, lift, z);
-  holder.rotation.y = -Math.PI / 2 + (x === 0 ? 0.6 : x < 0 ? 0.85 : -0.85);
-  scene.add(holder);
+  holder.position.set(0, lift, 0);
+  bay.add(holder);
   shipGroups.push({ model: holder, y: lift, phase: i * 1.7 });
 
   const fitted = ships.filter((s) => s.hull === hull);
   const meshes: THREE.Object3D[] = [];
   holder.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
   meshes.push(pad.children[0]);
-  pickables.push({
+  const pick: Pickable = {
     room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `&times;${fitted.length}` : undefined,
-    anchor: new THREE.Vector3(x, 0.3, z + 6.4),
+    anchor: new THREE.Vector3(),
     lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(4); spot.intensity = 650; },
     drop: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(1.2); spot.intensity = 420; },
-  });
-}); }
+  };
+  pickables.push(pick);
+  bays.push({ group: bay, holder, pick });
+}); layoutBays(); }
 
 // ---------------------------------------------------------------- labels, hover and click
 
@@ -509,7 +548,12 @@ const goal = { pos: HOME.pos.clone(), at: HOME.at.clone() };
 function openRoom(p: Pickable) {
   open?.drop(); open = p; p.lift();
   const a = p.anchor;
-  if (p.room === 'bay') { goal.at.set(a.x + 3.5, 2.5, a.z - 7); goal.pos.set(a.x * 0.8 + 2, 7, a.z + 11); }
+  const tall = shape === 'tall';
+  if (p.room === 'bay') {
+    const c = new THREE.Vector3(a.x, 0, a.z - R_PAD - 0.4);
+    if (tall) { goal.at.set(c.x, -4, c.z + 5); goal.pos.set(c.x * 0.6, 14, c.z + 19); }
+    else { goal.at.set(c.x + 3.5, 2.5, c.z - 1); goal.pos.set(c.x * 0.8 + 2, 7, c.z + 17); }
+  } else if (tall) { goal.at.set(a.x, a.y - 10, BACK); goal.pos.set(a.x * 0.9, a.y - 2, BACK + 22); }
   else { goal.at.set(a.x, a.y - 3, BACK); goal.pos.set(a.x * 0.8, a.y + 0.5, BACK + 22); }
   panel.hidden = false; root.classList.add('open');
   body.innerHTML = menu(p);
@@ -551,11 +595,19 @@ function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false); composer.setSize(w, h); bloom.setSize(w, h);
   camera.aspect = w / h;
-  camera.fov = w / h < 1 ? 72 : w / h < 1.4 ? 58 : 50;
+  const next: Shape = w / h < 0.8 ? 'tall' : w / h < 1.25 ? 'square' : 'wide';
+  if (next !== shape) {
+    shape = next;
+    HOME.pos.copy(HOMES[shape].pos); HOME.at.copy(HOMES[shape].at);
+    layoutBays();
+    if (open) openRoom(open); else { goal.pos.copy(HOME.pos); goal.at.copy(HOME.at); }
+  }
+  camera.fov = HOMES[shape].fov;
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
 resize();
+camPos.copy(goal.pos); camAt.copy(goal.at); // start at rest, not gliding in
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const v = new THREE.Vector3();
@@ -575,11 +627,12 @@ function frame(t: number) {
   tagEls.forEach((el, i) => {
     const p = pickables[i];
     v.copy(p.anchor).project(camera);
-    el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
+    const half = el.offsetWidth / 2 + 6; // keep the whole label on screen
+    el.style.transform = `translate(${THREE.MathUtils.clamp(((v.x + 1) / 2) * w, half, w - half)}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
     el.classList.toggle('on', p === hover || p === open);
-    el.classList.toggle('dim', !!open && p !== open);
+    el.classList.toggle('dim', !!open); // the open room's name is on its menu
   });
-  composer.render(dt);
+  try { composer.render(dt); } catch (e) { report(e); renderer.render(scene, camera); }
   requestAnimationFrame(frame);
 }
 // the ships go on their pads once the real models have loaded (the built-in stand-ins if they fail)

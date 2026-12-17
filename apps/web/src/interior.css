@@ -2,8 +2,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #020308; color: #e9eef5; font: 16px/1.5 Barlow, system-ui, sans-serif; overflow: hidden; }
 #interior { position: fixed; inset: 0; display: flex; }
-.ix-stage { position: relative; flex: 1; min-width: 0; }
-.ix-stage canvas { display: block; width: 100%; height: 100%; }
+.ix-stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.ix-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .ix-head { position: absolute; top: 0; left: 0; right: 0; padding: max(18px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 40px max(24px, env(safe-area-inset-left));
   background: linear-gradient(#020308cc, #02030800); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
 .ix-head h1 { font: 700 clamp(22px, 3vw, 34px)/1.05 Oxanium, system-ui, sans-serif; margin: 0; letter-spacing: .02em; }
@@ -40,7 +40,12 @@ html, body { margin: 0; height: 100%; background: #020308; color: #e9eef5; font:
 .ix-steps li { font: 600 13px Oxanium, sans-serif; padding: 5px 10px; border-radius: 6px; background: #141c27; color: #8c98aa; }
 .ix-steps li.now { background: #4fe3d0; color: #04211d; }
 @media (max-width: 760px) {
-  #interior { flex-direction: column; }
-  .ix-panel { width: 100%; max-height: 55%; border-left: 0; border-top: 1px solid #223040; }
+  /* on a phone the menu is a sheet over the lower half; the camera keeps the room in the upper half */
+  .ix-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-left: 0; border-top: 1px solid #223040;
+    border-radius: 16px 16px 0 0; padding: 18px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .ix-panel h2 { font-size: 22px; }
+  .ix-tag { font-size: 12.5px; padding: 4px 9px; min-height: 30px; gap: 6px; }
+  .ix-tag b { font-size: 12.5px; }
+  .ix-head { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
 }
 .ix-hint.bad { color: #ffb3b3; background: rgba(40,8,10,.85); padding: 8px 14px; border-radius: 8px; max-width: 90%; white-space: normal; text-align: center; }
