@@ -74,7 +74,7 @@ stage.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020308);
-scene.fog = new THREE.FogExp2(0x04070c, 0.0045);
+scene.fog = new THREE.FogExp2(0x04070c, 0.003);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.22;
@@ -103,7 +103,7 @@ composer.addPass(new ShaderPass({
     void main() { vec4 c = texture2D(tDiffuse, vUv); bool nan = !(c.r >= -1.0 && c.g >= -1.0 && c.b >= -1.0);
       gl_FragColor = vec4(nan ? vec3(0.0) : clamp(c.rgb, 0.0, 32.0), 1.0); }`,
 }));
-const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.4, 0.92);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -219,9 +219,9 @@ for (const s of [-1, 1]) {
 }
 const ceil = box(W * 2, 1, FRONT - BACK, wallMat(8, 8), 0, H, (FRONT + BACK) / 2);
 ceil.castShadow = false;
-for (let z = BACK + 4; z < FRONT; z += 8) {
+for (let z = BACK + 12; z < FRONT; z += 8) {
   box(W * 2, 1.6, 1.2, darkSteel, 0, H - 1.2, z);
-  for (const x of [-14, 0, 14]) box(9, 0.18, 0.7, glow(0xdfeaff, 2.4), x, H - 2.1, z);
+  for (const x of [-14, 0, 14]) box(9, 0.18, 0.7, glow(0xdfeaff, 1.7), x, H - 2.1, z);
 }
 // door frame: heavy pillars with beacon lights
 for (const s of [-1, 1]) {
@@ -321,7 +321,7 @@ const coneMat = new THREE.ShaderMaterial({
   vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
     void main(){ vUv = uv; vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
   fragmentShader: `uniform vec3 c; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-    void main(){ float f = pow(abs(dot(vN, vV)), 2.5); gl_FragColor = vec4(c*f*pow(vUv.y, 1.6)*.09, 1.); }`,
+    void main(){ float f = pow(abs(dot(vN, vV)), 2.5); gl_FragColor = vec4(c*f*pow(vUv.y, 1.6)*(1. - smoothstep(.55, .95, vUv.y))*.06, 1.); }`,
 });
 
 // ---------------------------------------------------------------- the rooms behind the windows
@@ -332,13 +332,13 @@ const pickables: Pickable[] = [];
 function roomBehind(room: Room, win: { x0: number; x1: number; y0: number; y1: number }, light: number, label: string, badge: string | undefined, dress: (g: THREE.Group, w: number, h: number) => void) {
   const w = win.x1 - win.x0, h = win.y1 - win.y0, d = 7;
   const g = new THREE.Group(); g.position.set((win.x0 + win.x1) / 2, win.y0, BACK - 0.6); scene.add(g);
-  const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: 0x2a313c, roughness: 0.8, metalness: 0.3, side: THREE.BackSide }));
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.8, metalness: 0.3, side: THREE.BackSide }));
   shell.position.set(0, h / 2, -d / 2); shell.receiveShadow = true; g.add(shell);
   const inner = new THREE.PointLight(light, 30, 14, 1.4); inner.position.set(0, h - 1, -d / 2 + 1); g.add(inner);
   box(w - 0.4, 0.12, 0.3, glow(light, 2.5), 0, h - 0.25, -d + 0.3, g);
   dress(g, w, h);
   // glass and a frame
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: 0x0c1824, metalness: 1, roughness: 0.05, transparent: true, opacity: 0.22 }));
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color: 0x0c1824, metalness: 0, roughness: 0.1, transparent: true, opacity: 0.08, envMapIntensity: 0.15, depthWrite: false }));
   glass.position.set(0, h / 2, 0.1); g.add(glass);
   const frameM = steel;
   box(w + 0.8, 0.5, 0.8, frameM, 0, -0.1, 0.4, g); box(w + 0.8, 0.5, 0.8, frameM, 0, h + 0.1, 0.4, g);
@@ -484,7 +484,7 @@ function placeShips() { hulls.forEach((hull, i) => {
   holder.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
   meshes.push(pad.children[0]);
   const pick: Pickable = {
-    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: `&times;${fitted.length}`,
+    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `&times;${fitted.length}` : undefined,
     anchor: new THREE.Vector3(),
     lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(2); spot.intensity = 470; },
     drop: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(1.2); spot.intensity = 420; },
@@ -499,7 +499,7 @@ function placeShips() { hulls.forEach((hull, i) => {
 const SHORT: Partial<Record<Room, string>> = { crew: 'Crew', med: 'Med bay', cmd: 'Command' };
 let tagEls: HTMLElement[] = [];
 function placeTags() {
-  tagsEl.innerHTML = pickables.map((p, i) => `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${p.badge ? `<i>${p.badge}</i>` : ''}</button>`).join('');
+  tagsEl.innerHTML = pickables.map((p, i) => `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}${p.badge ? '' : ' solo'}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${p.badge ? `<i>${p.badge}</i>` : ''}</button>`).join('');
   tagEls = Array.from(tagsEl.children) as HTMLElement[];
 }
 

@@ -21,6 +21,8 @@ html, body { margin: 0; height: 100%; background: #020308; color: #e9eef5; font:
 /* a ship's tag shows only how many the squadron has, until the ship is chosen */
 .ix-tag.ship { padding: 5px 7px; min-height: 0; } .ix-tag.ship b { display: none; }
 .ix-tag.ship.picked { padding: 6px 12px; } .ix-tag.ship.picked b { display: inline; }
+/* a single ship has no count to show: its tag appears only when it is chosen */
+.ix-tag.ship.solo:not(.picked) { display: none; }
 .ix-tag.on { border-color: #57c7ff; background: rgba(10, 30, 46, .88); }
 .ix-tag.dim { opacity: 0; pointer-events: none; }
 .ix-tag:focus-visible { outline: 2px solid #a9f2e8; outline-offset: 2px; }
