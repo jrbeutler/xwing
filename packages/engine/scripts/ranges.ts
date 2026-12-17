@@ -26,7 +26,7 @@ const LONG_REACH: Reach = {
   ...NOW_REACH, 'proton-torpedoes': [3, 4], 'ion-torpedoes': [3, 4], 'concussion-missiles': [2, 4], 'heavy-laser-cannon': [3, 4],
 };
 
-interface Variant { note: string; attack: Record<number, number>; defense: Record<number, number>; primaryMax?: number; reach: Reach; ai: 'fixed' | 'derived' }
+interface Variant { note: string; edges?: number[]; attack: Record<number, number>; defense: Record<number, number>; primaryMax?: number; reach: Reach; ai: 'fixed' | 'derived' }
 const NOW = { attack: { 0: -1, 1: -1, 2: 1 }, defense: { 4: 1 } };
 const CLOSE = { attack: { 1: 1, 2: 1 }, defense: {}, primaryMax: 3 };
 export const VARIANTS: Record<string, Variant> = {
@@ -35,10 +35,13 @@ export const VARIANTS: Record<string, Variant> = {
   'long-ordnance': { note: 'Current lasers; torpedoes 3-4, missiles 2-4, heavy laser 3-4', ...NOW, reach: LONG_REACH, ai: 'derived' },
   'close-lasers': { note: 'Lasers +1 at range 1-2, none at 3, out of reach at 4; long ordnance', ...CLOSE, reach: LONG_REACH, ai: 'derived' },
   'close-lasers-r4': { note: 'Lasers +1 at 1-2, none at 3, -1 at 4; long ordnance', attack: { 1: 1, 2: 1, 4: -1 }, defense: {}, reach: LONG_REACH, ai: 'derived' },
+  'close-even': { note: 'close-lasers with four even 9 cm bands (range 1 deeper)', edges: [90, 180, 270, 360], ...CLOSE, reach: LONG_REACH, ai: 'derived' },
+  'falloff-even': { note: 'falloff with four even 9 cm bands', edges: [90, 180, 270, 360], attack: { 1: 1, 3: -1 }, defense: {}, primaryMax: 3, reach: LONG_REACH, ai: 'derived' },
   falloff: { note: 'Lasers +1 at 1, none at 2, -1 at 3, out of reach at 4; long ordnance', attack: { 1: 1, 3: -1 }, defense: {}, primaryMax: 3, reach: LONG_REACH, ai: 'derived' },
 };
 
 function useVariant(v: Variant) {
+  if (v.edges) RANGE_RULES.edges = v.edges;
   RANGE_RULES.attack = v.attack;
   RANGE_RULES.defense = v.defense;
   RANGE_RULES.primaryMax = v.primaryMax;
