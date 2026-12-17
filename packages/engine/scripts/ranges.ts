@@ -17,7 +17,7 @@ const javelin = (u: string[] = []) => ship('lance-four', 'javelin', u);
 const wasp = (u: string[] = []) => ship('grunt-seven', 'wasp', u);
 
 /** Ordnance and cannon ranges as data, so a variant can rewrite them. */
-type Reach = Record<string, [number, number]>;
+type Reach = Record<string, [number, number] | [number, number, number]>;
 const NOW_REACH: Reach = {
   'proton-torpedoes': [2, 3], 'ion-torpedoes': [2, 3], 'concussion-missiles': [2, 3], 'rocket-pods': [1, 2],
   'heavy-laser-cannon': [2, 3], 'ion-cannon': [1, 3], autocannon: [1, 2],
@@ -37,6 +37,10 @@ export const VARIANTS: Record<string, Variant> = {
   'close-lasers-r4': { note: 'Lasers +1 at 1-2, none at 3, -1 at 4; long ordnance', attack: { 1: 1, 2: 1, 4: -1 }, defense: {}, reach: LONG_REACH, ai: 'derived' },
   'close-even': { note: 'close-lasers with four even 9 cm bands (range 1 deeper)', edges: [90, 180, 270, 360], ...CLOSE, reach: LONG_REACH, ai: 'derived' },
   'falloff-even': { note: 'falloff with four even 9 cm bands', edges: [90, 180, 270, 360], attack: { 1: 1, 3: -1 }, defense: {}, primaryMax: 3, reach: LONG_REACH, ai: 'derived' },
+  'close-even-guns': {
+    note: 'close-even, with close-range gear: Autocannon 3 dice at 0-2, Rocket Pods 4 dice at 0-1', edges: [90, 180, 270, 360], ...CLOSE,
+    reach: { ...LONG_REACH, autocannon: [0, 2, 3], 'rocket-pods': [0, 1, 4] }, ai: 'derived',
+  },
   falloff: { note: 'Lasers +1 at 1, none at 2, -1 at 3, out of reach at 4; long ordnance', attack: { 1: 1, 3: -1 }, defense: {}, primaryMax: 3, reach: LONG_REACH, ai: 'derived' },
 };
 
@@ -45,10 +49,11 @@ function useVariant(v: Variant) {
   RANGE_RULES.attack = v.attack;
   RANGE_RULES.defense = v.defense;
   RANGE_RULES.primaryMax = v.primaryMax;
-  for (const [id, [lo, hi]] of Object.entries(v.reach)) {
+  for (const [id, [lo, hi, attack]] of Object.entries(v.reach)) {
     const w = UPGRADES[id].weapon!;
     w.minRange = lo;
     w.maxRange = hi;
+    if (attack !== undefined) w.attack = attack;
   }
   RANGE_AI.mode = v.ai;
 }
