@@ -46,13 +46,19 @@ const root = document.getElementById('interior')!;
 root.innerHTML = `
   <div class="ix-stage"><div class="ix-tags"></div>
     <header class="ix-head"><h1>The Long Watch</h1><p>Squadron carrier &middot; ${sample ? 'sample squadron' : 'your squadron'}</p></header>
-    <p class="ix-hint">Choose a ship or a lit window</p>
+    <p class="ix-hint">Loading the hangar…</p>
   </div>
   <aside class="ix-panel" hidden><button class="ix-close" aria-label="Close">&times;</button><div class="ix-body"></div></aside>`;
 const stage = root.querySelector<HTMLElement>('.ix-stage')!;
 const tagsEl = root.querySelector<HTMLElement>('.ix-tags')!;
 const panel = root.querySelector<HTMLElement>('.ix-panel')!;
 const body = root.querySelector<HTMLElement>('.ix-body')!;
+
+const hint = root.querySelector<HTMLElement>('.ix-hint')!;
+// anything that goes wrong is shown on screen, so a blank view always says why
+const report = (what: unknown) => { hint.textContent = `Problem: ${what instanceof Error ? what.message : String(what)}`; hint.classList.add('bad'); };
+addEventListener('error', (e) => report(e.error ?? e.message));
+addEventListener('unhandledrejection', (e) => report(e.reason));
 
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -451,7 +457,7 @@ function placeShips() { hulls.forEach((hull, i) => {
   holder.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o); });
   meshes.push(pad.children[0]);
   pickables.push({
-    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `×${fitted.length}` : undefined,
+    room: 'bay', hull, hit: meshes, label: SHIP_TYPES[hull].name, badge: fitted.length > 1 ? `&times;${fitted.length}` : undefined,
     anchor: new THREE.Vector3(x, 0.3, z + 6.4),
     lift: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(4); spot.intensity = 650; },
     drop: () => { (ring.material as THREE.MeshBasicMaterial).color.set(TEAM).multiplyScalar(1.2); spot.intensity = 420; },
@@ -577,8 +583,9 @@ function frame(t: number) {
   requestAnimationFrame(frame);
 }
 // the ships go on their pads once the real models have loaded (the built-in stand-ins if they fail)
-void loadShipModels(renderer).finally(() => {
-  placeShips(); placeTags();
-  stage.classList.add('ready');
+// (at most ten seconds: then the built-in models stand in)
+const loaded = Promise.race([loadShipModels(renderer).catch(report), new Promise<void>((r) => setTimeout(r, 10000))]);
+void loaded.then(() => {
+  try { placeShips(); placeTags(); hint.textContent = 'Choose a ship or a lit window'; } catch (e) { report(e); }
 });
 requestAnimationFrame(frame);
