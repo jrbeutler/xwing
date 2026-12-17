@@ -41,6 +41,10 @@ export const VARIANTS: Record<string, Variant> = {
     note: 'close-even, with close-range gear: Autocannon 3 dice at 0-2, Rocket Pods 4 dice at 0-1', edges: [90, 180, 270, 360], ...CLOSE,
     reach: { ...LONG_REACH, autocannon: [0, 2, 3], 'rocket-pods': [0, 1, 4] }, ai: 'derived',
   },
+  'close-even-guns4': {
+    note: 'close-even-guns, Autocannon 4 dice at 0-2', edges: [90, 180, 270, 360], ...CLOSE,
+    reach: { ...LONG_REACH, autocannon: [0, 2, 4], 'rocket-pods': [0, 1, 4] }, ai: 'derived',
+  },
   falloff: { note: 'Lasers +1 at 1, none at 2, -1 at 3, out of reach at 4; long ordnance', attack: { 1: 1, 3: -1 }, defense: {}, primaryMax: 3, reach: LONG_REACH, ai: 'derived' },
 };
 
