@@ -1,0 +1,71 @@
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Barlow:wght@400;600&display=swap');
+/* The command ship: the campaign's home screen (commandShip.ts). Its menus reuse the game's own rows and buttons. */
+#command-ship { position: fixed; inset: 0; z-index: 21; display: flex; background: #020308; color: #e9eef5; font: 15px/1.5 Barlow, system-ui, sans-serif; }
+.ix-stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.ix-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.ix-head { position: absolute; top: 0; left: 0; right: 0; padding: max(18px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 40px max(24px, env(safe-area-inset-left));
+  background: linear-gradient(#020308cc, #02030800); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+.ix-head h1 { font: 700 clamp(22px, 3vw, 34px)/1.05 Oxanium, system-ui, sans-serif; margin: 0; letter-spacing: .02em; }
+.ix-head p { margin: 0; color: #8c98aa; }
+.ix-back { pointer-events: auto; font: 600 14px Barlow, sans-serif; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #2c3d52;
+  background: rgba(6, 12, 20, .72); color: #e9eef5; cursor: pointer; align-self: flex-start; }
+.ix-back:hover { border-color: #57c7ff; }
+.ix-head { flex-wrap: nowrap; align-items: flex-start; }
+.ix-hint { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; color: #8c98aa; font-size: 14px; pointer-events: none; transition: opacity .4s; }
+#command-ship.open .ix-hint { opacity: 0; }
+.ix-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ix-tag { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer;
+  font: 600 14px Barlow, sans-serif; color: #e9eef5; background: rgba(6, 12, 20, .72); border: 1px solid rgba(120, 170, 200, .35); border-radius: 6px;
+  padding: 6px 12px; min-height: 34px; backdrop-filter: blur(6px); transition: border-color .2s, background .2s, opacity .3s; }
+.ix-tag b { font: 700 14px Oxanium, sans-serif; letter-spacing: .02em; }
+.ix-tag .sm { display: none; }
+.ix-tag i { font-style: normal; font-size: 12px; font-weight: 700; background: #ff5d5d; color: #fff; border-radius: 999px; min-width: 20px; height: 20px; padding: 0 5px; display: grid; place-items: center; }
+.ix-tag.ship i { background: #57c7ff; color: #04131d; }
+/* a ship's tag shows only how many the squadron has, until the ship is chosen */
+.ix-tag.ship { padding: 5px 7px; min-height: 0; } .ix-tag.ship b { display: none; }
+.ix-tag.ship.picked { padding: 6px 12px; } .ix-tag.ship.picked b { display: inline; }
+/* a single ship has no count to show: its tag appears only when it is chosen */
+.ix-tag.ship.solo:not(.picked) { display: none; }
+.ix-tag.on { border-color: #57c7ff; background: rgba(10, 30, 46, .88); }
+.ix-tag.dim { opacity: 0; pointer-events: none; }
+.ix-tag:focus-visible { outline: 2px solid #a9f2e8; outline-offset: 2px; }
+.ix-panel { width: min(420px, 100%); background: rgba(9, 14, 22, .96); border-left: 1px solid #223040; overflow-y: auto; padding: 24px 24px 40px; position: relative; }
+.ix-close { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; border-radius: 8px; border: 1px solid #223040; background: #111a25; color: #e9eef5; font-size: 18px; cursor: pointer; }
+.ix-panel h2 { font: 700 28px/1.1 Oxanium, sans-serif; margin: 6px 56px 6px 0; }
+.ix-panel .lead { color: #8c98aa; margin: 0 0 18px; }
+.ix-panel h3 { font: 700 16px Oxanium, sans-serif; margin: 18px 0 8px; }
+.ix-panel .hint { font-size: 13px; }
+.ix-panel .pilot-list, .ix-panel .board { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ix-panel .board-card .go.mini { width: auto; padding: 10px 18px; }
+.ix-panel .ix-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ix-panel .ix-actions .opt.mini { min-height: 40px; padding: 8px 14px; }
+.ix-empty { color: #8c98aa; border: 1px dashed #223040; border-radius: 10px; padding: 14px 16px; }
+.ix-card { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: #111a25; border: 1px solid #223040; border-radius: 10px; padding: 14px 16px; margin: 0 0 12px; }
+.ix-card.pick { cursor: pointer; } .ix-card.pick:hover { border-color: #57c7ff; }
+.ix-card h3 { font: 700 18px Oxanium, sans-serif; margin: 0 0 2px; }
+.ix-card .meta { color: #8c98aa; font-size: 14px; margin: 4px 0; }
+.ix-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
+.ix-chips li { font-size: 13.5px; background: #1b2836; border-radius: 6px; padding: 3px 8px; }
+.ix-chips li.rw { background: #16352f; color: #a9f2e8; } .ix-chips li.none { color: #8c98aa; }
+.ix-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ix-btn { font: 600 15px Barlow, sans-serif; min-height: 44px; padding: 0 16px; margin-top: 12px; border-radius: 8px; border: 1px solid #57c7ff; background: #57c7ff; color: #04131d; cursor: pointer; }
+.ix-btn.ghost { background: transparent; color: #a9e1ff; }
+.ix-bar { height: 8px; border-radius: 4px; background: #1b2836; overflow: hidden; margin: 8px 0 2px; }
+.ix-bar i { display: block; height: 100%; background: #4fe3d0; } .ix-bar.hurt i { background: #ff5d5d; }
+.ix-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0 0 16px; }
+.ix-steps li { font: 600 13px Oxanium, sans-serif; padding: 5px 10px; border-radius: 6px; background: #141c27; color: #8c98aa; }
+.ix-steps li.now { background: #4fe3d0; color: #04211d; }
+@media (max-width: 760px) {
+  /* on a phone the menu is a sheet over the lower half; the camera keeps the room in the upper half */
+  .ix-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-left: 0; border-top: 1px solid #223040;
+    border-radius: 16px 16px 0 0; padding: 18px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .ix-panel h2 { font-size: 22px; }
+  .ix-tag { font-size: 12.5px; padding: 4px 9px; min-height: 30px; gap: 6px; }
+  .ix-tag b { font-size: 12.5px; }
+  .ix-tag .lg:has(+ .sm) { display: none; } .ix-tag .sm { display: inline; }
+  .ix-head { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+}
+.ix-hint.bad { color: #ffb3b3; background: rgba(40,8,10,.85); padding: 8px 14px; border-radius: 8px; max-width: 90%; white-space: normal; text-align: center; }
+.ix-panel .ship-name { display: flex; align-items: center; gap: 8px; }
+.ix-panel .ship-name input { flex: 1; min-width: 0; font: 700 16px Oxanium, sans-serif; color: #e9eef5; background: #0c141e; border: 1px solid #223040; border-radius: 6px; padding: 6px 10px; min-height: 40px; }
+.ix-panel .ship-name input:focus { outline: none; border-color: #57c7ff; }

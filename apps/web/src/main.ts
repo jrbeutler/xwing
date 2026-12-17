@@ -213,7 +213,7 @@ function quickBattle() {
 
 function showCampaign() {
   hideFinale();
-  openCampaign({ train: briefMission, fly: flyMission, back: showStart });
+  openCampaign({ train: briefMission, fly: flyMission, back: showStart, deck: (on) => { scene.paused = on; } });
 }
 
 /** A training mission's briefing. */
@@ -1755,7 +1755,7 @@ function pilotReportHtml(report: PilotReport[]) {
     : 'lost: life support ran out before the medic got there';
   const shipLost = (r: PilotReport) => (r.shipId && (r.outcome === 'rescued' || r.outcome === 'lost' || r.outcome === 'captured') ? ' · their ship is lost' : '');
   return `<ul class="pilot-report">${report.map((r) => `<li class="${r.outcome === 'lost' || r.outcome === 'captured' ? 'down' : r.outcome}"><b>${esc(r.name)}</b> <span class="hint">${fate(r)}${shipLost(r)}${r.kills ? ` · ${r.kills} kill${r.kills === 1 ? '' : 's'}` : ''}</span> <b class="xp">+${r.xp} XP</b></li>`).join('')}</ul>
-    ${report.some((r) => r.xp > 0) ? '<p class="hint">Spend experience in the hangar, from the mission board.</p>' : ''}`;
+    ${report.some((r) => r.xp > 0) ? '<p class="hint">Spend experience in the crew quarters, aboard the command ship.</p>' : ''}`;
 }
 
 function showFinale(first = false) {
