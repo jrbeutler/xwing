@@ -18,20 +18,21 @@ function advance(n: number, c: CampaignProgress = newCampaign('X')): CampaignPro
 }
 
 describe('the hangar', () => {
-  it('starts with four Kestrels, fitted with the hull plating issued for operation 1', () => {
+  it('starts with four Kestrels, two fitted with the hull plating issued for operation 1', () => {
     const c = withHangar(newCampaign('X'));
     expect(c.hangar.map((h) => h.hull)).toEqual(['kestrel', 'kestrel', 'kestrel', 'kestrel']);
     expect(c.armory).toEqual(['hull-plating']);
-    expect(c.hangar.every((h) => h.upgrades.includes('hull-plating'))).toBe(true);
+    expect(c.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
   });
 
   it('each operation\'s gear arrives as it begins, a unit per ship, fitted across the hulls that carry it', () => {
     const op2 = withHangar(recordMission(newCampaign('X'), 'op1-listening-post', 'win')); // no reward
     expect(op2.hangar.filter((h) => h.hull === 'javelin')).toHaveLength(2);
     expect(op2.armory).toContain('shield-booster');
-    // Two Shield Boosters: one on a Javelin, one on a Kestrel, whose Hull Plating goes back to the armory.
+    // Two Shield Boosters: one on a Javelin, one on a Kestrel without Hull Plating, so nothing comes off.
     expect(op2.hangar.filter((h) => h.upgrades.includes('shield-booster')).map((h) => h.hull).sort()).toEqual(['javelin', 'kestrel']);
-    expect(op2.stock).toEqual({ 'hull-plating': 1, 'shield-booster': 0 });
+    expect(op2.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
+    expect(op2.stock).toEqual({ 'hull-plating': 0, 'shield-booster': 0 });
     const op3 = withHangar(advance(2));
     expect(op3.hangar.filter((h) => h.hull === 'javelin' && h.upgrades.includes('concussion-missiles'))).toHaveLength(2);
     const op4 = withHangar(advance(3));

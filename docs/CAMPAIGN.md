@@ -18,7 +18,7 @@ for the long campaign and its gear.)
   off-class rule) until they cross-train (Act II). Story pilots fly their own pilot card and keep its ability.
 - **The armory**: gear is **limited**. The squadron holds units of each item, and each unit goes on one ship at
   a time; the rest wait in the armory as spares. New gear **arrives at the start of an operation** (usually two
-  units; four Hull Plating for the four Kestrels), whichever mission is chosen, so no one misses it. The armorer
+  units), whichever mission is chosen, so no one misses it. The armorer
   fits each unit to a ship that can carry it, spread across the hulls (taking older gear off a ship to make room,
   back into the armory as a spare), and the first mission that flies it opens with a coach tip on how it works.
 - **Mission rewards**: most missions pay out on a win: spares salvaged, captured or given in thanks (two

@@ -90,8 +90,8 @@ const HAND_BUILT: Operation[] = [
     id: 'op-1', number: 1, title: 'First Command',
     intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. Three jobs need doing and you have the pilots for one. Choose.',
     grant: {
-      upgrades: units('hull-plating', 4),
-      note: 'Your Kestrels are fitted with Hull Plating: +1 hull. Gear is scarce: each set goes on one ship, and a ship shot down takes its gear with it. Win missions to earn spares, and refit your ships in the hangar between missions.',
+      upgrades: units('hull-plating', 2),
+      note: 'Two of your Kestrels are fitted with Hull Plating: +1 hull. Gear is scarce: each set goes on one ship, and a ship shot down takes its gear with it. Win missions to earn spares, and refit your ships in the hangar between missions.',
     },
     missions: [
       {
