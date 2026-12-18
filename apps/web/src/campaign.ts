@@ -567,7 +567,7 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
 let chosenCrew: string[] | undefined;
 let chosenShips: string[] | undefined;
 
-/** Before the briefing: who flies, in which ship. The officer always does; the player picks wingmen for the other seats. */
+/** Before the briefing: who flies, in which ship. The officer is picked first, but can stay aboard to give the wingmen the flying time. */
 function openCrew(m: CampaignMission, go: CampaignNav) {
   const before = loadProgress();
   const had = withRoster(before.campaign!).roster.length, hadShips = withHangar(before.campaign!).hangar.length;
@@ -586,7 +586,7 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   for (const id of picked) if (!shipOf.has(id)) { const f = freeShip(); if (f) shipOf.set(id, f); }
   const { root, close } = overlay('campaign', `
     <div class="setup-head"><h1>${esc(m.title)}: who flies?</h1><button class="opt mini" id="cp-back">Back</button></div>
-    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerFlies ? `You fly one of them; pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
+    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerFlies ? `Pick ${seats} pilot${seats === 1 ? '' : 's'}. You can fly, or stay aboard and give a wingman the seat (and the experience).` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
       Choose each pilot's ship from the hangar. Your pilots are fighter pilots: in a bomber or freighter they fly at 1 lower initiative.
       Your medic ship flies with you. Pilots shot down eject: the medic has ${POD_LIFE} rounds to pick them up, or they are lost (captured, if the mission is lost).</p>
     ${joined.length ? `<p class="hint note">Replacements joined the squadron: ${joined.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
@@ -605,9 +605,9 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
         const who = by ? ` (${roster.find((r) => r.id === by)?.name ?? ''})` : '';
         return `<option value="${h.id}" ${h.id === sid ? 'selected' : ''}>${esc(h.name)}: ${esc(shipSummary(h))}${esc(who)}</option>`;
       }).join('')}</select></label>${off}` : '';
-      return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">
+      return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why ? 'disabled' : ''} aria-pressed="${on}">
         <span class="pick-box">${on ? '✓' : ''}</span>
-        <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? '<span>You</span>' : ''}</span>${pilotStats(x)}</span>
+        <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? `<span>${on ? 'You' : 'You · staying aboard'}</span>` : ''}</span>${pilotStats(x)}</span>
       </button>${select}</li>`;
     }).join('');
     count.textContent = `${picked.size} of ${seats} picked`;
