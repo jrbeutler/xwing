@@ -896,3 +896,9 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .locked-head { margin: 16px 0 8px; font-size: 14px; color: var(--muted); }
 .finale-reward { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid #ffcf6b; text-align: left; background: rgba(255, 207, 107, 0.08); border-radius: 4px; }
 .armory ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
+/* Auto-fly for the medic ship: a toggle on its planning card and in the phone bar */
+.bar-buttons button.on { border-color: var(--accent); color: var(--accent); background: #12332b; }
+.medic-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.medic-row .hint { margin: 0; font-size: 12.5px; }
+.opt.mini.medic-auto { flex: none; }
+.opt.mini.medic-auto.on { border-color: var(--accent); color: var(--accent); background: #12332b; }

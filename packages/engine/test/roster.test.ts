@@ -61,6 +61,33 @@ describe('the squadron', () => {
     expect(new Set(fallback.map((e) => e.hangarId)).size).toBe(2);
   });
 
+  it('a mission can be flown without the officer: wingmen take every seat and the officer stays aboard', () => {
+    const c = withHangar(newCampaign('X'));
+    const wing = c.roster!.filter((p) => !p.officer).slice(0, 2).map((p) => p.id);
+    const { def } = missionAsFlown(mission('op1-raider-hunt'), c, wing);
+    const g = missionGame(def, 1, { officer: 'X' });
+    const mine = g.ships.filter((s) => s.owner === 'p1' && s.rosterId);
+    expect(mine.map((s) => s.rosterId)).toEqual(wing);
+    expect(g.ships.some((s) => s.tags?.includes(OFFICER_TAG))).toBe(false);
+    expect(g.ships.some((s) => s.name === 'X')).toBe(false);
+    // The officer's record doesn't move; the wingmen's does.
+    const after = recordMission(c, 'op1-raider-hunt', 'win', missionReport(g));
+    const officer = after.roster!.find((p) => p.officer)!;
+    expect(officer).toMatchObject({ missions: 0, xp: 0, status: 'active' });
+    expect(after.roster!.filter((p) => wing.includes(p.id)).every((p) => p.missions === 1)).toBe(true);
+  });
+
+  it('a mission that requires the officer puts them back in if a choice left them out', () => {
+    const m = mission('op4-assault');
+    expect(m.officerRequired).toBe(true);
+    const c = withHangar(newCampaign('X'));
+    const wing = c.roster!.filter((p) => !p.officer).slice(0, 2).map((p) => p.id);
+    const { def } = missionAsFlown(m, c, wing);
+    expect(def.player.some((e) => e.rosterId === 'officer')).toBe(true);
+    // Most missions don't.
+    expect(missionAsFlown(mission('op1-raider-hunt'), c, wing).def.player.some((e) => e.rosterId === 'officer')).toBe(false);
+  });
+
   it('escort cargo and rescue survivors fly as allies, not seats', () => {
     const { def } = missionAsFlown(mission('op1-supply-run'), newCampaign('X'));
     expect(def.player.find((e) => e.name === 'Provision')).toMatchObject({ shipType: 'wayfarer' });

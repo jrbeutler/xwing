@@ -415,6 +415,7 @@ export class BattleScene {
     this.composer.setSize(w, h);
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
+    this.applyShift();
     this.camera.updateProjectionMatrix();
     this.smoke.scale.value = this.embers.scale.value = h * this.renderer.getPixelRatio() * 0.5;
   }
@@ -1558,6 +1559,34 @@ export class BattleScene {
   }
 
   private aimFrom: ShipView | null = null;
+  /**
+   * The screen insets (CSS px) covered by the game's UI (the phone's bottom bar, the side panel). The attack
+   * views centre the picture in what is left, so the shooter and its fire don't end up under the controls.
+   */
+  coveredInsets: () => { top: number; right: number; bottom: number; left: number } = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+  /** How far (px) the picture is shifted from the screen's centre (a camera view offset). */
+  private shift = { x: 0, y: 0 };
+  private applyShift() {
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (!this.shift.x && !this.shift.y) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, this.shift.x, this.shift.y, w, h);
+  }
+  /** Ease the picture's centre onto the middle of the uncovered part of the screen (or back to the centre). */
+  private easeShift(centre: boolean, ms: number) {
+    const i = this.coveredInsets();
+    const to = centre ? { x: (i.right - i.left) / 2, y: (i.bottom - i.top) / 2 } : { x: 0, y: 0 };
+    const from = { ...this.shift };
+    if (from.x === to.x && from.y === to.y) return;
+    const id = ++this.shiftTween;
+    if (ms <= 0 || this.skipping) { this.shift = to; this.applyShift(); return; }
+    void this.tween(ms, (t) => {
+      if (id !== this.shiftTween) return;
+      const e = t * t * (3 - 2 * t);
+      this.shift = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+      this.applyShift();
+    });
+  }
+  private shiftTween = 0;
   private savedView: { target: THREE.Vector3; position: THREE.Vector3; minDistance: number; maxPolarAngle: number; enabled: boolean } | null = null;
 
   /**
@@ -1585,8 +1614,11 @@ export class BattleScene {
     // A close target would hide behind the attacker's own hull, so rise above it the closer the target is.
     const back = a.reach * 1.5 + 25;
     const lift = Math.max(0, 220 - dist) * 0.4;
-    const pos = from.clone().addScaledVector(dir, -back).setY(Math.max(a.top, FLY_HEIGHT) + 14 + lift);
+    // High enough that the sight line to the target passes over the attacker's own hull with room to spare.
+    const k = back / (back + dist), clear = (a.top + 10 - FLY_HEIGHT * k) / (1 - k);
+    const pos = from.clone().addScaledVector(dir, -back).setY(Math.max(Math.max(a.top, FLY_HEIGHT) + 14 + lift, clear));
     this.flyTo(to, pos, ms);
+    this.easeShift(true, ms);
     // The attacker's own label would float up into the middle of the view.
     if (this.aimFrom && this.aimFrom !== a) this.aimFrom.label.visible = true;
     this.aimFrom = a;
@@ -1625,8 +1657,10 @@ export class BattleScene {
     let target: THREE.Vector3, pos: THREE.Vector3, drift: THREE.Vector3, hide: ShipView;
     if (angle === 'reverse') {
       const lift = Math.max(0, 220 - dist) * 0.4;
-      pos = to.clone().addScaledVector(dir, d.reach * 1.5 + 25).addScaledVector(across, d.reach * 0.7)
-        .setY(Math.max(d.top, FLY_HEIGHT) + 16 + lift);
+      // Over the defender's shoulder: high enough to see past its hull to the attacker.
+      const back = d.reach * 1.5 + 25, k = back / (back + dist), clear = (d.top + 10 - FLY_HEIGHT * k) / (1 - k);
+      pos = to.clone().addScaledVector(dir, back).addScaledVector(across, d.reach * 0.7)
+        .setY(Math.max(Math.max(d.top, FLY_HEIGHT) + 16 + lift, clear));
       target = from.clone().lerp(to, 0.2);
       drift = across.clone().multiplyScalar(-30);
       hide = d;
@@ -1641,12 +1675,13 @@ export class BattleScene {
       // An upright phone has little width: come in more from behind than from the side.
       const narrow = this.camera.aspect < 1;
       pos = from.clone().addScaledVector(dir, -(a.reach * (narrow ? 2.4 : 1.7) + 20)).addScaledVector(across, a.reach * (narrow ? 0.55 : 1.1) + 12)
-        .setY(Math.max(6, FLY_HEIGHT * 0.6));
-      target = from.clone().lerp(to, 0.6);
+        .setY(Math.max(a.top * 0.8, FLY_HEIGHT));
+      target = from.clone().lerp(to, 0.6).setY(FLY_HEIGHT + 4);
       drift = new THREE.Vector3(0, 14, 0).addScaledVector(dir, -12);
       hide = a;
     }
     this.flyTo(target, pos, ms);
+    this.easeShift(true, ms);
     if (this.aimFrom && this.aimFrom !== hide) this.aimFrom.label.visible = true;
     this.aimFrom = hide;
     hide.label.visible = false;
@@ -1673,6 +1708,7 @@ export class BattleScene {
     this.savedView = null;
     if (this.aimFrom) { this.aimFrom.label.visible = true; this.aimFrom = null; }
     this.flyTo(v.target, v.position, ms);
+    this.easeShift(false, ms);
     this.controls.enabled = v.enabled;
     // Put the orbit limits back once the camera is up again, so they don't yank it mid-flight.
     void this.wait(ms).then(() => {

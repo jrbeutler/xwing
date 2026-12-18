@@ -7,10 +7,11 @@ import {
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
   withHangar, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
-  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock,
+  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
 import { ask } from './dialog';
 import type { DeckView, Room } from './commandShip';
+import { ACTION_NAMES } from './setup';
 
 const PROGRESS_KEY = 'xw-campaign';
 /** Training progress, the officer's name, and the campaign after graduation (absent until then). */
@@ -260,24 +261,126 @@ const shipSummary = (h: HangarShip) => `${hullName(h.hull)}${h.upgrades.length ?
 /** The hangar ship whose fitting list is open (kept open across refits). */
 let openShip: string | undefined;
 
-/** One ship on its pad: its name (editable), its loadout (each item can come off) and the armory's gear that fits it. */
+/** One ship on its pad: its name (editable), a gear-points meter, its loadout (each item can come off) and the armory's gear that fits it. */
 function shipRow(h: HangarShip, armory: string[], stock: Stock, at: number) {
   const limit = requisitionLimit(h, at), used = loadoutCost(h);
-  const chips = h.upgrades.map((u) => `<span class="gear-chip">${esc(gearName(u))} <small>${gearCost(u, h.hull)}</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
+  const chips = h.upgrades.map((u) => `<span class="gear-chip">${esc(gearName(u))} <small>${gearCost(u, h.hull)} pts</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
   const options = gearFor(h, armory).filter((u) => !h.upgrades.includes(u));
   const free = emptySlots(h);
   const list = options.length
-    ? `<details class="talents" data-ship="${h.id}" ${openShip === h.id ? 'open' : ''}><summary>Fit gear${free.length ? ` · free slots: ${esc(free.join(', '))}` : ' · every slot is full'}</summary><ul>${options.map((u) => {
+    ? `<details class="talents fit" data-ship="${h.id}" ${openShip === h.id ? 'open' : ''}><summary>Fit gear · ${options.length} in the armory</summary><ul>${options.map((u) => {
       const why = fitProblem(h, u, stock, at), spare = stock[u] ?? 0;
       return `<li><button class="choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)} · ${spare} spare</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></button></li>`;
     }).join('')}</ul></details>`
-    : '<span class="hint">Nothing in the armory fits this ship yet.</span>';
+    : '';
+  const pct = (n: number) => `${Math.min(100, (n / Math.max(1, limit)) * 100)}%`;
   return `<li class="pilot-row ship-row">
-    <label class="ship-name"><span class="hint">Name</span><input data-rename="${h.id}" value="${esc(h.name)}" maxlength="24" autocomplete="off" spellcheck="false"></label>
-    <span class="hint">Gear ${used} of ${limit} pts</span>
-    <div class="gear-chips">${chips || '<span class="hint">No gear fitted.</span>'}</div>
+    <label class="ship-name"><span class="sr-only">Name</span><input data-rename="${h.id}" value="${esc(h.name)}" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Ship name"></label>
+    <div class="gear-meter" title="Gear: ${used} of ${limit} points used">
+      <span class="gm-label">Gear</span><span class="gm-track"><i style="width:${pct(used)}"></i></span><span class="gm-val"><b>${used}</b> / ${limit} pts</span>
+    </div>
+    ${statLine(h)}
+    ${chips ? `<div class="gear-chips">${chips}</div>` : ''}
+    <span class="hint">${chips ? '' : 'No gear fitted · '}${free.length ? `Free slots: ${esc(free.join(', '))}` : 'Every slot is full'}</span>
     ${list}
   </li>`;
+}
+
+// ---------------------------------------------------------------------------
+// Ship stat graphs: the hull's numbers as bars against the best of any hull a squadron can fly,
+// and its maneuver dial as a grid of speeds by bearings.
+// ---------------------------------------------------------------------------
+
+const FLYABLE = Object.values(SHIP_TYPES).filter((t) => !t.campaignOnly);
+const topSpeed = (t: ShipType) => Math.max(0, ...t.dial.filter((m) => m.bearing === 'straight').map((m) => m.speed));
+const attackOf = (t: ShipType) => Math.max(0, ...t.primaries.map((p) => p.attack));
+const STATS: { name: string; short: string; of: (t: ShipType) => number; help: string }[] = [
+  { name: 'Attack', short: 'ATK', of: attackOf, help: 'Dice rolled by its primary weapon' },
+  { name: 'Agility', short: 'AGI', of: (t) => t.agility, help: 'Dice rolled to dodge an attack' },
+  { name: 'Hull', short: 'HULL', of: (t) => t.hull, help: 'Damage it takes before it is destroyed' },
+  { name: 'Shields', short: 'SHD', of: (t) => t.shields, help: 'Damage soaked up before the hull' },
+  { name: 'Top speed', short: 'SPD', of: topSpeed, help: 'Fastest straight on its dial' },
+];
+const statMax = (of: (t: ShipType) => number) => Math.max(1, ...FLYABLE.map(of));
+
+/** The hull's stats as bars of pips, one per point: each track runs to the best of any flyable hull, on one shared scale. */
+function statGraph(t: ShipType) {
+  const scale = Math.max(...STATS.map((s) => statMax(s.of)));
+  const rows = STATS.map((s) => {
+    const v = s.of(t), max = statMax(s.of), best = FLYABLE.filter((x) => s.of(x) === max).map((x) => x.name).join(', ');
+    return `<li title="${esc(`${s.name} ${v}: ${s.help}. Highest: ${max} (${best})`)}">
+      <span class="sg-name">${s.name}</span>
+      <span class="sg-wrap"><span class="sg-track" style="width:${(max / scale) * 100}%">${Array.from({ length: max }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span></span>
+      <b class="sg-val">${v}</b></li>`;
+  }).join('');
+  return `<ul class="stat-graph" aria-label="Ship stats">${rows}</ul>`;
+}
+
+/** A ship's stats where its gear changes them (Hull Plating, Shield Booster): only shown when something changed. */
+function statLine(h: HangarShip) {
+  const t = SHIP_TYPES[h.hull];
+  const plus = (k: 'hull' | 'shields') => h.upgrades.reduce((n, u) => n + (UPGRADES[u]?.stats?.[k] ?? 0), 0);
+  const parts = (['hull', 'shields'] as const).filter((k) => plus(k)).map((k) => `${k === 'hull' ? 'Hull' : 'Shields'} <b>${t[k] + plus(k)}</b> <small>(+${plus(k)})</small>`);
+  return parts.length ? `<span class="ship-stats">${parts.join(' · ')}</span>` : '';
+}
+
+const DIAL_COLS: { bearings: Bearing[]; glyph: string; name: string }[] = [
+  { bearings: ['turnLeft'], glyph: '↰', name: 'Turn left' },
+  { bearings: ['bankLeft'], glyph: '↖', name: 'Bank left' },
+  { bearings: ['straight', 'stop'], glyph: '↑', name: 'Straight' },
+  { bearings: ['bankRight'], glyph: '↗', name: 'Bank right' },
+  { bearings: ['turnRight'], glyph: '↱', name: 'Turn right' },
+];
+const SPECIAL: Partial<Record<Bearing, string>> = {
+  kturn: 'K-turn', sloopLeft: 'Loop left', sloopRight: 'Loop right', trollLeft: 'Roll left', trollRight: 'Roll right',
+  reverseStraight: 'Reverse', reverseBankLeft: 'Reverse left', reverseBankRight: 'Reverse right',
+};
+const DIFF_NAME: Record<Difficulty, string> = { blue: 'easy (clears stress)', white: 'normal', red: 'hard (gives stress)' };
+
+/** The maneuver dial as a grid: speeds down the side, bearings across, each cell coloured by difficulty. */
+function dialGraph(t: ShipType) {
+  const speeds = [...new Set(t.dial.map((m) => m.speed))].sort((a, b) => b - a);
+  const cell = (m: Maneuver | undefined, label: string) => m
+    ? `<td class="d-${m.difficulty}" title="${esc(`${label} ${m.speed}: ${DIFF_NAME[m.difficulty]}`)}">${m.bearing === 'stop' ? '■' : DIAL_COLS.find((c) => c.bearings.includes(m.bearing))?.glyph ?? ''}</td>`
+    : '<td></td>';
+  const rows = speeds.map((sp) => `<tr><th scope="row">${sp}</th>${DIAL_COLS.map((c) => {
+    const m = t.dial.find((x) => x.speed === sp && c.bearings.includes(x.bearing));
+    return cell(m, m?.bearing === 'stop' ? 'Stop' : c.name);
+  }).join('')}</tr>`).join('');
+  const special = t.dial.filter((m) => SPECIAL[m.bearing]).map((m) => `<li class="d-${m.difficulty}" title="${esc(DIFF_NAME[m.difficulty])}">${SPECIAL[m.bearing]} ${m.speed}</li>`).join('');
+  return `<div class="dial-graph">
+    <table aria-label="Maneuver dial"><tbody>${rows}</tbody></table>
+    <div class="dial-side">
+      ${special ? `<ul class="dial-special">${special}</ul>` : ''}
+      <ul class="dial-key"><li class="d-blue">Easy</li><li class="d-white">Normal</li><li class="d-red">Hard</li></ul>
+    </div>
+  </div>`;
+}
+
+/** Whether the pad overlay shows the maneuver chart (off until asked for; kept while the ship stays open). */
+let showDial = false;
+
+/** Over the 3D view while a pad is open: the hull's stat graph, and a button that shows its maneuvers. */
+function hullOverlay(el: HTMLElement, hull: string) {
+  const t = SHIP_TYPES[hull];
+  const cols = STATS.map((s) => {
+    const v = s.of(t), max = statMax(s.of);
+    return `<li title="${esc(`${s.name} ${v} of ${max}: ${s.help}`)}"><span class="ov-k">${s.short}</span><b>${v}</b>
+      <span class="ov-pips">${Array.from({ length: max }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span></li>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="ov-strip">
+      <ul class="ov-stats" aria-label="Ship stats">${cols}</ul>
+      <button class="ov-btn${showDial ? ' on' : ''}" aria-pressed="${showDial}">Maneuvers</button>
+    </div>
+    ${showDial ? `<div class="ov-card ov-dial">${dialGraph(t)}</div>` : ''}`;
+  el.querySelector<HTMLButtonElement>('.ov-btn')!.onclick = () => { showDial = !showDial; hullOverlay(el, hull); };
+}
+
+/** The hull's action bar: red actions marked, linked actions as "Focus → Rotate". */
+function actionChips(t: ShipType) {
+  const name = (a: { type: ShipType['actions'][number]['type']; red?: boolean }) => `<span class="${a.red ? 'red-act' : ''}">${ACTION_NAMES[a.type]}</span>`;
+  return `<ul class="ix-chips">${t.actions.map((a) => `<li>${a.linked ? `${name(a)} → ${name(a.linked)}` : name(a)}</li>`).join('')}</ul>`;
 }
 
 /** The campaign as the ship shows it, with the roster and hangar filled in. */
@@ -315,6 +418,7 @@ function openDeck(go: CampaignNav, room?: Room) {
         if (r === 'med') return medBay(body);
         if (hull) shipBay(body, hull, refresh);
       },
+      overlay: (hull, el) => hullOverlay(el, hull),
     }, room);
   }, (e) => { console.error(e); go.back(); });
 }
@@ -437,13 +541,18 @@ function armoryHtml(c: Squadron) {
 function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
   const { p, c, at } = deckState();
   const ships = c.hangar.filter((h) => h.hull === hull);
+  const t = SHIP_TYPES[hull];
   body.innerHTML = `
     <h2>${esc(hullName(hull))}</h2>
-    <p class="lead">${ships.length === 1 ? 'One' : ships.length} in the hangar. Gear is limited: each set goes on one ship. Fit spares from the armory
-      to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
-      Missions won bring spares.</p>
+    <p class="lead">${t.class[0].toUpperCase()}${t.class.slice(1)} · ${t.size} base · ${ships.length} in the hangar</p>
+    ${actionChips(t)}
+    <h3>Your ships</h3>
+    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : '<p class="hint">No spare gear in the armory fits these ships. Win missions to earn more.</p>'}
     <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
-    ${armoryHtml(c)}`;
+    ${armoryHtml(c)}
+    <details class="talents how"><summary>How gear works</summary><p class="hint">Gear is limited: each set goes on one ship. Fit spares from the armory
+      to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
+      Missions won bring spares.</p></details>`;
   const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { saveProgress({ ...p, campaign: { ...c, hangar: st.hangar, stock: st.stock } }); refresh(); };
   body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c, b.dataset.fit!, b.dataset.gear!, at)); }; });
   body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c, b.dataset.unfit!, b.dataset.gear!)); }; });
@@ -458,7 +567,7 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
 let chosenCrew: string[] | undefined;
 let chosenShips: string[] | undefined;
 
-/** Before the briefing: who flies, in which ship. The officer always does; the player picks wingmen for the other seats. */
+/** Before the briefing: who flies, in which ship. The officer is picked first, but can stay aboard to give the wingmen the flying time. */
 function openCrew(m: CampaignMission, go: CampaignNav) {
   const before = loadProgress();
   const had = withRoster(before.campaign!).roster.length, hadShips = withHangar(before.campaign!).hangar.length;
@@ -466,8 +575,11 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   saveProgress({ ...before, campaign: progress });
   const roster = progress.roster!, hangar = progress.hangar!, at = progress.history.length;
   const officerFlies = roster.some((x) => x.officer && canFly(x, at));
+  // Most missions leave the officer's seat to the player; a few need them in the cockpit.
+  const officerMust = !!m.officerRequired && officerFlies;
   const joined = roster.slice(had), newShips = hangar.slice(hadShips);
-  const keep = chosenCrew?.length === seats && chosenCrew.every((id) => roster.some((x) => x.id === id && canFly(x, at)));
+  const keep = chosenCrew?.length === seats && chosenCrew.every((id) => roster.some((x) => x.id === id && canFly(x, at)))
+    && (!officerMust || chosenCrew.some((id) => roster.find((x) => x.id === id)?.officer));
   const picked = new Set(keep ? chosenCrew : crew);
   // Each picked pilot's ship: the last choice if it still stands, else the default for their seat.
   const shipOf = new Map<string, string>();
@@ -477,7 +589,8 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   for (const id of picked) if (!shipOf.has(id)) { const f = freeShip(); if (f) shipOf.set(id, f); }
   const { root, close } = overlay('campaign', `
     <div class="setup-head"><h1>${esc(m.title)}: who flies?</h1><button class="opt mini" id="cp-back">Back</button></div>
-    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerFlies ? `You fly one of them; pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
+    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerMust ? `Command wants you in the cockpit for this one: you fly, and pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.`
+      : officerFlies ? `Pick ${seats} pilot${seats === 1 ? '' : 's'}. You can fly, or stay aboard and give a wingman the seat (and the experience).` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
       Choose each pilot's ship from the hangar. Your pilots are fighter pilots: in a bomber or freighter they fly at 1 lower initiative.
       Your medic ship flies with you. Pilots shot down eject: the medic has ${POD_LIFE} rounds to pick them up, or they are lost (captured, if the mission is lost).</p>
     ${joined.length ? `<p class="hint note">Replacements joined the squadron: ${joined.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
@@ -496,9 +609,9 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
         const who = by ? ` (${roster.find((r) => r.id === by)?.name ?? ''})` : '';
         return `<option value="${h.id}" ${h.id === sid ? 'selected' : ''}>${esc(h.name)}: ${esc(shipSummary(h))}${esc(who)}</option>`;
       }).join('')}</select></label>${off}` : '';
-      return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || x.officer ? 'disabled' : ''} aria-pressed="${on}">
+      return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || (x.officer && officerMust) ? 'disabled' : ''} aria-pressed="${on}">
         <span class="pick-box">${on ? '✓' : ''}</span>
-        <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? '<span>You</span>' : ''}</span>${pilotStats(x)}</span>
+        <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? `<span>${officerMust ? 'You · required' : on ? 'You' : 'You · staying aboard'}</span>` : ''}</span>${pilotStats(x)}</span>
       </button>${select}</li>`;
     }).join('');
     count.textContent = `${picked.size} of ${seats} picked`;

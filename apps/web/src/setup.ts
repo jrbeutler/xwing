@@ -80,7 +80,7 @@ function statLine(s: SquadShip) {
   return `atk ${atk} · agi ${t.agility} · hull ${t.hull + plus('hull')} · shields ${t.shields + plus('shields')}`;
 }
 
-const ACTION_NAMES: Record<ActionType, string> = {
+export const ACTION_NAMES: Record<ActionType, string> = {
   focus: 'Focus', evade: 'Evade', lock: 'Lock', barrelRoll: 'Barrel Roll', boost: 'Boost', repair: 'Repair',
   rotateArc: 'Rotate', jam: 'Jam', calculate: 'Calculate', reinforce: 'Reinforce', reload: 'Reload', coordinate: 'Coordinate', recover: 'Recover',
 };

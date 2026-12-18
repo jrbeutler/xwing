@@ -24,6 +24,8 @@ export interface DeckView { title: string; sub: string; ships: HangarShip[]; bad
 export interface DeckMenus {
   /** Fill a room's panel; `hull` is the ship type, for the hangar's pads. */
   render(room: Room, hull: string | undefined, body: HTMLElement): void;
+  /** Fill the overlay drawn over the 3D view while a hangar pad is open (the ship's stats). */
+  overlay?(hull: string, el: HTMLElement): void;
   back(): void;
 }
 let view: DeckView = { title: '', sub: '', ships: [], badges: {} };
@@ -36,7 +38,7 @@ let shown = false;
 const root = document.createElement('div');
 root.id = 'command-ship';
 root.innerHTML = `
-  <div class="ix-stage"><div class="ix-tags"></div>
+  <div class="ix-stage"><div class="ix-tags"></div><div class="ix-over" hidden></div>
     <header class="ix-head"><div><h1></h1><p></p></div><button class="ix-back">Menu</button></header>
     <p class="ix-hint">Loading the hangar…</p>
   </div>
@@ -45,6 +47,8 @@ const stage = root.querySelector<HTMLElement>('.ix-stage')!;
 const tagsEl = root.querySelector<HTMLElement>('.ix-tags')!;
 const panel = root.querySelector<HTMLElement>('.ix-panel')!;
 const body = root.querySelector<HTMLElement>('.ix-body')!;
+const over = root.querySelector<HTMLElement>('.ix-over')!;
+const head = root.querySelector<HTMLElement>('.ix-head')!;
 
 const hint = root.querySelector<HTMLElement>('.ix-hint')!;
 // anything that goes wrong drawing the ship is shown on screen, so a blank view always says why
@@ -566,9 +570,27 @@ function fill() {
   body.innerHTML = '';
   menus.render(open.room, open.hull, body);
   panel.scrollTop = y;
+  fillOverlay();
 }
+/** The open pad's overlay sits over the 3D view, just under the header. */
+function fillOverlay() {
+  const on = !!(open && open.room === 'bay' && open.hull && menus?.overlay);
+  over.hidden = !on;
+  if (!on) { over.innerHTML = ''; return; }
+  over.innerHTML = '';
+  menus!.overlay!(open!.hull!, over);
+  placeOverlay();
+}
+/** The overlay sits at the bottom of the 3D view: just above the phone's sheet, or the screen's bottom edge beside the side panel. */
+function placeOverlay() {
+  if (over.hidden) return;
+  const sheet = matchMedia('(max-width: 760px)').matches;
+  over.style.bottom = `${sheet ? panel.offsetHeight + 10 : 16}px`;
+}
+new ResizeObserver(placeOverlay).observe(panel);
 function closeRoom() {
   open?.drop(); open = null; panel.hidden = true; root.classList.remove('open');
+  over.hidden = true; over.innerHTML = '';
   goal.pos.copy(HOME.pos); goal.at.copy(HOME.at);
 }
 
@@ -619,7 +641,7 @@ function frame(t: number) {
     el.style.transform = `translate(${THREE.MathUtils.clamp(((v.x + 1) / 2) * w, half, w - half)}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
     el.classList.toggle('on', p === hover || p === open);
     el.classList.toggle('picked', p === open);
-    el.classList.toggle('dim', !!open && (p !== open || p.room !== 'bay')); // a room's name is on its menu; a ship keeps its tag
+    el.classList.toggle('dim', !!open); // an open room's name is on its menu; an open pad's stats strip replaces its tag
   });
   try { composer.render(dt); } catch (e) { report(e); renderer.render(scene, camera); }
   raf = requestAnimationFrame(frame);
