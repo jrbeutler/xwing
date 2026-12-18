@@ -6,7 +6,7 @@ import { shipPolygon } from '../src/combat';
 import { apply, viewFor } from '../src/game';
 import { polygonDistance, polygonsOverlap } from '../src/geometry';
 import {
-  OPERATIONS, campaignOver, currentOperation, findCampaignMission, missionAsFlown, missionBoard, newCampaign, recordMission,
+  OPERATIONS, campaignOver, currentGrant, currentIntro, currentOperation, withHangar, findCampaignMission, missionAsFlown, missionBoard, newCampaign, recordMission,
   type CampaignMission, type CampaignProgress,
 } from '../src/campaign';
 import { missionGame, OFFICER_TAG, TRAINING } from '../src/training';
@@ -65,6 +65,22 @@ describe('campaign boards', () => {
     expect(missionBoard(p).map((m) => m.id)).toContain('op2-depot-strike');
     expect(recordMission(p, 'op1-supply-run', 'win')).toBe(p); // the other op-1 missions went away
     expect(recordMission(p, 'op2-convoy-ambush', 'win')).toBe(p); // needs the supplies lost
+  });
+
+  it('losing the first mission still brings the Javelins, but not the Shield Boosters, and Command says so', () => {
+    const boosters = (p: CampaignProgress) => {
+      const h = withHangar(p);
+      return (h.stock['shield-booster'] ?? 0) + h.hangar.flatMap((x) => x.upgrades).filter((u) => u === 'shield-booster').length;
+    };
+    const javelins = (p: CampaignProgress) => withHangar(p).hangar.filter((x) => x.hull === 'javelin').length;
+    const won = recordMission(newCampaign('Rhea'), 'op1-listening-post', 'win');
+    const lost = recordMission(newCampaign('Rhea'), 'op1-listening-post', 'loss');
+    expect(javelins(won)).toBe(2);
+    expect(javelins(lost)).toBe(2);
+    expect(boosters(won) - boosters(lost)).toBe(2);
+    expect(currentIntro(won)).toMatch(/^Good work/);
+    expect(currentIntro(lost)).not.toMatch(/Good work/);
+    expect(currentGrant(lost)!.upgrades ?? []).not.toContain('shield-booster');
   });
 
   it('earlier results add or remove ships', () => {

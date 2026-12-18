@@ -5,7 +5,7 @@ import {
   OPERATIONS, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
-  withHangar, currentGrant, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
+  withHangar, currentGrant, currentIntro, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
   type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock,
 } from '@xw/engine';
 import { ask } from './dialog';
@@ -330,7 +330,7 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
   body.innerHTML = `
     <h2>Command center</h2>
     <p class="lead">Operation ${op.number} of ${OPERATIONS.length}: ${esc(op.title)}</p>
-    <p class="quote">"${named(op.intro)}"<span class="hint"> Command</span></p>
+    <p class="quote">"${named(currentIntro(c) ?? op.intro)}"<span class="hint"> Command</span></p>
     ${currentGrant(c) ? `<p class="hint note grant">🔧 New for this operation: ${esc(currentGrant(c)!.note)}</p>` : ''}
     <p class="hint">Choose one mission: the others go away once you fly it. Then pick who flies, and in which ship.</p>
     <ul class="board">${missionBoard(c).map(card).join('')}</ul>

@@ -47,6 +47,8 @@ export interface Operation {
   missions: CampaignMission[];
   /** Gear and ships the squadron gets as the operation begins (whichever mission it flies), with a coach tip. */
   grant?: Grant;
+  /** In place of `intro` and `grant` when the last operation's mission was lost (each only if given). */
+  afterLoss?: { intro?: string; grant?: Grant };
 }
 
 export interface CampaignRecord { op: string; mission: string; result: 'win' | 'loss' }
@@ -160,6 +162,14 @@ const HAND_BUILT: Operation[] = [
     grant: {
       upgrades: units('shield-booster', 2), ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
       note: 'Two Javelin interceptors join your hangar: faster than a Kestrel, with slots for missiles, droids and sensors. Two Shield Boosters: +1 shield. Choose who flies what before each mission.',
+    },
+    // A lost first mission: the Javelins still come (later missions need them), the Shield Boosters do not.
+    afterLoss: {
+      intro: 'That one went badly, {officer}, and the Syndicate will be bolder for it. Command is sending what it can spare. Get back out there before they regroup.',
+      grant: {
+        ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
+        note: 'Command\'s resupply: two Javelin interceptors join your hangar, faster than a Kestrel, with slots for missiles, droids and sensors. The Shield Boosters meant for you went to a squadron that won its fight. Choose who flies what before each mission.',
+      },
     },
     missions: [
       {
@@ -411,7 +421,7 @@ export function withHangar<T extends CampaignProgress>(p: T): T & Squadron & { g
   for (let i = 0; i <= last; i++) {
     const h = p.history[i - 1]; // the last operation's result, then this one's issue
     if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, i, false);
-    give(`op:${OPERATIONS[i].id}`, OPERATIONS[i].grant, i, true);
+    give(`op:${OPERATIONS[i].id}`, opGrant(OPERATIONS[i], h), i, true);
   }
   const h = p.history[last];
   if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, last + 1, false);
@@ -419,7 +429,21 @@ export function withHangar<T extends CampaignProgress>(p: T): T & Squadron & { g
 }
 
 /** What the current operation issued, for the board and the briefing's coach tip. */
-export const currentGrant = (p: CampaignProgress): Grant | undefined => currentOperation(p)?.grant;
+export const currentGrant = (p: CampaignProgress): Grant | undefined => {
+  const op = currentOperation(p);
+  return op && opGrant(op, p.history[p.history.length - 1]);
+};
+
+/** Command's words for the current operation, which can depend on how the last one went. */
+export const currentIntro = (p: CampaignProgress): string | undefined => {
+  const op = currentOperation(p);
+  return op && (lostLast(p.history[p.history.length - 1]) && op.afterLoss?.intro) || op?.intro;
+};
+
+const lostLast = (prev: CampaignRecord | undefined) => prev?.result === 'loss';
+/** What an operation issues as it begins, after the last operation's result (`prev`). */
+const opGrant = (op: Operation, prev: CampaignRecord | undefined): Grant | undefined =>
+  (lostLast(prev) && op.afterLoss?.grant) || op.grant;
 
 /** The progress with a squadron: saves from before the roster get the starting one. */
 export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } => {
