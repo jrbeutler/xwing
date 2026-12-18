@@ -72,10 +72,8 @@
 
 /* A hangar pad: the hull's stat graphs, then each ship's card */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ix-panel .hull-card { background: #0f1720; border: 1px solid #223040; border-radius: 12px; padding: 14px 16px; margin: 0 0 6px; }
-.ix-panel .hull-card h3 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #8c98aa; margin: 16px 0 8px; }
 .stat-graph { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.stat-graph li { display: grid; grid-template-columns: 76px 1fr 22px; align-items: center; gap: 10px; }
+.stat-graph li { display: grid; grid-template-columns: 70px 1fr 16px; align-items: center; gap: 8px; }
 .stat-graph .sg-name { font-size: 13.5px; color: #b7c2d0; }
 .stat-graph .sg-track { display: flex; gap: 2px; height: 10px; }
 .stat-graph .sg-wrap { min-width: 0; }
@@ -103,3 +101,28 @@
 .gear-meter b { color: #e9eef5; }
 .ship-stats { font-size: 13px; color: #b7c2d0; } .ship-stats small { color: #4fe3d0; }
 .ix-panel details.how { margin-top: 8px; }
+
+/* Over the 3D view while a pad is open: a strip of the ship's stats, and its maneuver chart on request */
+.ix-over { position: absolute; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); top: 90px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.ix-over[hidden] { display: none; }
+.ix-over > * { pointer-events: auto; }
+.ov-strip { align-self: stretch; display: flex; align-items: center; gap: 10px; max-width: 520px; margin-left: auto; margin-right: auto; width: 100%;
+  background: rgba(6, 12, 20, .62); border: 1px solid rgba(120, 170, 200, .25); border-radius: 10px; padding: 6px 8px 6px 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.ov-stats { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; list-style: none; margin: 0; padding: 0; min-width: 0; }
+.ov-stats li { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 5px; row-gap: 3px; min-width: 0; }
+.ov-stats .ov-k { font: 600 10.5px Barlow, sans-serif; letter-spacing: .06em; color: #9fb0c3; }
+.ov-stats b { font: 700 15px/1 Oxanium, sans-serif; color: #e9eef5; text-align: right; }
+.ov-pips { grid-column: 1 / -1; display: flex; gap: 1.5px; height: 5px; }
+.ov-pips i { flex: 1; border-radius: 1px; background: rgba(60, 80, 100, .7); }
+.ov-pips i.on { background: #4fe3d0; }
+.ov-btn { flex: none; font: 600 13px Barlow, sans-serif; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2c3d52; background: rgba(6, 12, 20, .72); color: #e9eef5; cursor: pointer; }
+.ov-btn.on, .ov-btn:hover { border-color: #57c7ff; background: rgba(10, 30, 46, .9); }
+.ov-card { background: rgba(6, 12, 20, .72); border: 1px solid rgba(120, 170, 200, .28); border-radius: 10px; padding: 8px 10px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.ov-dial .dial-graph { gap: 10px; flex-wrap: nowrap; }
+.ov-dial .dial-graph td { width: 21px; height: 19px; font-size: 12px; }
+.ov-dial .dial-graph th { font-size: 11px; }
+.ov-dial .dial-side { gap: 6px; }
+.ov-dial .dial-key { flex-direction: column; gap: 2px; }
+.ov-dial .dial-key li, .ov-dial .dial-special li { font-size: 11.5px; }
+@media (min-width: 761px) { .ix-over { top: 110px; } }

@@ -294,12 +294,12 @@ function shipRow(h: HangarShip, armory: string[], stock: Stock, at: number) {
 const FLYABLE = Object.values(SHIP_TYPES).filter((t) => !t.campaignOnly);
 const topSpeed = (t: ShipType) => Math.max(0, ...t.dial.filter((m) => m.bearing === 'straight').map((m) => m.speed));
 const attackOf = (t: ShipType) => Math.max(0, ...t.primaries.map((p) => p.attack));
-const STATS: { name: string; of: (t: ShipType) => number; help: string }[] = [
-  { name: 'Attack', of: attackOf, help: 'Dice rolled by its primary weapon' },
-  { name: 'Agility', of: (t) => t.agility, help: 'Dice rolled to dodge an attack' },
-  { name: 'Hull', of: (t) => t.hull, help: 'Damage it takes before it is destroyed' },
-  { name: 'Shields', of: (t) => t.shields, help: 'Damage soaked up before the hull' },
-  { name: 'Top speed', of: topSpeed, help: 'Fastest straight on its dial' },
+const STATS: { name: string; short: string; of: (t: ShipType) => number; help: string }[] = [
+  { name: 'Attack', short: 'ATK', of: attackOf, help: 'Dice rolled by its primary weapon' },
+  { name: 'Agility', short: 'AGI', of: (t) => t.agility, help: 'Dice rolled to dodge an attack' },
+  { name: 'Hull', short: 'HULL', of: (t) => t.hull, help: 'Damage it takes before it is destroyed' },
+  { name: 'Shields', short: 'SHD', of: (t) => t.shields, help: 'Damage soaked up before the hull' },
+  { name: 'Top speed', short: 'SPD', of: topSpeed, help: 'Fastest straight on its dial' },
 ];
 const statMax = (of: (t: ShipType) => number) => Math.max(1, ...FLYABLE.map(of));
 
@@ -357,6 +357,26 @@ function dialGraph(t: ShipType) {
   </div>`;
 }
 
+/** Whether the pad overlay shows the maneuver chart (off until asked for; kept while the ship stays open). */
+let showDial = false;
+
+/** Over the 3D view while a pad is open: the hull's stat graph, and a button that shows its maneuvers. */
+function hullOverlay(el: HTMLElement, hull: string) {
+  const t = SHIP_TYPES[hull];
+  const cols = STATS.map((s) => {
+    const v = s.of(t), max = statMax(s.of);
+    return `<li title="${esc(`${s.name} ${v} of ${max}: ${s.help}`)}"><span class="ov-k">${s.short}</span><b>${v}</b>
+      <span class="ov-pips">${Array.from({ length: max }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</span></li>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="ov-strip">
+      <ul class="ov-stats" aria-label="Ship stats">${cols}</ul>
+      <button class="ov-btn${showDial ? ' on' : ''}" aria-pressed="${showDial}">Maneuvers</button>
+    </div>
+    ${showDial ? `<div class="ov-card ov-dial">${dialGraph(t)}</div>` : ''}`;
+  el.querySelector<HTMLButtonElement>('.ov-btn')!.onclick = () => { showDial = !showDial; hullOverlay(el, hull); };
+}
+
 /** The hull's action bar: red actions marked, linked actions as "Focus → Rotate". */
 function actionChips(t: ShipType) {
   const name = (a: { type: ShipType['actions'][number]['type']; red?: boolean }) => `<span class="${a.red ? 'red-act' : ''}">${ACTION_NAMES[a.type]}</span>`;
@@ -398,6 +418,7 @@ function openDeck(go: CampaignNav, room?: Room) {
         if (r === 'med') return medBay(body);
         if (hull) shipBay(body, hull, refresh);
       },
+      overlay: (hull, el) => hullOverlay(el, hull),
     }, room);
   }, (e) => { console.error(e); go.back(); });
 }
@@ -524,13 +545,7 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
   body.innerHTML = `
     <h2>${esc(hullName(hull))}</h2>
     <p class="lead">${t.class[0].toUpperCase()}${t.class.slice(1)} · ${t.size} base · ${ships.length} in the hangar</p>
-    <section class="hull-card">
-      ${statGraph(t)}
-      <h3>Maneuvers</h3>
-      ${dialGraph(t)}
-      <h3>Actions</h3>
-      ${actionChips(t)}
-    </section>
+    ${actionChips(t)}
     <h3>Your ships</h3>
     ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : '<p class="hint">No spare gear in the armory fits these ships. Win missions to earn more.</p>'}
     <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
