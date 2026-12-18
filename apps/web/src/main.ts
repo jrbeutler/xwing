@@ -3,7 +3,7 @@ import {
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
   viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, gearList, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
-import { BattleScene, SHOT_TIMING, toV3, type AttackAngle } from './scene';
+import { BattleScene, SHOT_TIMING, healthBars, toV3, type AttackAngle } from './scene';
 import { openSetup, quickSetup, type BattleSetup } from './setup';
 import { ask } from './dialog';
 import { campaignBriefing, markDone, nextMission, officerName, openBriefing, openCampaign, openStart, recordCampaign } from './campaign';
@@ -2464,7 +2464,7 @@ function planningBar() {
       if (plan[s.id] !== i) buttons.push({ label: 'Set move', cls: 'primary', onClick: commit });
     } else {
       // The how-to shows until the player has set a move once; after that the bar just names the ship.
-      status = planHintSeen || !coach.hidden ? `<b>${s.name}</b> <span class="sh">${'●'.repeat(s.shields)}</span><span class="hu">${'■'.repeat(s.hull)}</span>${s.stress ? ' <span class="red">⚠ stressed</span>' : ''} <span class="hint">· choose a move</span>`
+      status = planHintSeen || !coach.hidden ? `<b>${s.name}</b> ${healthBars(s)}${s.stress ? ' <span class="red">⚠ stressed</span>' : ''} <span class="hint">· choose a move</span>`
         : `<b>${shortName(s)}</b>: drag from the ship or tap a dot to choose a move · drag elsewhere to look around`;
     }
     // Learning aid on phones: the suggestion as a one-tap button (the gold-ringed dot shows where it goes).

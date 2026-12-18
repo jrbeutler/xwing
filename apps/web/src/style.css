@@ -35,6 +35,11 @@ h2 { margin: 0 0 8px; font-size: 15px; } h3 { margin: 0; font-size: 14px; }
 .label { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(5, 8, 15, .75); border: 1px solid var(--line); white-space: nowrap; pointer-events: none; text-align: center; }
 .label .p1 { color: var(--p1); } .label .p2 { color: var(--p2); }
 .label .pips { letter-spacing: 1px; } .label .sh { color: var(--blue); } .label .hu { color: #ffd166; } .label .st { color: var(--red); }
+/* Shields over hull: fixed-width bars, one segment per point (scene.ts healthBars). */
+.hbars { display: inline-flex; flex-direction: column; gap: 2px; width: 64px; vertical-align: middle; margin: 2px 0; }
+.hb { display: flex; gap: 1px; height: 4px; }
+.hb i { flex: 1; min-width: 0; border-radius: 1px; background: #2a3550; }
+.hb.sh i.on { background: var(--blue); } .hb.hu i.on { background: #ffd166; }
 .float { font-weight: 700; font-size: 14px; text-shadow: 0 0 4px #000; pointer-events: none; }
 .p1c { color: var(--p1); } .p2c { color: var(--p2); }
 .card { cursor: pointer; }

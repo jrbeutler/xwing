@@ -118,6 +118,18 @@ const findGun = (model: THREE.Object3D) => {
 };
 /** Turret facing → rotation about the ship's up axis (left is +90°: three's -z is the board's +y). */
 const TURRET_ANGLE: Record<string, number> = { front: 0, left: Math.PI / 2, rear: Math.PI, right: -Math.PI / 2 };
+/**
+ * Shields over hull as two thin bars of a fixed width, one segment per point (lost points dimmed), so a big
+ * ship's label is no wider than a fighter's and a fighter's points can still be counted.
+ */
+export function healthBars(s: Pick<ShipState, 'shields' | 'maxShields' | 'hull' | 'maxHull'>): string {
+  const bar = (cls: string, left: number, max: number) =>
+    `<span class="hb ${cls}">${Array.from({ length: max }, (_, i) => `<i${i < left ? ' class="on"' : ''}></i>`).join('')}</span>`;
+  const sh = Math.max(s.maxShields, s.shields), hu = Math.max(s.maxHull, s.hull);
+  const text = `${sh ? `Shields ${s.shields} of ${sh}, ` : ''}hull ${s.hull} of ${hu}`;
+  return `<span class="hbars" title="${text}" role="img" aria-label="${text}">${sh ? bar('sh', s.shields, sh) : ''}${bar('hu', s.hull, hu)}</span>`;
+}
+
 export const COLORS: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** Ship models are drawn this much bigger than their bases (true to scale would be 1). Big enough to read,
  *  small enough that ships at range 1 don't visually run into each other. */
@@ -651,7 +663,7 @@ export class BattleScene {
     ].join('');
     v.label.element.querySelector('.info')!.innerHTML =
       `<div class="${s.owner}"><span class="nm">${s.name} </span><span class="nms">${this.shortName?.(s) ?? s.name.split(' ')[0]} </span><b>${s.initiative}</b></div>` +
-      `<div class="pips"><span class="sh">${'●'.repeat(s.shields)}</span><span class="hu">${'■'.repeat(s.hull)}</span>` +
+      `<div class="pips">${healthBars(s)}` +
       `${s.stress ? `<span class="st"> ⚠${s.stress}</span>` : ''} ${tokens}${s.ion ? '<span class="ion"> ⚡</span>' : ''}</div>` +
       (s.crits.length ? `<div class="crits">${s.crits.map((c) => `<button type="button" class="crit-tag" data-crit="${c}" aria-label="${DAMAGE_CARDS[c].title}: ${DAMAGE_CARDS[c].text}">${DAMAGE_CARDS[c].tag}</button>`).join('')}</div>` : '');
   }
