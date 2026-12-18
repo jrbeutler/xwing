@@ -1,5 +1,5 @@
 import {
-  BASE_SIZE, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
+  BASE_SIZE, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
   viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, gearList, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
@@ -83,12 +83,16 @@ document.getElementById('hud')!.prepend(menuBtn);
 /** Let the game choose every ship's action (the AI's pick), so the action step never asks. */
 let autoActions = false;
 try { autoActions = localStorage.getItem('xw-auto-actions') === '1'; } catch { /* storage unavailable */ }
+/** "Auto-fly medic": the game plans the medic ship's maneuver and takes its actions (off unless the player turns it on). */
+let medicAuto = false;
+try { medicAuto = localStorage.getItem('xw-medic-auto') === '1'; } catch { /* storage unavailable */ }
 /** The menu sheet: animation speed, automatic actions, and the way back to the start menu. */
 const gameMenu = document.createElement('div');
 gameMenu.id = 'gamemenu';
 gameMenu.hidden = true;
 gameMenu.innerHTML = `<div class="gm-row"><span>Animation speed</span><span id="gm-speed"></span></div>
   <label class="gm-row"><span>Auto actions<small>The game picks each ship's action for you</small></span><input type="checkbox" id="gm-auto"></label>
+  <label class="gm-row"><span>Auto-fly medic<small>The game picks the medic ship's moves and actions</small></span><input type="checkbox" id="gm-medic"></label>
   <label class="gm-row" id="gm-ring-row"><span>Ring menu<small>Actions and attacks in a ring around the ship, without the bottom bar</small></span><input type="checkbox" id="gm-ring"></label>
   <button class="opt" id="gm-main">Main menu</button>`;
 document.body.appendChild(gameMenu);
@@ -101,6 +105,9 @@ autoBox.onchange = () => {
   // Turned on while an action is being asked for: take it now.
   if (autoActions && stage === 'battle' && !busy && state?.pending?.kind === 'action') { gameMenu.hidden = true; render(); }
 };
+const medicBox = gameMenu.querySelector<HTMLInputElement>('#gm-medic')!;
+medicBox.checked = medicAuto;
+medicBox.onchange = () => { gameMenu.hidden = true; setMedicAuto(medicBox.checked); };
 /** Phones: take actions, attacks and drops from the ring around the ship (as on a desktop) instead of the bottom bar. */
 let ringMenu = false;
 try { ringMenu = localStorage.getItem('xw-phone-controls') === 'ring'; } catch { /* storage unavailable */ }
@@ -1653,6 +1660,7 @@ function renderDecision() {
     return;
   }
   if (d.kind === 'planning') {
+    planAutoMedic();
     if (!selected || !shipById(selected) || shipById(selected).destroyed) {
       const first = myShips().find((s) => plan[s.id] === undefined);
       mode = planningMode;
@@ -2018,6 +2026,45 @@ function suggestions(): Record<string, Suggestion> | null {
   const key = `${state.round}:${me}`;
   if (hintCache?.key !== key) hintCache = { key, sug: suggestManeuvers(viewFor(state, me), me) };
   return hintCache.sug;
+}
+
+let medicCache: { key: string; sug: Record<string, Suggestion> } | null = null;
+/** The move the AI would fly for this ship now (from this player's own view), whether or not hints are on. */
+function aiDial(s: ShipState): number | undefined {
+  const key = `${state.round}:${me}`;
+  if (medicCache?.key !== key) medicCache = { key, sug: suggestManeuvers(viewFor(state, me), me) };
+  return medicCache.sug[s.id]?.dial;
+}
+const autoFlown = (s: ShipState) => medicAuto && isMedic(s);
+/** With auto-fly on, give the medic the AI's move if it has none yet. Returns whether anything changed. */
+function planAutoMedic(force = false): boolean {
+  if (state?.phase !== 'planning' || state.pending?.kind !== 'planning') return false;
+  let changed = false;
+  for (const s of myShips()) {
+    if (!autoFlown(s) || isIonized(s) || (plan[s.id] !== undefined && !force)) continue;
+    const d = aiDial(s);
+    if (d !== undefined) { plan[s.id] = d; changed = true; }
+  }
+  return changed;
+}
+/** Turn auto-fly on or off (remembered), and apply it to the decision on screen now. */
+function setMedicAuto(on: boolean) {
+  medicAuto = on;
+  medicBox.checked = on;
+  try { localStorage.setItem('xw-medic-auto', on ? '1' : '0'); } catch { /* storage unavailable */ }
+  if (stage !== 'battle' || busy || !state?.pending) return;
+  if (state.pending.kind === 'planning') {
+    if (on && planAutoMedic(true)) {
+      const s = selected ? shipById(selected) : null;
+      if (s && isMedic(s)) { const next = myShips().find((x) => plan[x.id] === undefined); return selectShip(next ? next.id : null); }
+    }
+    return selected ? selectShip(selected) : renderPlanning();
+  }
+  if (on && state.pending.kind === 'action' && isMedic(shipById(state.pending.shipId))) render();
+}
+/** The auto-fly switch as a planning-card or action button. */
+function medicToggle(): string {
+  return `<button class="opt mini medic-auto${medicAuto ? ' on' : ''}" data-medic-auto aria-pressed="${medicAuto}">${medicAuto ? '✓ Auto-fly on' : 'Auto-fly'}</button>`;
 }
 
 /** The suggestion for a ship as a line on its planning card: the move, why, and a button to use it. */
@@ -2446,7 +2493,7 @@ function planningBar() {
     const b = document.createElement('button');
     b.className = 'sc' + (s.id === selected ? ' active' : '') + (plan[s.id] !== undefined ? ' done' : '');
     b.innerHTML = `<span class="sc-name">${shortName(s)} <i>${s.initiative}</i></span>
-      <span class="sc-move">${plan[s.id] !== undefined ? shortMove(s, plan[s.id]) : '<span class="hint">not set</span>'}</span>`;
+      <span class="sc-move">${plan[s.id] !== undefined ? shortMove(s, plan[s.id]) : '<span class="hint">not set</span>'}${autoFlown(s) ? ' <span class="hint">auto</span>' : ''}</span>`;
     // Tapping a ship's button always brings the camera to it, even after an Overview or looking around.
     b.onclick = () => { userOverview = false; camFree = false; if (s.id === selected) applyCamera(); else selectShip(s.id); };
     ships.appendChild(b);
@@ -2469,7 +2516,8 @@ function planningBar() {
     }
     // Learning aid on phones: the suggestion as a one-tap button (the gold-ringed dot shows where it goes).
     const sug = suggestions()?.[s.id];
-    if (sug && plan[s.id] !== sug.dial && !isIonized(s)) buttons.push({ label: `💡 ${shortMove(s, sug.dial)}`, onClick: () => useSuggestion(s.id) });
+    if (sug && plan[s.id] !== sug.dial && !isIonized(s) && !autoFlown(s)) buttons.push({ label: `💡 ${shortMove(s, sug.dial)}`, onClick: () => useSuggestion(s.id) });
+    if (isMedic(s)) buttons.push({ label: medicAuto ? '✓ Auto-fly' : 'Auto-fly', cls: medicAuto ? 'on' : undefined, onClick: () => setMedicAuto(!medicAuto) });
   }
   if (lastCommit) buttons.unshift({ label: 'Undo', onClick: undoCommit });
   buttons.push({ label: 'Execute', cls: 'go-btn', disabled: mine.some((s) => plan[s.id] === undefined), onClick: executePlan });
@@ -2541,11 +2589,13 @@ function renderPlanning() {
       ${abilityLine(s)}
       ${s.upgrades.length ? `<div class="hint">${s.upgrades.map((u) => upgradeLabel(u, s)).join(' · ')}</div>` : ''}
       ${critList(s)}
-      ${isIonized(s) ? '' : hintLine(s)}
+      ${isMedic(s) ? `<div class="medic-row">${medicToggle()}<span class="hint">${medicAuto ? 'The game flies the medic: it heads for escape pods and keeps clear of enemy arcs. Pick a dot to override this round.' : 'Let the game fly the medic and take its actions.'}</span></div>` : ''}
+      ${isIonized(s) || autoFlown(s) ? '' : hintLine(s)}
       <div class="planned">${isIonized(s) ? `<span class="ion">⚡ Ionized: drifts 1 ${DRIFT_LABEL[driftOf(s, plan[s.id])]} (blue), Focus only</span>`
         : plan[s.id] !== undefined ? maneuverName(s, plan[s.id]) + leavesTable(s, plan[s.id]) : '<span class="hint">No maneuver set</span>'}</div>`;
     card.onclick = (e) => { if (!(e.target as HTMLElement).closest('details, button')) selectShip(s.id); };
     card.querySelector<HTMLButtonElement>('[data-use-hint]')?.addEventListener('click', () => useSuggestion(s.id));
+    card.querySelector<HTMLButtonElement>('[data-medic-auto]')?.addEventListener('click', () => setMedicAuto(!medicAuto));
     if (s.id === selected) {
       const cand = document.createElement('div');
       cand.id = 'cand';
@@ -2656,11 +2706,12 @@ function quietFor(s: ShipState, coordinated: boolean): boolean {
  */
 function autoAct(shipId: string, options: ActionChoice[], coordinated: boolean): boolean {
   const training = !!mission && !campaignMission;
+  const auto = autoActions || autoFlown(shipById(shipId));
   const quiet = !training && quietFor(shipById(shipId), coordinated);
-  if (!autoActions && !quiet) return false;
+  if (!auto && !quiet) return false;
   const rec = recommendedAction(options);
   if (!rec) return false;
-  if (!autoActions && (rec.type === 'barrelRoll' || rec.type === 'boost')) return false;
+  if (!auto && (rec.type === 'barrelRoll' || rec.type === 'boost')) return false;
   void send({ type: 'action', playerId: me, choice: rec });
   return true;
 }
