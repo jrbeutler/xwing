@@ -77,6 +77,17 @@ describe('the squadron', () => {
     expect(after.roster!.filter((p) => wing.includes(p.id)).every((p) => p.missions === 1)).toBe(true);
   });
 
+  it('a mission that requires the officer puts them back in if a choice left them out', () => {
+    const m = mission('op4-assault');
+    expect(m.officerRequired).toBe(true);
+    const c = withHangar(newCampaign('X'));
+    const wing = c.roster!.filter((p) => !p.officer).slice(0, 2).map((p) => p.id);
+    const { def } = missionAsFlown(m, c, wing);
+    expect(def.player.some((e) => e.rosterId === 'officer')).toBe(true);
+    // Most missions don't.
+    expect(missionAsFlown(mission('op1-raider-hunt'), c, wing).def.player.some((e) => e.rosterId === 'officer')).toBe(false);
+  });
+
   it('escort cargo and rescue survivors fly as allies, not seats', () => {
     const { def } = missionAsFlown(mission('op1-supply-run'), newCampaign('X'));
     expect(def.player.find((e) => e.name === 'Provision')).toMatchObject({ shipType: 'wayfarer' });

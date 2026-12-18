@@ -35,6 +35,11 @@ export interface CampaignMission extends MissionDef {
   needs?: string[];
   /** On the board only when any one of these flags is set. */
   needsAny?: string[];
+  /**
+   * The officer must fly it (when they can: a captured officer can't). Most missions leave it to the player,
+   * who may keep the officer aboard to give wingmen the seats and the experience.
+   */
+  officerRequired?: boolean;
   /** Gear (upgrade ids) or ships (`ship:<hull>`) the squadron must hold to fly it; locked on the board until then. */
   requires?: string[];
   /** Flags set by the result, what the debriefing says, named pilots who join, and gear or ships it grants. */
@@ -307,7 +312,7 @@ const HAND_BUILT: Operation[] = [
     intro: 'This is it, {officer}. The Syndicate is throwing everything it has left at the outpost. How we fight it is your call.',
     missions: [
       {
-        ...base(10), id: 'op4-assault', title: 'Final Assault', teaches: 'All-out battle', difficulty: 3,
+        ...base(10), id: 'op4-assault', title: 'Final Assault', teaches: 'All-out battle', difficulty: 3, officerRequired: true,
         summary: 'Meet the raiders head-on and destroy their squadron.',
         stakes: 'Win and the Outer Reach is safe.',
         intro: 'Their whole squadron, led by Mara Venn. Everything you have done out here comes down to this.',
@@ -332,7 +337,7 @@ const HAND_BUILT: Operation[] = [
         },
       },
       {
-        ...base(10), id: 'op4-hold', title: 'Defend the Outpost', teaches: 'Last stand', difficulty: 2,
+        ...base(10), id: 'op4-hold', title: 'Defend the Outpost', teaches: 'Last stand', difficulty: 2, officerRequired: true,
         summary: 'Hold the line in front of the outpost until its guns are ready.',
         stakes: 'Survive and the outpost\'s guns finish the raid.',
         intro: 'The outpost\'s big guns need eight rounds to power up. Keep the raiders off it until then.',
@@ -675,7 +680,10 @@ function gearTip(items: string[]) {
 export function missionAsFlown(m: CampaignMission, p: CampaignProgress, crew?: string[], ships?: string[]): { def: MissionDef; notes: string[] } {
   const { player, enemy, notes, seats } = applyExtras(m, p.flags);
   const r = withHangar(withRoster(p));
-  const ids = crew ?? defaultCrew(r.roster, r.history.length, seats.length);
+  const def = defaultCrew(r.roster, r.history.length, seats.length);
+  // A mission that needs the officer gets them (the default crew) if a choice left them out while they could fly.
+  const officerOut = (xs: string[]) => m.officerRequired && def.some((id) => r.roster.find((x) => x.id === id)?.officer) && !xs.some((id) => r.roster.find((x) => x.id === id)?.officer);
+  const ids = crew && !officerOut(crew) ? crew : def;
   const pilots = ids.map((id) => r.roster.find((x) => x.id === id)).filter((x): x is RosterPilot => !!x);
   // Ships: the ones chosen if they are all different hangar ships, else the defaults.
   const officerFlies = pilots.some((x) => x.officer);
