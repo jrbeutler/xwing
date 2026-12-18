@@ -41,6 +41,8 @@ export interface TemplateBase {
   briefing?: string[];
   needs?: string[];
   needsAny?: string[];
+  /** Gear (or `ship:<hull>`) the squadron must hold before it can fly the mission. */
+  requires?: string[];
   extras?: CampaignMission['extras'];
   /** The squadron's hulls: the officer flies the first. Default two Kestrels. */
   hulls?: string[];
@@ -62,7 +64,7 @@ function mission(b: TemplateBase, teaches: string, rest: Pick<CampaignMission, '
   return {
     number: b.number, id: b.id, title: b.title, teaches, difficulty: b.difficulty, ruleset: FULL_RULES,
     summary: b.summary, stakes: b.stakes, intro: b.intro, outcome: b.outcome,
-    ...(b.needs ? { needs: b.needs } : {}), ...(b.needsAny ? { needsAny: b.needsAny } : {}), ...(b.extras ? { extras: b.extras } : {}),
+    ...(b.needs ? { needs: b.needs } : {}), ...(b.needsAny ? { needsAny: b.needsAny } : {}), ...(b.requires ? { requires: b.requires } : {}), ...(b.extras ? { extras: b.extras } : {}),
     obstacles: generateObstacles({ rng: b.seed }, b.obstacles ?? { asteroid: 3 }),
     player, enemy, maxRounds: b.maxRounds ?? 12,
     ...rest,

@@ -1,7 +1,10 @@
-// The campaign after training (docs/MISSIONS.md): operations, each a board of 2-4 missions. The player flies one
-// mission per operation; the others go away. Win or lose, the result sets flags that decide which missions the
-// next boards offer and what forces they bring. Missions are data, like the training track; this file has the
-// operations and the few pure functions the client needs (the board, recording a result, a mission as flown).
+// The campaign after training (docs/CAMPAIGN.md, docs/MISSIONS.md). Act I is a goal, not a fixed list: the
+// squadron earns ships and gear by winning missions, and the Showdown opens once it holds everything on the
+// act's checklist (ACT1_GOAL). Each board is built from where the campaign stands: written missions from the
+// chapters near the current stage (some need gear before they can be flown), story missions earlier results
+// set up, and generated missions for checklist items no written mission can still earn. Results set flags
+// that decide which missions come up and what forces they bring. This file has the chapters and the pure
+// functions the client needs (the board, the checklist, recording a result, a mission as flown).
 import { generateObstacles, type SquadEntry } from './game';
 import { FULL_RULES } from './rules';
 import {
@@ -12,10 +15,10 @@ import { MEDIC_TAG } from './rescue';
 import {
   applyGrant, defaultShips, loadoutCost, startingHangar, units, withReplacementShips, type Grant, type HangarShip, type Squadron, type Stock,
 } from './hangar';
-import { UPGRADES } from './content';
+import { SHIP_TYPES, UPGRADES } from './content';
 import { hullOf } from './squad';
 import { applyThreat, threatLevel } from './threat';
-import { rescue as rescueTemplate } from './templates';
+import { defend, escort, hunt, recon, rescue as rescueTemplate, strike } from './templates';
 import { OP3, OP4, OP5, OP6, OP8, OP9 } from './act1';
 import { OFFICER_TAG, type MissionDef } from './training';
 import type { Zone } from './types';
@@ -32,12 +35,18 @@ export interface CampaignMission extends MissionDef {
   needs?: string[];
   /** On the board only when any one of these flags is set. */
   needsAny?: string[];
+  /** Gear (upgrade ids) or ships (`ship:<hull>`) the squadron must hold to fly it; locked on the board until then. */
+  requires?: string[];
   /** Flags set by the result, what the debriefing says, named pilots who join, and gear or ships it grants. */
   outcome: Record<'win' | 'loss', { flags: string[]; text: string; joins?: StoryPilot[]; grant?: Grant }>;
   /** Forces that join (or stay away) when an earlier result set one of `any` (the briefing shows `note`). */
   extras?: { any: string[]; unless?: string[]; note: string; player?: SquadEntry[]; enemy?: SquadEntry[]; fewerEnemies?: number }[];
 }
 
+/**
+ * A chapter of the act: missions of one stage of the story. Its missions come up on the board while the
+ * campaign is near that stage (`number`, from 1), and Command's words introduce it.
+ */
 export interface Operation {
   id: string;
   number: number;
@@ -45,10 +54,6 @@ export interface Operation {
   /** Command's words above the board. `{officer}` is the officer's name. */
   intro: string;
   missions: CampaignMission[];
-  /** Gear and ships the squadron gets as the operation begins (whichever mission it flies), with a coach tip. */
-  grant?: Grant;
-  /** In place of `intro` and `grant` when the last operation's mission was lost (each only if given). */
-  afterLoss?: { intro?: string; grant?: Grant };
 }
 
 export interface CampaignRecord { op: string; mission: string; result: 'win' | 'loss' }
@@ -64,6 +69,8 @@ export interface CampaignProgress {
    * (for ids), and the grants received.
    */
   hangar?: HangarShip[]; armory?: string[]; stock?: Stock; built?: number; granted?: string[];
+  /** Gear that has flown once, so its coach tip has been shown. */
+  introduced?: string[];
 }
 
 const N = Math.PI / 2, S = -Math.PI / 2;
@@ -90,11 +97,7 @@ const base = (op: number) => ({ number: op, ruleset: FULL_RULES });
 const HAND_BUILT: Operation[] = [
   {
     id: 'op-1', number: 1, title: 'First Command',
-    intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. Three jobs need doing and you have the pilots for one. Choose.',
-    grant: {
-      upgrades: units('hull-plating', 2),
-      note: 'Two of your Kestrels are fitted with Hull Plating: +1 hull. Gear is scarce: each set goes on one ship, and a ship shot down takes its gear with it. Win missions to earn spares, and refit your ships in the hangar between missions.',
-    },
+    intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. You have four Kestrels and nothing else: every ship and every piece of gear you get, you earn. Get the squadron ready before the Syndicate comes for the outpost.',
     missions: [
       {
         ...base(1), id: 'op1-supply-run', title: 'Supply Run', teaches: 'Escort', difficulty: 1,
@@ -114,7 +117,7 @@ const HAND_BUILT: Operation[] = [
         ],
         maxRounds: 12,
         outcome: {
-          win: { grant: { upgrades: ['hull-plating'], note: 'Provision\'s crew spared you a set of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
+          win: { grant: { upgrades: units('hull-plating', 2), note: 'Provision\'s crew spared you two sets of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
           loss: { flags: ['supplies-lost'], text: 'The raiders took the cargo. Those parts will end up in Syndicate ships.' },
         },
       },
@@ -130,7 +133,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'hunt', label: 'Destroy the raider patrol', kind: 'destroy' }],
         maxRounds: 12,
         outcome: {
-          win: { grant: { upgrades: ['shield-booster'], note: 'The mechanics pulled a Shield Booster from a raider wreck.' }, flags: ['raiders-thinned'], text: 'The patrol is gone. The Syndicate will have fewer pilots to send at you.' },
+          win: { grant: { upgrades: units('shield-booster', 2), note: 'The mechanics pulled two Shield Boosters from the raider wrecks.' }, flags: ['raiders-thinned'], text: 'The patrol is gone. The Syndicate will have fewer pilots to send at you.' },
           loss: { flags: ['raiders-bold'], text: 'The raiders drove you off. Word spreads: the Syndicate is getting bolder.' },
         },
       },
@@ -158,19 +161,7 @@ const HAND_BUILT: Operation[] = [
   },
   {
     id: 'op-2', number: 2, title: 'Pressure',
-    intro: 'Good work out there, {officer}. The Syndicate noticed you. Keep the pressure on before they regroup.',
-    grant: {
-      upgrades: units('shield-booster', 2), ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
-      note: 'Two Javelin interceptors join your hangar: faster than a Kestrel, with slots for missiles, droids and sensors. Two Shield Boosters: +1 shield. Choose who flies what before each mission.',
-    },
-    // A lost first mission: the Javelins still come (later missions need them), the Shield Boosters do not.
-    afterLoss: {
-      intro: 'That one went badly, {officer}, and the Syndicate will be bolder for it. Command is sending what it can spare. Get back out there before they regroup.',
-      grant: {
-        ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }],
-        note: 'Command\'s resupply: two Javelin interceptors join your hangar, faster than a Kestrel, with slots for missiles, droids and sensors. The Shield Boosters meant for you went to a squadron that won its fight. Choose who flies what before each mission.',
-      },
-    },
+    intro: 'The Syndicate has noticed you, {officer}. Keep the pressure on before they regroup. The traders on the lanes have fast ships, if you can earn their trust.',
     missions: [
       {
         ...base(2), id: 'op2-depot-strike', title: 'Depot Strike', teaches: 'Strike', difficulty: 2, needs: ['intel'],
@@ -207,7 +198,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'gunship', label: 'Destroy the gunship', kind: 'destroy', tag: 'cargo' }],
         maxRounds: 10,
         outcome: {
-          win: { grant: { upgrades: ['shield-booster'], note: 'The recovered parts include a Shield Booster.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
+          win: { grant: { upgrades: ['shield-booster', 'hull-plating'], note: 'The recovered parts include a Shield Booster and a set of Hull Plating.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
           loss: { flags: [], text: 'The gunship got away with the parts. Let it go: there are bigger fights ahead.' },
         },
       },
@@ -240,7 +231,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'sweep', label: 'Destroy both raiders', kind: 'destroy' }],
         maxRounds: 10,
         outcome: {
-          win: { grant: { upgrades: ['shield-booster'], note: 'A grateful trader paid in kind: a Shield Booster.' }, flags: ['lanes-clear'], text: 'The lane is clear and the traders are grateful. Some of them fly, too.' },
+          win: { grant: { ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }], note: 'The traders lend you two Javelin interceptors: faster than a Kestrel, with slots for missiles, droids and sensors. Choose who flies what before each mission.' }, flags: ['lanes-clear'], text: 'The lane is clear and the traders are grateful. Some of them fly, too.' },
           loss: { flags: [], text: 'The raiders held the lane. The traders will wait.' },
         },
       },
@@ -248,14 +239,10 @@ const HAND_BUILT: Operation[] = [
   },
   {
     id: 'op-7', number: 7, title: 'Counterstrike',
-    grant: {
-      upgrades: [...units('autocannon', 2), 'patch-droid'],
-      note: 'Two Autocannons (Kestrels): each fires 4 dice at range 0-2 and the defender rolls 1 fewer dodge: the best gun up close. A Patch Droid lets your Repair action fix any face-up damage card.',
-    },
     intro: '{officer}, the Syndicate is massing for a push. We hit them first, or we help those already caught in it.',
     missions: [
       {
-        ...base(7), id: 'op3-blockade', title: 'Run the Blockade', teaches: 'Breakthrough', difficulty: 2,
+        ...base(7), id: 'op3-blockade', title: 'Run the Blockade', teaches: 'Breakthrough', difficulty: 2, requires: ['ship:javelin'],
         summary: 'Get two ships through a raider blockade.',
         stakes: 'Ships through the blockade can warn the stations beyond it.',
         intro: 'Three raiders hold the gap. Get two of your ships through and the stations past it get our warning.',
@@ -266,7 +253,7 @@ const HAND_BUILT: Operation[] = [
         objectives: [{ id: 'through', label: 'Get two ships to the far edge', kind: 'reach', zone: 'far-edge', count: 2 }],
         maxRounds: 10,
         outcome: {
-          win: { grant: { upgrades: ['autocannon'], note: 'The stations sent an Autocannon from their armoury.' }, flags: ['warned'], text: 'The stations are warned and arming. You will have help in the final fight.' },
+          win: { grant: { upgrades: units('autocannon', 2), note: 'The stations sent two Autocannons from their armoury.' }, flags: ['warned'], text: 'The stations are warned and arming. You will have help in the final fight.' },
           loss: { flags: [], text: 'The blockade held. The stations will fend for themselves.' },
         },
       },
@@ -372,11 +359,52 @@ const HAND_BUILT: Operation[] = [
   },
 ];
 
-/** The campaign's operations in order: Act I (docs/CAMPAIGN.md), the hand-built set pieces and the new ones. */
+/** Act I's chapters in story order: the hand-built set pieces and the ones from act1.ts. */
 export const OPERATIONS: Operation[] = (() => {
-  const [op1, op2, op7, op10] = HAND_BUILT;
-  return [op1, op2, OP3, OP4, OP5, OP6, op7, OP8, OP9, op10];
+  const [op1, op2, op7] = HAND_BUILT;
+  return [op1, op2, OP3, OP4, OP5, OP6, op7, OP8, OP9];
 })();
+
+/** The Showdown, Act I's finale: on the board once the squadron holds everything on the checklist. */
+export const FINALE: Operation = HAND_BUILT[3];
+
+export const ACT = { number: 1, title: 'The Outer Reach' };
+
+/** One line of an act's checklist: hold `count` of an item (an upgrade id, or `ship:<hull>`). */
+export interface GoalItem { item: string; count: number; label: string }
+
+/** What the squadron must hold before the Showdown: every item here is earned by winning missions. */
+export const ACT1_GOAL: GoalItem[] = [
+  { item: 'ship:javelin', count: 2, label: 'Javelin interceptors' },
+  { item: 'hull-plating', count: 2, label: 'Hull Plating' },
+  { item: 'shield-booster', count: 2, label: 'Shield Boosters' },
+  { item: 'concussion-missiles', count: 1, label: 'Concussion Missiles' },
+  { item: 'proton-torpedoes', count: 1, label: 'Proton Torpedoes' },
+  { item: 'autocannon', count: 1, label: 'Autocannon' },
+  { item: 'ion-cannon', count: 1, label: 'Ion Cannon' },
+];
+
+/** An item's name: a ship's hull ("Javelin Interceptor") or a piece of gear ("Hull Plating"). */
+export const itemName = (item: string): string =>
+  item.startsWith('ship:') ? SHIP_TYPES[item.slice(5)]?.name ?? item.slice(5) : UPGRADES[item]?.name ?? item;
+
+/** How many of an item the squadron holds: ships of a hull in the hangar, or units of gear fitted or spare. */
+export function held(st: Squadron, item: string): number {
+  if (item.startsWith('ship:')) return st.hangar.filter((h) => h.hull === item.slice(5)).length;
+  return (st.stock[item] ?? 0) + st.hangar.reduce((n, h) => n + h.upgrades.filter((u) => u === item).length, 0);
+}
+
+/** The act's checklist as the squadron stands: what it holds of each item. */
+export function goalProgress(p: CampaignProgress): (GoalItem & { have: number; done: boolean })[] {
+  const st = withHangar(p);
+  return ACT1_GOAL.map((g) => { const have = held(st, g.item); return { ...g, have, done: have >= g.count }; });
+}
+
+/** Everything on the checklist is held: the Showdown can be flown. */
+export const actReady = (p: CampaignProgress) => goalProgress(p).every((g) => g.done);
+
+/** What a mission still needs before it can be flown (its `requires` the squadron doesn't hold). */
+export const missingFor = (m: CampaignMission, st: Squadron): string[] => (m.requires ?? []).filter((x) => held(st, x) < 1);
 
 /** Earlier results' extras: ships added to either side, or the opposition's last ships left out. */
 function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[]; enemy: SquadEntry[]; notes: string[]; seats: number[] } {
@@ -402,48 +430,24 @@ function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[
 export const newCampaign = (officer: string): CampaignProgress => withHangar({ officer, flags: [], history: [], ...startingRoster(officer) });
 
 /**
- * The progress with its hangar and armory, every grant earned so far applied once: each operation's as it
- * begins (the armorer fits its gear), each flown mission's result's (spares for the armory). Saves from before
- * the hangar get the starting ships and everything their history earned; saves from before limited gear keep
- * what their ships carry, with no spares.
+ * The progress with its hangar and armory, every grant earned so far applied once: each won mission's reward
+ * goes into the armory as spares. Saves from before the hangar get the starting ships and everything their
+ * history earned; saves from before limited gear keep what their ships carry, with no spares. (Saves from
+ * before the goal-driven act keep the gear their operations handed out: it is already in their hangar.)
  */
 export function withHangar<T extends CampaignProgress>(p: T): T & Squadron & { granted: string[] } {
   let st: Squadron = p.hangar
     ? { hangar: p.hangar, armory: p.armory ?? [], stock: p.stock ?? {}, built: p.built ?? p.hangar.length }
     : { ...startingHangar(), armory: [], stock: {} };
   const granted = new Set(p.granted ?? []);
-  const give = (key: string, g: Grant | undefined, at: number, fit: boolean) => {
+  p.history.forEach((h, i) => {
+    const key = `m:${h.mission}:${h.result}`, g = findCampaignMission(h.mission)?.outcome[h.result].grant;
     if (!g || granted.has(key)) return;
     granted.add(key);
-    st = applyGrant(st, g, at, fit);
-  };
-  const last = Math.min(p.history.length, OPERATIONS.length - 1);
-  for (let i = 0; i <= last; i++) {
-    const h = p.history[i - 1]; // the last operation's result, then this one's issue
-    if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, i, false);
-    give(`op:${OPERATIONS[i].id}`, opGrant(OPERATIONS[i], h), i, true);
-  }
-  const h = p.history[last];
-  if (h) give(`m:${h.mission}:${h.result}`, findCampaignMission(h.mission)?.outcome[h.result].grant, last + 1, false);
+    st = applyGrant(st, g, i + 1, false);
+  });
   return { ...p, ...st, granted: [...granted] };
 }
-
-/** What the current operation issued, for the board and the briefing's coach tip. */
-export const currentGrant = (p: CampaignProgress): Grant | undefined => {
-  const op = currentOperation(p);
-  return op && opGrant(op, p.history[p.history.length - 1]);
-};
-
-/** Command's words for the current operation, which can depend on how the last one went. */
-export const currentIntro = (p: CampaignProgress): string | undefined => {
-  const op = currentOperation(p);
-  return op && (lostLast(p.history[p.history.length - 1]) && op.afterLoss?.intro) || op?.intro;
-};
-
-const lostLast = (prev: CampaignRecord | undefined) => prev?.result === 'loss';
-/** What an operation issues as it begins, after the last operation's result (`prev`). */
-const opGrant = (op: Operation, prev: CampaignRecord | undefined): Grant | undefined =>
-  (lostLast(prev) && op.afterLoss?.grant) || op.grant;
 
 /** The progress with a squadron: saves from before the roster get the starting one. */
 export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } => {
@@ -465,13 +469,25 @@ function withStoryPilots(roster: RosterPilot[], history: CampaignRecord[]): Rost
   return out;
 }
 
-/** The operation being fought: one per mission flown, undefined once the campaign is over. */
-export const currentOperation = (p: CampaignProgress): Operation | undefined => OPERATIONS[p.history.length];
+/** How far the act has come: the missions flown so far. */
+export const stage = (p: CampaignProgress) => p.history.length;
 
 /** The officer is lost (life support ran out, or a failed rescue): the campaign ends there. */
 export const officerLost = (p: CampaignProgress) => !!p.roster?.some((x) => x.officer && x.status === 'lost');
 
-export const campaignOver = (p: CampaignProgress) => p.history.length >= OPERATIONS.length || officerLost(p);
+/** The Showdown has been flown, or the officer is lost. */
+export const campaignOver = (p: CampaignProgress) =>
+  officerLost(p) || p.history.some((h) => FINALE.missions.some((m) => m.id === h.mission));
+
+/** Command's words above the board: the act's opening, a chapter's, after a loss, or the Showdown's. */
+export function commandLine(p: CampaignProgress): string {
+  if (actReady(p)) return FINALE.intro;
+  if (!p.history.length) return OPERATIONS[0].intro;
+  if (p.history[p.history.length - 1].result === 'loss') {
+    return 'That one went badly, {officer}, and the Syndicate will be bolder for it. Nothing out here comes free: what we did not win, we will have to earn some other way.';
+  }
+  return OPERATIONS[Math.min(stage(p), OPERATIONS.length - 1)].intro;
+}
 
 /** Pilots captured in the last mission: the board now offers their rescue, once. */
 export const awaitingRescue = (p: CampaignProgress) =>
@@ -496,27 +512,120 @@ export function rescueMission(n: number): CampaignMission {
   });
 }
 
+const GENERATED = ['hunt', 'escort', 'defend', 'strike', 'recon'] as const;
+
+/**
+ * A mission made up for the board (at stage `n`) to earn one item when no written mission can still earn it:
+ * a raid, an escort, a defence, a strike or a search, chosen from the stage and the item. Rebuilt from its id
+ * alone (`gen-<n>-<item>`), like a rescue.
+ */
+export function generatedMission(n: number, item: string): CampaignMission {
+  const name = itemName(item), ship = item.startsWith('ship:');
+  const what = ship ? `a ${name}` : name;
+  const kind = GENERATED[(n + [...item].reduce((a, c) => a + c.charCodeAt(0), 0)) % GENERATED.length];
+  const grant: Grant = ship
+    ? { ships: [{ hull: item.slice(5), name: `Earned ${name.split(' ')[0]}` }], note: `${what[0].toUpperCase()}${what.slice(1)} joins your hangar.` }
+    : { upgrades: [item], note: `${name} for the armory.` };
+  const more = n >= 7 ? 1 : 0; // later in the act the raiders send more
+  const base = {
+    id: `gen-${n}-${item}`, number: n + 1, difficulty: 2 as const, seed: 7001 + n * 31 + item.length,
+    hulls: n >= 3 ? ['kestrel', 'kestrel', 'kestrel'] : ['kestrel', 'kestrel'],
+    stakes: `${name} for the squadron.`,
+    outcome: {
+      win: { flags: [], grant, text: `It went to plan: ${what} for the squadron.` },
+      loss: { flags: [], text: 'It got away. There will be other chances, but none of them free.' },
+    },
+  };
+  const extra = (hulls: string[]) => [...hulls, ...(more ? ['wasp'] : [])];
+  switch (kind) {
+    case 'hunt': return hunt({ ...base, title: 'Raider Cache', enemy: extra(['wasp', 'javelin']),
+      summary: `A raider patrol is carrying ${what}. Destroy it and take it.`,
+      intro: 'Our scouts tracked a raider patrol with a hold full of salvage. Take it from them.' });
+    case 'escort': return escort({ ...base, title: 'Trade Run', cargo: 'the trader Fairwind', enemy: extra(['wasp', 'javelin']),
+      summary: `Escort a trader through raider space. She pays in ${what}.`,
+      intro: 'A trader needs an escort through the lanes, and she pays in kind. Get her through.' });
+    case 'defend': return defend({ ...base, title: 'Salvage Yard', rounds: 6, enemy: extra(['wasp', 'javelin', 'wasp']),
+      summary: `Hold off raiders while a salvage crew recovers ${what}.`,
+      intro: 'A salvage crew found something worth having. They need six rounds, and the raiders are coming.' });
+    case 'strike': return strike({ ...base, title: 'Supply Tender', target: { hull: 'wayfarer', name: 'Supply tender' }, enemy: extra(['wasp', 'wasp']),
+      summary: `Destroy a raider supply tender and take ${what} from its hold.`,
+      intro: 'A raider supply tender is refuelling in the open. Sink it and its cargo is ours.' });
+    default: return recon({ ...base, title: 'Lost Cache', enemy: extra(['wasp', 'wasp']),
+      summary: `Find ${what} hidden among the rocks: fly through the buoys that mark the cache.`,
+      intro: 'An old smugglers\' cache is marked by buoys out in the rocks. Raiders are looking for it too.' });
+  }
+}
+
 /** Whether a mission's flags let it on the board. */
 export const available = (m: CampaignMission, flags: string[]) =>
   (m.needs ?? []).every((f) => flags.includes(f)) && (!m.needsAny || m.needsAny.some((f) => flags.includes(f)));
 
+/** What a mission's win brings, as items (`ship:<hull>` for ships). */
+const rewardItems = (m: CampaignMission) =>
+  [...(m.outcome.win.grant?.upgrades ?? []), ...(m.outcome.win.grant?.ships ?? []).map((x) => `ship:${x.hull}`)];
+
+/** The written missions not flown yet whose flags let them on the board, and whose chapter hasn't passed. */
+function openWritten(p: CampaignProgress): CampaignMission[] {
+  const flown = new Set(p.history.map((h) => h.mission)), s = stage(p);
+  return OPERATIONS.flatMap((o) => o.missions).filter((m) => !flown.has(m.id) && available(m, p.flags) && m.number >= s - 1);
+}
+
+/** A chapter's missions come up from the stage before it to the stage after. */
+const inWindow = (m: CampaignMission, s: number) => m.number <= s + 1;
+
+/** How many missions a board offers to fly, besides the Showdown and a rescue. */
+const BOARD_SIZE = 3;
+
 /**
- * The current operation's board: the missions the campaign so far makes available, with a rescue first when
- * pilots were just captured. A captured officer leaves the squadron one mission: their rescue.
+ * The board: the missions the squadron can fly now. Written missions from the chapters around the current
+ * stage come first: story missions earlier results set up and missions the squadron's gear has unlocked, then
+ * the ones whose reward fills a gap on the checklist, then the newest. Missions whose `requires` the squadron doesn't hold are left off (see
+ * `lockedMissions`). When an item on the checklist has no written mission left that could earn it, or the
+ * board would offer fewer than two, a generated mission earns one. Once the checklist is done the Showdown
+ * leads the board. A rescue comes first when pilots were just captured; a captured officer leaves only that.
  */
 export function missionBoard(p: CampaignProgress): CampaignMission[] {
-  const op = currentOperation(p);
-  if (!op || officerLost(p)) return [];
-  const board = op.missions.filter((m) => available(m, p.flags));
+  if (campaignOver(p)) return [];
+  const st = withHangar(p), s = stage(p);
+  const goal = goalProgress(p), need = goal.filter((g) => !g.done).map((g) => g.item);
+  const fills = (m: CampaignMission) => rewardItems(m).some((x) => need.includes(x));
+  // Story missions earlier results set up, and missions the squadron unlocked by earning their gear, lead the board.
+  const story = (m: CampaignMission) => !!(m.needs?.length || m.needsAny?.length || m.requires?.length);
+  const written = openWritten(p), open = written.filter((m) => !missingFor(m, st).length);
+  // Checklist items no written mission can earn any more (flown, or its chapter long past) get a generated
+  // mission, as fresh as the stage. A written mission that is only locked for now still counts.
+  const gens = need.filter((i) => !written.some((m) => rewardItems(m).includes(i))).map((x) => generatedMission(s, x));
+  const rank = (m: CampaignMission) => (story(m) ? 0 : 2) + (fills(m) ? 0 : 1);
+  const board = [...open.filter((m) => inWindow(m, s)), ...gens].sort((a, b) => rank(a) - rank(b) || b.number - a.number).slice(0, BOARD_SIZE);
+  // A thin board gets generated missions too.
+  for (const x of [...need, 'shield-booster', 'hull-plating', 'concussion-missiles']) { // useful spares, if nothing else is missing
+    if (board.length >= 2) break;
+    if (!board.some((m) => m.id === `gen-${s}-${x}`)) board.push(generatedMission(s, x));
+  }
+  const out = goal.every((g) => g.done) ? [...FINALE.missions, ...board.slice(0, 2)] : board;
   const captured = awaitingRescue(p);
-  if (!captured.length) return board;
-  const rescue = rescueMission(p.history.length);
-  return captured.some((x) => x.officer) ? [rescue] : [rescue, ...board];
+  if (!captured.length) return out;
+  const rescue = rescueMission(s);
+  return captured.some((x) => x.officer) ? [rescue] : [rescue, ...out];
+}
+
+/**
+ * Missions near the current stage the squadron can't fly yet, and what each still needs: on the board as
+ * goals to work towards (at most two, the nearest chapters first).
+ */
+export function lockedMissions(p: CampaignProgress): { mission: CampaignMission; missing: string[] }[] {
+  if (campaignOver(p) || awaitingRescue(p).some((x) => x.officer)) return [];
+  const st = withHangar(p), s = stage(p);
+  return openWritten(p).filter((m) => inWindow(m, s)).map((mission) => ({ mission, missing: missingFor(mission, st) }))
+    .filter((x) => x.missing.length).sort((a, b) => a.mission.number - b.mission.number).slice(0, 2);
 }
 
 export const findCampaignMission = (id: string): CampaignMission | undefined => {
   const r = /^rescue-(\d+)$/.exec(id);
-  return r ? rescueMission(Number(r[1])) : OPERATIONS.flatMap((o) => o.missions).find((m) => m.id === id);
+  if (r) return rescueMission(Number(r[1]));
+  const g = /^gen-(\d+)-(.+)$/.exec(id);
+  if (g) return generatedMission(Number(g[1]), g[2]);
+  return [...OPERATIONS, FINALE].flatMap((o) => o.missions).find((m) => m.id === id);
 };
 
 /** The squadron's medic ship: on the home edge, in a gap between the fighters. */
@@ -551,12 +660,11 @@ export function prepareCrew(m: CampaignMission, p: CampaignProgress): { progress
   return { progress: { ...r, roster, recruited, hangar, built }, seats, crew, ships: defaultShips(hangar, seatHulls(player, seatIdx, officerFlies)) };
 }
 
-/** The coach tip for gear issued this operation: what each new item does, on the first round. */
-function gearTip(g: Grant | undefined) {
-  const items = (g?.upgrades ?? []).map((u) => UPGRADES[u]).filter(Boolean);
-  if (!items.length && !g?.ships?.length) return [];
-  const lines = items.map((u) => `${u.name}: ${u.text ?? ''}`);
-  return [{ on: { roundStart: 1 }, message: { title: 'New gear', text: [g!.note, ...lines].join(' ') } }];
+/** The coach tip for gear flying for the first time: what each item does, on the first round. */
+function gearTip(items: string[]) {
+  const defs = items.map((u) => UPGRADES[u]).filter(Boolean);
+  if (!defs.length) return [];
+  return [{ on: { roundStart: 1 }, message: { title: 'New gear', text: defs.map((u) => `${u.name}: ${u.text ?? ''}`).join(' ') } }];
 }
 
 /**
@@ -575,43 +683,46 @@ export function missionAsFlown(m: CampaignMission, p: CampaignProgress, crew?: s
     ? ships : defaultShips(r.hangar, seatHulls(player, seats, officerFlies));
   const shipFor = new Map<string, HangarShip>();
   pilots.forEach((x, i) => { const h = r.hangar.find((s) => s.id === chosen[i]); if (h) shipFor.set(x.id, h); });
-  const held = m.id.startsWith('rescue-') ? awaitingRescue(r) : [];
-  if (held.length) notes.unshift(`Held aboard the barge: ${held.map((x) => x.name).join(', ')}.`);
+  const prisoners = m.id.startsWith('rescue-') ? awaitingRescue(r) : [];
+  if (prisoners.length) notes.unshift(`Held aboard the barge: ${prisoners.map((x) => x.name).join(', ')}.`);
   // The Syndicate answers how far the campaign has come, who is flying and what they carry.
   const gear = [...shipFor.values()].reduce((a, h) => a + loadoutCost(h), 0);
   const threat = applyThreat(enemy, threatLevel(r.history.length, pilots, gear));
-  const isBoard = currentOperation(r)?.missions.includes(m) ?? false;
+  // Gear flying for the first time gets its coach tip.
+  const seen = new Set(r.introduced ?? []);
+  const fresh = [...new Set([...shipFor.values()].flatMap((h) => h.upgrades))].filter((u) => !seen.has(u));
   return {
     def: {
       ...m, player: withMedic(crewShips(player, seats, pilots, shipFor)), enemy: threat.enemy,
-      triggers: [...(isBoard ? gearTip(currentGrant(r)) : []), ...(m.triggers ?? [])],
+      triggers: [...gearTip(fresh), ...(m.triggers ?? [])],
     },
     notes: [...notes, ...threat.notes],
   };
 }
 
 /**
- * Record a flown mission: its flags are set, the pilots who flew it bank their experience (`report`, from
- * `missionReport`), and the campaign moves on to the next operation.
+ * Record a flown mission: its flags are set, its reward (on a win) goes into the armory, the pilots who flew
+ * it bank their experience (`report`, from `missionReport`), and the gear they carried counts as introduced.
  */
 export function recordMission(p: CampaignProgress, missionId: string, result: 'win' | 'loss', report: PilotReport[] = []): CampaignProgress {
-  const op = currentOperation(p);
   const m = missionBoard(p).find((x) => x.id === missionId);
-  if (!op || !m) return p;
+  if (!m) return p;
   const r = withHangar(withRoster(p)), at = r.history.length;
   // Ships shot down are lost with the gear fitted to them.
   const downed = new Set(report.filter((x) => x.shipId && (x.outcome === 'rescued' || x.outcome === 'lost' || x.outcome === 'captured')).map((x) => x.shipId!));
+  const flew = new Set(report.map((x) => x.shipId).filter(Boolean));
+  const introduced = [...new Set([...(r.introduced ?? []), ...r.hangar.filter((h) => flew.has(h.id)).flatMap((h) => h.upgrades)])];
   // Pilots captured last mission: a won rescue brings them home (injured); anything else, and they are lost.
   const freed = missionId.startsWith('rescue-') && result === 'win';
   const roster = applyReport(r.roster, report, at).map((x) => (x.status === 'captured' && x.capturedAt === at - 1
     ? (freed ? { ...x, status: 'active' as const, capturedAt: undefined, ...(x.officer ? {} : { injuredUntil: at + 2 }) } : { ...x, status: 'lost' as const })
     : x));
-  const history = [...p.history, { op: op.id, mission: m.id, result }];
-  return withHangar({ // the result's grant, and the next operation's
+  const history = [...p.history, { op: `act-${ACT.number}`, mission: m.id, result }];
+  return withHangar({ // the result's reward
     ...r,
     roster: withStoryPilots(roster, history), // named pilots this result brings in
     hangar: r.hangar.filter((x) => !downed.has(x.id)),
     flags: [...new Set([...p.flags, ...m.outcome[result].flags])],
-    history,
+    history, introduced,
   });
 }

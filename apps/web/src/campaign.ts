@@ -1,11 +1,12 @@
 // The way in: a start menu (Campaign or Skirmish), and the campaign's screens with progress saved in this browser:
-// naming the officer, the training track, graduation, each operation's mission board, the end of the campaign,
+// naming the officer, the training track, graduation, the act's mission board and checklist, the end of the campaign,
 // and every mission's briefing. Only the screens live here; main.ts plays the missions.
 import {
-  OPERATIONS, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, currentOperation,
+  ACT, FINALE, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, commandLine, goalProgress, itemName,
+  lockedMissions, stage,
   findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
-  withHangar, currentGrant, currentIntro, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
+  withHangar, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
   type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock,
 } from '@xw/engine';
 import { ask } from './dialog';
@@ -73,8 +74,7 @@ function overlay(id: string, html: string) {
 /** The campaign button's second line: where the campaign stands. */
 function campaignStatus(p: Progress) {
   if (p.campaign) {
-    const op = currentOperation(p.campaign);
-    return op ? `Lieutenant ${esc(p.officer)} · Operation ${op.number} of ${OPERATIONS.length}: ${esc(op.title)}` : 'Campaign complete. See how it ended, or start again.';
+    return campaignOver(p.campaign) ? 'Campaign complete. See how it ended, or start again.' : `Lieutenant ${esc(p.officer)} · ${actLine(p.campaign)}`;
   }
   if (p.officer) return trainingDone(p) ? `Cadet ${esc(p.officer)} · training complete: take command` : `Cadet ${esc(p.officer)} · training: ${TRAINING.filter((m) => p.done.includes(m.id)).length} of ${TRAINING.length} missions done`;
   return 'Train as a new officer in nine short missions, then lead a squadron where every choice counts.';
@@ -195,8 +195,9 @@ function openGraduation(p: Progress, go: CampaignNav) {
       <div class="finale-kicker">Flight school · Graduation</div>
       <h1>Lieutenant ${esc(p.officer)}</h1>
       <p class="quote">"You came in a cadet and you leave an officer. The Outer Reach needs pilots who think. Go and lead some."<span class="hint"> Commander Ress</span></p>
-      <p>From here on you command a squadron. Each operation offers two to four missions and you fly <b>one</b>: the rest go away.
-        Win or lose, there is no second try. What happens shapes the missions that come next and who flies them.</p>
+      <p>From here on you command a squadron of four bare Kestrels. Nothing is handed out: every ship and every piece of gear is
+        <b>earned</b> by winning missions. Get the squadron ready, and the Showdown with the Syndicate opens. Each board offers a few
+        missions and you fly <b>one</b>. What happens shapes the missions that come next and who flies them.</p>
       <div class="finale-buttons"><button class="opt" id="cp-back">Back</button><button class="go" id="cp-go">Take command</button></div>
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
@@ -211,7 +212,13 @@ function openGraduation(p: Progress, go: CampaignNav) {
 const pips = (n: number) => `<span class="pips" title="Difficulty ${n} of 3" aria-label="Difficulty ${n} of 3">${'●'.repeat(n)}${'○'.repeat(3 - n)}</span>`;
 const resultMark = (r: 'win' | 'loss') => (r === 'win' ? '<span class="won">✓ won</span>' : '<span class="lost">✗ lost</span>');
 
-/** What the campaign has flown so far: one line per operation. */
+/** Where the act stands, in a line: "Act I: The Outer Reach · mission 4 · 3 of 7 ready". */
+function actLine(c: CampaignProgress) {
+  const goal = goalProgress(c);
+  return `Act I: ${ACT.title} · mission ${stage(c) + 1} · ${goal.filter((g) => g.done).length} of ${goal.length} ready`;
+}
+
+/** What the campaign has flown so far: one line per mission. */
 function historyHtml(c: CampaignProgress) {
   if (!c.history.length) return '';
   return `<details class="legend"><summary>Campaign so far</summary><ol class="history">${c.history.map((h) => {
@@ -222,7 +229,7 @@ function historyHtml(c: CampaignProgress) {
 
 // ---------------------------------------------------------------------------
 // The command ship: the campaign's home. Its hangar shows the squadron's ships; its rooms hold the menus:
-// command (the operation's missions), crew quarters (spending experience), the med bay, and each ship's pad.
+// command (the act's missions and checklist), crew quarters (spending experience), the med bay, and each ship's pad.
 // ---------------------------------------------------------------------------
 
 /** Pilots with experience they could spend right now. */
@@ -282,14 +289,14 @@ function deckState() {
 
 /** What the ship shows: the squadron's ships, and a count on each room with something waiting. */
 function deckView(): DeckView {
-  const { p, c, at } = deckState(), op = currentOperation(c);
+  const { p, c, at } = deckState(), over = campaignOver(c);
   const active = c.roster.filter((x) => x.status === 'active');
   const train = active.filter(canSpend).length, hurt = active.filter((x) => !canFly(x, at)).length;
   return {
     title: 'The Long Watch',
-    sub: `Lieutenant ${p.officer}${op ? ` · Operation ${op.number} of ${OPERATIONS.length}: ${op.title}` : ''}`,
+    sub: `Lieutenant ${p.officer}${over ? '' : ` · ${actLine(c)}`}`,
     ships: c.hangar,
-    badges: { crew: train ? String(train) : undefined, med: hurt ? String(hurt) : undefined, cmd: op ? '!' : undefined },
+    badges: { crew: train ? String(train) : undefined, med: hurt ? String(hurt) : undefined, cmd: over ? undefined : '!' },
   };
 }
 
@@ -312,14 +319,20 @@ function openDeck(go: CampaignNav, room?: Room) {
   }, (e) => { console.error(e); go.back(); });
 }
 
-/** The command center: the operation's missions. Choosing one goes on to who flies it, in which ship. */
+/**
+ * The command center: the act's checklist (what the squadron must earn before the Showdown), the missions it can
+ * fly now, and the ones it can't fly yet with what they need. Choosing one goes on to who flies it, in which ship.
+ */
 function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
-  const { c } = deckState(), op = currentOperation(c);
-  if (!op) { body.innerHTML = '<h2>Command center</h2><p class="lead">Every operation is flown.</p>'; return; }
+  const { c } = deckState();
+  if (campaignOver(c)) { body.innerHTML = '<h2>Command center</h2><p class="lead">The act is over.</p>'; return; }
+  const goal = goalProgress(c), ready = goal.every((g) => g.done);
   const card = (m: CampaignMission) => {
     const { notes } = missionAsFlown(m, c);
-    return `<li class="board-card">
-      <div class="board-head"><b>${esc(m.title)}</b>${pips(m.difficulty)}</div>
+    const finale = FINALE.missions.some((x) => x.id === m.id);
+    return `<li class="board-card${finale ? ' finale' : ''}">
+      <div class="board-head"><b>${finale ? '⚔️ ' : ''}${esc(m.title)}</b>${pips(m.difficulty)}</div>
+      ${finale ? '<p class="hint tag">The Showdown: this ends Act I</p>' : ''}
       <p>${esc(m.summary)}</p>
       <p class="hint">At stake: ${esc(m.stakes)}</p>
       ${rewardHtml(m)}
@@ -327,13 +340,27 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
       <button class="go mini" data-fly="${m.id}">Choose crew</button>
     </li>`;
   };
+  const locked = lockedMissions(c).map(({ mission: m, missing }) => `<li class="board-card locked">
+      <div class="board-head"><b>🔒 ${esc(m.title)}</b>${pips(m.difficulty)}</div>
+      <p>${esc(m.summary)}</p>
+      <p class="hint warn">Needs: ${esc(missing.map(itemName).join(', '))}</p>
+      ${rewardHtml(m)}
+    </li>`).join('');
   body.innerHTML = `
     <h2>Command center</h2>
-    <p class="lead">Operation ${op.number} of ${OPERATIONS.length}: ${esc(op.title)}</p>
-    <p class="quote">"${named(currentIntro(c) ?? op.intro)}"<span class="hint"> Command</span></p>
-    ${currentGrant(c) ? `<p class="hint note grant">🔧 New for this operation: ${esc(currentGrant(c)!.note)}</p>` : ''}
-    <p class="hint">Choose one mission: the others go away once you fly it. Then pick who flies, and in which ship.</p>
+    <p class="lead">Act I: ${esc(ACT.title)} · mission ${stage(c) + 1}</p>
+    <p class="quote">"${named(commandLine(c))}"<span class="hint"> Command</span></p>
+    <section class="goal${ready ? ' ready' : ''}" aria-label="Readiness for the Showdown">
+      <h3>${ready ? 'Ready for the Showdown' : `Before the Showdown · ${goal.filter((g) => g.done).length} of ${goal.length}`}</h3>
+      <ul>${goal.map((g) => `<li class="${g.done ? 'done' : ''}"><span class="tick" aria-hidden="true">${g.done ? '✓' : ''}</span>
+        <span>${esc(g.label)}</span><span class="hint">${Math.min(g.have, g.count)} of ${g.count}</span></li>`).join('')}</ul>
+      <p class="hint">${ready
+        ? 'The squadron has everything it needs. Fly the Showdown when you are ready, or take one more job first.'
+        : 'Nothing is handed out: win missions to earn what is still missing. Gear on a ship that is shot down is lost with it. Missed a reward? Another chance will come up.'}</p>
+    </section>
+    <p class="hint">Choose one mission, then pick who flies, and in which ship. Missions you pass over may not come up again.</p>
     <ul class="board">${missionBoard(c).map(card).join('')}</ul>
+    ${locked ? `<h3 class="locked-head">Not yet</h3><ul class="board">${locked}</ul>` : ''}
     ${historyHtml(c)}
     <div class="ix-actions"><button class="opt mini" data-school>Flight school (replay a lesson)</button></div>`;
   body.querySelectorAll<HTMLButtonElement>('[data-fly]').forEach((b) => {
@@ -511,7 +538,7 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   ok.focus();
 }
 
-/** Every operation flown: how the campaign ended, and a fresh start. */
+/** The Showdown flown (or the officer lost): how the campaign ended, and a fresh start. */
 function openEnding(p: Progress, go: CampaignNav) {
   const c = p.campaign!;
   if (officerLost(c)) return openOfficerLost(p, go);
@@ -529,7 +556,7 @@ function openEnding(p: Progress, go: CampaignNav) {
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-new')!.onclick = async () => {
-    if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the operations start over.')) return;
+    if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the act start over.')) return;
     saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer) });
     close();
     openCampaign(go);
@@ -552,7 +579,7 @@ function openOfficerLost(p: Progress, go: CampaignNav) {
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-new')!.onclick = async () => {
-    if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the operations start over.')) return;
+    if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the act start over.')) return;
     saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer) });
     close();
     openCampaign(go);
@@ -577,7 +604,7 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
       <h3>Objectives</h3>
       <ul class="objective-list">${m.objectives.map((o) => `<li>${esc(o.label)}</li>`).join('')}</ul>
       <p class="hint">Your ships: ${ships(m.player)}${m.enemy.length ? `<br>Opposition: ${ships(m.enemy)}` : ''}<br>Round limit: ${m.maxRounds}</p>
-      ${x.final ? '<p class="hint warn">You fly this mission once. Win or lose, the other missions on the board go away.</p>' : ''}
+      ${x.final ? '<p class="hint warn">You fly this mission once. Win or lose, there is no second try at it.</p>' : ''}
       <div class="finale-buttons"><button class="opt" id="br-back">Back</button><button class="go" id="br-go">${x.final ? 'Launch' : 'Begin'}</button></div>
     </div>`);
   root.querySelector<HTMLButtonElement>('#br-back')!.onclick = () => { close(); go.back(); };
@@ -588,7 +615,6 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
 /** A board mission as it will be flown, with its briefing extras. */
 export function campaignBriefing(m: CampaignMission): { def: MissionDef; extras: BriefingExtras } {
   const c = loadProgress().campaign ?? newCampaign(officerName());
-  const op = currentOperation(c) ?? OPERATIONS.find((o) => o.missions.includes(m))!;
   const { def, notes } = missionAsFlown(m, c, chosenCrew, chosenShips);
-  return { def, extras: { kicker: `Operation ${op.number} · ${op.title}`, notes, final: true } };
+  return { def, extras: { kicker: `Act I · mission ${stage(c) + 1}`, notes, final: true } };
 }
