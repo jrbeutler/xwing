@@ -4,9 +4,9 @@
 .ix-stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .ix-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .ix-head { position: absolute; top: 0; left: 0; right: 0; padding: max(18px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 40px max(24px, env(safe-area-inset-left));
-  background: linear-gradient(#020308cc, #02030800); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
-.ix-head h1 { font: 700 clamp(22px, 3vw, 34px)/1.05 Oxanium, system-ui, sans-serif; margin: 0; letter-spacing: .02em; }
-.ix-head p { margin: 0; color: #8c98aa; }
+  background: linear-gradient(#020308f2 0%, #020308d9 60%, #02030800 100%); pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+.ix-head h1 { font: 700 clamp(22px, 3vw, 34px)/1.05 Oxanium, system-ui, sans-serif; margin: 0; letter-spacing: .02em; text-shadow: 0 1px 3px #000, 0 0 12px #000c; }
+.ix-head p { margin: 2px 0 0; color: #c9d3e0; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 10px #000; }
 .ix-back { pointer-events: auto; font: 600 14px Barlow, sans-serif; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #2c3d52;
   background: rgba(6, 12, 20, .72); color: #e9eef5; cursor: pointer; align-self: flex-start; }
 .ix-back:hover { border-color: #57c7ff; }
