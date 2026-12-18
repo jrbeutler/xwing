@@ -3358,6 +3358,9 @@ updateLayout();
 if (inviteCode) newGame();
 else showStart();
 
+// The attack views centre the action in the part of the screen the controls leave uncovered.
+scene.coveredInsets = () => uiInsets();
+
 // Debug/test hook (also handy in the browser console).
 (window as unknown as { __xw: unknown }).__xw = {
   scene,
