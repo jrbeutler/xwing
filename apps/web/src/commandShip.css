@@ -103,8 +103,8 @@
 .ix-panel details.how { margin-top: 8px; }
 
 /* Over the 3D view while a pad is open: a strip of the ship's stats, and its maneuver chart on request */
-.ix-over { position: absolute; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); top: 90px;
-  display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.ix-over { position: absolute; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); bottom: 16px;
+  display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px; pointer-events: none; }
 .ix-over[hidden] { display: none; }
 .ix-over > * { pointer-events: auto; }
 .ov-strip { align-self: stretch; display: flex; align-items: center; gap: 10px; max-width: 520px; margin-left: auto; margin-right: auto; width: 100%;
@@ -125,4 +125,3 @@
 .ov-dial .dial-side { gap: 6px; }
 .ov-dial .dial-key { flex-direction: column; gap: 2px; }
 .ov-dial .dial-key li, .ov-dial .dial-special li { font-size: 11.5px; }
-@media (min-width: 761px) { .ix-over { top: 110px; } }

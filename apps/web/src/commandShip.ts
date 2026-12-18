@@ -556,7 +556,7 @@ function openRoom(p: Pickable) {
   const tall = shape === 'tall';
   if (p.room === 'bay') {
     const c = new THREE.Vector3(a.x, 0, a.z - R_PAD - 0.4);
-    if (tall) { goal.at.set(c.x, -2.5, c.z + 5); goal.pos.set(c.x * 0.6, 14, c.z + 19); }
+    if (tall) { goal.at.set(c.x, -4, c.z + 5); goal.pos.set(c.x * 0.6, 14, c.z + 19); }
     else { goal.at.set(c.x + 3.5, 2.5, c.z - 1); goal.pos.set(c.x * 0.8 + 2, 7, c.z + 17); }
   } else if (tall) { goal.at.set(a.x, a.y - 10, BACK); goal.pos.set(a.x * 0.9, a.y - 2, BACK + 22); }
   else { goal.at.set(a.x, a.y - 3, BACK); goal.pos.set(a.x * 0.8, a.y + 0.5, BACK + 22); }
@@ -577,10 +577,17 @@ function fillOverlay() {
   const on = !!(open && open.room === 'bay' && open.hull && menus?.overlay);
   over.hidden = !on;
   if (!on) { over.innerHTML = ''; return; }
-  over.style.top = `${Math.max(0, head.offsetHeight - 30)}px`;
   over.innerHTML = '';
   menus!.overlay!(open!.hull!, over);
+  placeOverlay();
 }
+/** The overlay sits at the bottom of the 3D view: just above the phone's sheet, or the screen's bottom edge beside the side panel. */
+function placeOverlay() {
+  if (over.hidden) return;
+  const sheet = matchMedia('(max-width: 760px)').matches;
+  over.style.bottom = `${sheet ? panel.offsetHeight + 10 : 16}px`;
+}
+new ResizeObserver(placeOverlay).observe(panel);
 function closeRoom() {
   open?.drop(); open = null; panel.hidden = true; root.classList.remove('open');
   over.hidden = true; over.innerHTML = '';
@@ -634,7 +641,7 @@ function frame(t: number) {
     el.style.transform = `translate(${THREE.MathUtils.clamp(((v.x + 1) / 2) * w, half, w - half)}px, ${((1 - v.y) / 2) * h}px) translate(-50%, ${p.room === 'bay' ? '-50%' : '-100%'})`;
     el.classList.toggle('on', p === hover || p === open);
     el.classList.toggle('picked', p === open);
-    el.classList.toggle('dim', !!open && (p !== open || p.room !== 'bay')); // a room's name is on its menu; a ship keeps its tag
+    el.classList.toggle('dim', !!open); // an open room's name is on its menu; an open pad's stats strip replaces its tag
   });
   try { composer.render(dt); } catch (e) { report(e); renderer.render(scene, camera); }
   raf = requestAnimationFrame(frame);
