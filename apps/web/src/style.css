@@ -196,6 +196,7 @@ html.compact .label .crits .crit-tag { font-size: 10px; padding: 1px 4px; }
 .col-head { flex-wrap: wrap; row-gap: 4px; }
 .col-head h2 { white-space: nowrap; }
 .setup-head h1 { white-space: nowrap; }
+.menu-screen .setup-head h1 { white-space: normal; min-width: 0; } /* long mission names wrap rather than widen the page */
 /* Narrow screens: title and points on the first row, the toggle on its own row below. */
 @media (max-width: 760px) {
   .col-head .hint-toggle { order: 3; flex-basis: 100%; margin-left: 0; }
@@ -434,7 +435,8 @@ html.compact #log.open { cursor: pointer; }
 
 /* ---------- start menu, campaign, briefing, mission HUD ---------- */
 .menu-screen { position: fixed; inset: 0; z-index: 22; overflow: auto; background: rgba(3, 6, 12, .84); backdrop-filter: blur(3px);
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; place-items: center; }
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; place-items: center;
+  grid-template-columns: minmax(0, 1fr); } /* the column never grows past the screen, however wide its content */
 .menu-inner { width: min(640px, 100%); display: flex; flex-direction: column; gap: 14px; }
 .menu-title { margin: 0; font-size: clamp(30px, 8vw, 46px); letter-spacing: .06em; text-align: center; color: var(--accent); text-shadow: 0 0 22px rgba(124, 240, 197, .35); }
 .menu-sub { text-align: center; margin: 0; }
@@ -876,5 +878,21 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .crew-row > .warn { padding-left: 44px; }
 .note.grant { border-left: 3px solid #ffcf6b; padding-left: 10px; }
 .board-card .reward { color: #ffcf6b; }
+/* The act's checklist above the board, and missions locked until their gear is earned. */
+.goal { padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); margin: 0 0 12px; }
+.goal.ready { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.goal h3 { margin: 0 0 8px; font-size: 15px; }
+.goal ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; }
+.goal li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.goal li > span:nth-child(2) { flex: 1; min-width: 0; }
+.goal .tick { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line); display: grid; place-items: center; color: #04120d; font-size: 13px; font-weight: 700; }
+.goal li.done .tick { background: var(--accent); border-color: var(--accent); }
+.goal li.done > span:nth-child(2) { color: var(--muted); }
+.goal p { margin: 0; }
+.board-card.finale { border-color: #ffcf6b; background: linear-gradient(rgba(255, 207, 107, .08), transparent), var(--panel); }
+.board-card .tag { color: #ffcf6b; font-weight: 600; }
+.board-card.locked { opacity: .62; border-style: dashed; }
+.board-card.locked:hover { border-color: var(--line); }
+.locked-head { margin: 16px 0 8px; font-size: 14px; color: var(--muted); }
 .finale-reward { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid #ffcf6b; text-align: left; background: rgba(255, 207, 107, 0.08); border-radius: 4px; }
 .armory ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }

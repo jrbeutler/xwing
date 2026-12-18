@@ -1,8 +1,8 @@
-// The squadron's ships and gear: the hangar's airframes, the armory, grants from the story, fitting within the
+// The squadron's ships and gear: the hangar's airframes, the armory, rewards earned by winning missions, fitting within the
 // requisition limit, choosing ships, losing them, and the off-class rule for roster pilots.
 import { describe, expect, it } from 'vitest';
 import {
-  OPERATIONS, findCampaignMission, missionAsFlown, missionBoard, newCampaign, prepareCrew, recordMission, withHangar, type CampaignProgress,
+  ACT1_GOAL, FINALE, OPERATIONS, findCampaignMission, missionAsFlown, missionBoard, newCampaign, prepareCrew, recordMission, withHangar, type CampaignProgress,
 } from '../src/campaign';
 import {
   applyGrant, countGear, defaultShips, fitGear, fitProblem, gearList, loadoutCost, newShip, removeGear, requisitionLimit, startingHangar, units,
@@ -18,38 +18,28 @@ function advance(n: number, c: CampaignProgress = newCampaign('X')): CampaignPro
 }
 
 describe('the hangar', () => {
-  it('starts with four Kestrels, two fitted with the hull plating issued for operation 1', () => {
+  it('starts with four bare Kestrels: every ship and every piece of gear is earned', () => {
     const c = withHangar(newCampaign('X'));
     expect(c.hangar.map((h) => h.hull)).toEqual(['kestrel', 'kestrel', 'kestrel', 'kestrel']);
-    expect(c.armory).toEqual(['hull-plating']);
-    expect(c.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
+    expect(c.hangar.flatMap((h) => h.upgrades)).toEqual([]);
+    expect(c.armory).toEqual([]);
   });
 
-  it('each operation\'s gear arrives as it begins, a unit per ship, fitted across the hulls that carry it', () => {
-    const op2 = withHangar(recordMission(newCampaign('X'), 'op1-listening-post', 'win')); // no reward
-    expect(op2.hangar.filter((h) => h.hull === 'javelin')).toHaveLength(2);
-    expect(op2.armory).toContain('shield-booster');
-    // Two Shield Boosters: one on a Javelin, one on a Kestrel without Hull Plating, so nothing comes off.
-    expect(op2.hangar.filter((h) => h.upgrades.includes('shield-booster')).map((h) => h.hull).sort()).toEqual(['javelin', 'kestrel']);
-    expect(op2.hangar.filter((h) => h.upgrades.includes('hull-plating'))).toHaveLength(2);
-    expect(op2.stock).toEqual({ 'hull-plating': 0, 'shield-booster': 0 });
-    const op3 = withHangar(advance(2));
-    expect(op3.hangar.filter((h) => h.hull === 'javelin' && h.upgrades.includes('concussion-missiles'))).toHaveLength(2);
-    const op4 = withHangar(advance(3));
-    expect(op4.hangar.filter((h) => h.hull === 'kestrel' && h.upgrades.includes('proton-torpedoes')).length).toBeGreaterThanOrEqual(2);
-    // Every item the plan lists for Act I is in the armory by the Showdown.
-    const act1 = withHangar(advance(9));
+  it('every item on the Act I checklist, and every item the plan lists for Act I, has a written mission that earns it', () => {
+    const rewards = new Set(OPERATIONS.flatMap((o) => o.missions).flatMap((m) => [
+      ...(m.outcome.win.grant?.upgrades ?? []), ...(m.outcome.win.grant?.ships ?? []).map((x) => `ship:${x.hull}`)]));
+    for (const g of ACT1_GOAL) expect(rewards, g.item).toContain(g.item);
     for (const u of ['hull-plating', 'shield-booster', 'concussion-missiles', 'proton-torpedoes', 'targeting-computer', 'nav-droid',
-      'rocket-pods', 'collision-scanner', 'autocannon', 'patch-droid', 'ion-cannon', 'repair-droid', 'stealth-coating']) expect(act1.armory).toContain(u);
-    for (const h of act1.hangar) expect(loadoutCost(h)).toBeLessThanOrEqual(requisitionLimit(h, 9));
+      'rocket-pods', 'collision-scanner', 'autocannon', 'patch-droid', 'ion-cannon', 'repair-droid']) expect(rewards, u).toContain(u);
   });
 
   it('a won mission\'s reward waits in the armory as spares; a lost one earns nothing', () => {
     const c = newCampaign('X');
     const won = withHangar(recordMission(c, 'op1-supply-run', 'win'));
     const lost = withHangar(recordMission(c, 'op1-supply-run', 'loss'));
-    expect(won.stock['hull-plating'] - lost.stock['hull-plating']).toBe(1);
-    expect(gearList(findCampaignMission('op1-supply-run')!.outcome.win.grant!.upgrades!)).toBe('Hull Plating');
+    expect(won.stock['hull-plating']).toBe(2);
+    expect(lost.stock['hull-plating'] ?? 0).toBe(0);
+    expect(gearList(findCampaignMission('op1-supply-run')!.outcome.win.grant!.upgrades!)).toBe('2 Hull Plating');
   });
 
   it('every unit of gear is on one ship or spare: none appears or disappears except by grants and losses', () => {
@@ -57,10 +47,9 @@ describe('the hangar', () => {
     const granted: string[] = [];
     for (let i = 0; i < 9; i++) {
       const m = missionBoard(c)[0];
-      granted.push(...(OPERATIONS[i].grant?.upgrades ?? []), ...(m.outcome.win.grant?.upgrades ?? []));
+      granted.push(...(m.outcome.win.grant?.upgrades ?? []));
       c = recordMission(c, m.id, 'win');
     }
-    granted.push(...(OPERATIONS[9].grant?.upgrades ?? []));
     const h = withHangar(c);
     const held = countGear([...h.hangar.flatMap((s) => s.upgrades), ...Object.entries(h.stock).flatMap(([u, n]) => units(u, n))]);
     expect(held).toEqual(countGear(granted));
@@ -75,9 +64,10 @@ describe('the hangar', () => {
   it('a save from before the hangar gets the starting ships and everything its history earned', () => {
     const c = advance(5);
     const old = { officer: c.officer, flags: c.flags, history: c.history }; // no hangar, armory or grants
-    const h = withHangar(old);
-    expect(h.hangar.some((s) => s.hull === 'javelin')).toBe(true);
-    expect(h.armory).toEqual(expect.arrayContaining(['hull-plating', 'shield-booster', 'concussion-missiles', 'proton-torpedoes', 'rocket-pods']));
+    const h = withHangar(old), now = withHangar(c);
+    expect(h.hangar.map((s) => s.hull)).toEqual(now.hangar.map((s) => s.hull));
+    expect(h.armory.length).toBeGreaterThan(0);
+    expect([...h.armory].sort()).toEqual([...now.armory].sort());
   });
 
   it('winning Salvage Rights adds a Wasp to the hangar', () => {
@@ -165,8 +155,8 @@ describe('ships in missions', () => {
     for (const id of ships.slice(1)) expect(after.hangar.some((h) => h.id === id)).toBe(false);
     const gone = c.hangar.filter((h) => ships.slice(1).includes(h.id)).flatMap((h) => h.upgrades);
     const count = (x: typeof c) => x.hangar.flatMap((h) => h.upgrades).length + Object.values(x.stock).reduce((a, n) => a + n, 0);
-    const reward = m.outcome.win.grant?.upgrades?.length ?? 0, issue = OPERATIONS[4].grant?.upgrades?.length ?? 0;
-    expect(count(after)).toBe(count(c) - gone.length + reward + issue);
+    const reward = m.outcome.win.grant?.upgrades?.length ?? 0;
+    expect(count(after)).toBe(count(c) - gone.length + reward);
   });
 
   it('a fighter pilot in a bomber flies at 1 lower initiative; a story pilot keeps their card', () => {
@@ -186,15 +176,9 @@ describe('ships in missions', () => {
     expect(g3.ships.find((s) => s.rosterId === wing.id)!.initiative).toBe(3);
   });
 
-  it('a board mission in an operation that issued gear opens with a coach tip about it', () => {
-    const c = advance(2); // op 3: Concussion Missiles
-    const def = missionAsFlown(missionBoard(c)[0], c).def;
-    const tip = def.triggers!.find((t) => 'roundStart' in t.on && t.message.title === 'New gear');
-    expect(tip?.message.text).toMatch(/Concussion Missiles/);
-  });
-
-  it('the campaign runs ten operations in Act I', () => {
-    expect(OPERATIONS.map((o) => o.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(new Set(OPERATIONS.map((o) => o.id)).size).toBe(10);
+  it('Act I has nine chapters, then the Showdown', () => {
+    expect(OPERATIONS.map((o) => o.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(new Set(OPERATIONS.map((o) => o.id)).size).toBe(9);
+    expect(FINALE.number).toBe(10);
   });
 });

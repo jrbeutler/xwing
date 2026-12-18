@@ -130,7 +130,7 @@ describe('a whole campaign, flown by the AI', () => {
     const lines: string[] = [];
     for (let run = 1; run <= 3; run++) {
       let p: CampaignProgress = newCampaign('Sim');
-      for (let guard = 0; guard < 12 && !campaignOver(p); guard++) {
+      for (let guard = 0; guard < 40 && !campaignOver(p); guard++) {
         // Spend XP greedily: initiative first, then a talent.
         let roster = withRoster(p).roster;
         for (const x of roster) {

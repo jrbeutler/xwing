@@ -290,7 +290,7 @@ function renderMissionHud() {
   const lone = objectives.length === 1 && objectives[0].of > 1 && objectives[0].kind !== 'survive' ? objectives[0] : null;
   const chip = lone ? `${lone.progress}/${lone.of}` : `${objectives.length - open.length}/${objectives.length}`;
   missionHud.innerHTML = `<button class="mh-chip" aria-label="Objectives">🎯 ${chip}</button>
-    <div class="mh-full"><div class="mh-title">${campaignMission ? 'Operation' : 'Mission'} ${mission.number}: ${mission.title}</div>
+    <div class="mh-full"><div class="mh-title">${campaignMission ? mission.title : `Mission ${mission.number}: ${mission.title}`}</div>
     <ul>${objectives.map((o) => `<li class="${o.status}">${mark(o)}${o.label}${progress(o)}</li>`).join('')}</ul>
     ${podsOutHtml()}</div>`;
   missionHud.querySelector<HTMLButtonElement>('.mh-chip')!.onclick = () => missionHud.classList.toggle('open');
@@ -1726,7 +1726,7 @@ function showDebrief(first: boolean) {
   finale.innerHTML = `
     <div class="finale-rays" aria-hidden="true"></div>
     <div class="finale-card" role="dialog" aria-modal="true" aria-labelledby="finale-title">
-      <div class="finale-kicker">${cm ? 'Operation' : 'Flight school · Mission'} ${m.number} · round ${state.round}</div>
+      <div class="finale-kicker">${cm ? m.title : `Flight school · Mission ${m.number}`} · round ${state.round}</div>
       <h1 id="finale-title" aria-label="${title}">${letters}</h1>
       <p class="finale-why">${why}</p>
       ${rewardLine(cm && won ? cm.outcome.win.grant : undefined)}

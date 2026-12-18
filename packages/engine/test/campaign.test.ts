@@ -1,13 +1,14 @@
-// The campaign after training: every path through it offers boards of 2-4 missions, results set flags and move
-// the campaign on, earlier results change the forces, and every mission can be played to a result.
+// The campaign after training: boards built from where the squadron stands, gear earned and never handed out,
+// missions locked until their gear is held, lost rewards offered again, earlier results changing the forces,
+// and every mission (written or generated) playable to a result.
 import { describe, expect, it } from 'vitest';
 import { aiDecide } from '../src/index';
 import { shipPolygon } from '../src/combat';
 import { apply, viewFor } from '../src/game';
 import { polygonDistance, polygonsOverlap } from '../src/geometry';
 import {
-  OPERATIONS, campaignOver, currentOperation, findCampaignMission, missionAsFlown, missionBoard, newCampaign, recordMission,
-  type CampaignMission, type CampaignProgress,
+  FINALE, OPERATIONS, actReady, awaitingRescue, campaignOver, commandLine, findCampaignMission, generatedMission, goalProgress, held, lockedMissions, missingFor,
+  missionAsFlown, missionBoard, newCampaign, recordMission, stage, withHangar, type CampaignMission, type CampaignProgress,
 } from '../src/campaign';
 import { missionGame, OFFICER_TAG, TRAINING } from '../src/training';
 import type { Command, GameState } from '../src/types';
@@ -21,50 +22,103 @@ function playOut(g: GameState, steps = 5000): GameState {
   return g;
 }
 
-/**
- * Walk every distinct point a campaign can reach (each mission on each board, won or lost): a board depends
- * only on how far the campaign is and which of the flags missions need are set, so each such state is visited once.
- */
-function walkStates(visit: (p: CampaignProgress) => void, end?: (p: CampaignProgress) => void) {
-  const seen = new Set<string>();
-  // Only flags some mission needs change a board.
-  const gating = new Set(OPERATIONS.flatMap((o) => o.missions.flatMap((m) => [...(m.needs ?? []), ...(m.needsAny ?? [])])));
-  const walk = (p: CampaignProgress) => {
-    const key = `${p.history.length}|${p.flags.filter((f) => gating.has(f)).sort().join(',')}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    if (campaignOver(p)) { end?.(p); return; }
+/** A seeded random number in [0, 1). */
+const rand = (seed: number) => { let x = seed; return () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648); };
+
+/** Play a campaign with random choices and results (won with chance `pWin`), checking every board on the way. */
+function randomCampaign(seed: number, pWin: number, visit: (p: CampaignProgress) => void, limit = 80): CampaignProgress {
+  const r = rand(seed);
+  let p = newCampaign('Test');
+  for (let n = 0; n < limit && !campaignOver(p); n++) {
     visit(p);
-    for (const m of missionBoard(p)) for (const r of ['win', 'loss'] as const) walk(recordMission(p, m.id, r));
-  };
-  walk(newCampaign('Test'));
-  return seen.size;
+    const board = missionBoard(p);
+    p = recordMission(p, board[Math.floor(r() * board.length)].id, r() < pWin ? 'win' : 'loss');
+  }
+  return p;
 }
 
+const written = () => OPERATIONS.flatMap((o) => o.missions);
+
 describe('campaign boards', () => {
-  it('every path offers 2-4 missions on every board, and every mission is offered on some path', () => {
+  it('every board offers 2-5 flyable missions, never one the squadron lacks the gear for, and the act always ends', () => {
     const offered = new Set<string>();
-    let ends = 0;
-    const states = walkStates((p) => {
-      const board = missionBoard(p);
-      expect(board.length, `${currentOperation(p)!.id} with ${p.flags.join(',')}`).toBeGreaterThanOrEqual(2);
-      expect(board.length).toBeLessThanOrEqual(4);
-      for (const m of board) offered.add(m.id);
-    }, (p) => { ends++; expect(p.history.length).toBe(OPERATIONS.length); });
-    expect([...offered].sort()).toEqual(OPERATIONS.flatMap((o) => o.missions.map((m) => m.id)).sort());
-    expect(ends).toBeGreaterThan(0);
-    console.log(`${states} campaign states, ${ends} endings`);
+    let flown = 0;
+    for (let seed = 1; seed <= 120; seed++) {
+      const p = randomCampaign(seed, 0.4 + (seed % 5) * 0.12, (q) => {
+        const board = missionBoard(q), st = withHangar(q);
+        // A captured officer leaves only their rescue.
+        expect(board.length, `stage ${stage(q)}`).toBeGreaterThanOrEqual(awaitingRescue(q).some((x) => x.officer) ? 1 : 2);
+        expect(board.length).toBeLessThanOrEqual(5);
+        expect(new Set(board.map((m) => m.id)).size).toBe(board.length);
+        for (const m of board) {
+          expect(missingFor(m, st), m.id).toEqual([]);
+          expect(findCampaignMission(m.id)?.id, m.id).toBe(m.id); // rebuilt from the id alone
+          offered.add(m.id);
+        }
+        for (const x of lockedMissions(q)) expect(board.some((m) => m.id === x.mission.id)).toBe(false);
+        // The Showdown only once the checklist is done.
+        if (!awaitingRescue(q).some((x) => x.officer)) expect(board.some((m) => FINALE.missions.includes(m)), `stage ${stage(q)}`).toBe(actReady(q));
+      });
+      expect(campaignOver(p), `seed ${seed}`).toBe(true);
+      flown += p.history.length;
+    }
+    // Story missions need particular results; every written mission comes up in some campaign.
+    expect(written().filter((m) => !offered.has(m.id)).map((m) => m.id)).toEqual([]);
+    console.log(`120 random campaigns, ${(flown / 120).toFixed(1)} missions each on average`);
   }, 120000);
 
-  it('a result sets its flags and moves on; a mission not on the board is ignored', () => {
+  it('nothing is handed out: a new squadron has four bare Kestrels, and a lost mission earns nothing', () => {
+    const p = withHangar(newCampaign('Rhea'));
+    expect(p.hangar.map((h) => h.hull)).toEqual(['kestrel', 'kestrel', 'kestrel', 'kestrel']);
+    expect(p.hangar.flatMap((h) => h.upgrades)).toEqual([]);
+    expect(Object.values(p.stock).reduce((a, b) => a + b, 0)).toBe(0);
+    const lost = withHangar(recordMission(newCampaign('Rhea'), 'op1-supply-run', 'loss'));
+    expect(lost.hangar.flatMap((h) => h.upgrades)).toEqual([]);
+    expect(Object.values(lost.stock).reduce((a, b) => a + b, 0)).toBe(0);
+    expect(commandLine(lost)).toMatch(/went badly/);
+    const won = recordMission(newCampaign('Rhea'), 'op1-supply-run', 'win');
+    expect(held(withHangar(won), 'hull-plating')).toBe(2);
+    expect(goalProgress(won).find((g) => g.item === 'hull-plating')!.done).toBe(true);
+  });
+
+  it('a mission that needs gear is locked until the squadron earns it', () => {
     let p = newCampaign('Rhea');
-    expect(currentOperation(p)!.id).toBe('op-1');
+    p = recordMission(p, 'op1-raider-hunt', 'win');
+    p = recordMission(p, 'op2-hold-relay', 'win');
+    // Picket Line needs Concussion Missiles: locked, and says so.
+    expect(missionBoard(p).map((m) => m.id)).not.toContain('op3-pickets');
+    expect(lockedMissions(p).find((x) => x.mission.id === 'op3-pickets')?.missing).toEqual(['concussion-missiles']);
+    p = recordMission(p, 'op3-ore', 'win'); // the ore hauler's captain pays in missile racks
+    expect(lockedMissions(p).map((x) => x.mission.id)).not.toContain('op3-pickets');
+    expect(missingFor(findCampaignMission('op3-pickets')!, withHangar(p))).toEqual([]);
+  });
+
+  it('a lost reward comes back: when no written mission can still earn an item, a generated one does', () => {
+    let p = newCampaign('Rhea');
+    p = recordMission(p, 'op1-raider-hunt', 'win');
+    p = recordMission(p, 'op2-sweep', 'loss'); // the only written mission that brings Javelins
+    const gen = missionBoard(p).find((m) => m.id.startsWith('gen-'));
+    expect(gen?.id).toBe('gen-2-ship:javelin');
+    const won = recordMission(p, gen!.id, 'win');
+    expect(held(withHangar(won), 'ship:javelin')).toBe(1);
+  });
+
+  it('a result sets its flags; a mission not on the board is ignored', () => {
+    let p = newCampaign('Rhea');
     p = recordMission(p, 'op1-listening-post', 'win');
     expect(p.flags).toEqual(['intel']);
-    expect(currentOperation(p)!.id).toBe('op-2');
     expect(missionBoard(p).map((m) => m.id)).toContain('op2-depot-strike');
-    expect(recordMission(p, 'op1-supply-run', 'win')).toBe(p); // the other op-1 missions went away
     expect(recordMission(p, 'op2-convoy-ambush', 'win')).toBe(p); // needs the supplies lost
+    expect(recordMission(p, 'op1-listening-post', 'win')).toBe(p); // flown already
+  });
+
+  it('gear gets its coach tip the first time it flies, and not again', () => {
+    const p = recordMission(newCampaign('Rhea'), 'op1-supply-run', 'win');
+    const fitted = { ...p, hangar: p.hangar!.map((h, i) => (i === 0 ? { ...h, upgrades: ['hull-plating'] } : h)), stock: { 'hull-plating': 1 } };
+    const m = missionBoard(fitted)[0];
+    const tip = (q: CampaignProgress) => missionAsFlown(m, q).def.triggers?.some((t) => 'message' in t && t.message.title === 'New gear');
+    expect(tip(fitted)).toBe(true);
+    expect(tip({ ...fitted, introduced: ['hull-plating'] })).toBe(false);
   });
 
   it('earlier results add or remove ships', () => {
@@ -80,9 +134,12 @@ describe('campaign boards', () => {
   });
 });
 
+/** A generated mission of every kind, early and late in the act. */
+const generated = () => [0, 1, 2, 3, 4].flatMap((n) => [generatedMission(n, 'hull-plating'), generatedMission(n + 8, 'ion-cannon')]);
+
 describe('the officer', () => {
   it('every mission has exactly one officer ship, flown under the officer\'s name', () => {
-    const missions = [...TRAINING, ...OPERATIONS.flatMap((o) => o.missions)];
+    const missions = [...TRAINING, ...written(), ...FINALE.missions, ...generated()];
     for (const m of missions) {
       expect(m.player.filter((e) => e.tags?.includes(OFFICER_TAG)).length, m.id).toBe(1);
       const g = missionGame(m, 1, { officer: 'Rhea Sol' });
@@ -98,7 +155,7 @@ const variants = (m: CampaignMission) => {
 };
 
 describe('campaign missions are sound', () => {
-  for (const m of OPERATIONS.flatMap((o) => o.missions)) {
+  for (const m of [...written(), ...FINALE.missions, ...generated()]) {
     it(`${m.id}: no ship starts on an obstacle, a marker or another ship`, () => {
       for (const def of variants(m)) {
         const g = missionGame(def, 1);
@@ -116,7 +173,7 @@ describe('campaign missions are sound', () => {
 });
 
 describe('every campaign mission plays to a result', () => {
-  for (const m of OPERATIONS.flatMap((o) => o.missions)) {
+  for (const m of [...written(), ...FINALE.missions, ...generated()]) {
     it(`${m.id} (difficulty ${m.difficulty})`, () => {
       for (const def of variants(m)) {
         let wins = 0;

@@ -1,6 +1,7 @@
-// Act I's new operations (docs/CAMPAIGN.md): the ones between the original arc's set pieces, each bringing new
-// gear for the squadron's fighters. Built from the mission templates; the story is written here. campaign.ts
-// puts them in order with the hand-built operations.
+// Act I's chapters 3-9 (docs/CAMPAIGN.md): the missions between the original arc's set pieces. Nothing is
+// handed out: each mission's win earns its gear, and some missions need gear before they can be flown
+// (`requires`). Built from the mission templates; the story is written here. campaign.ts puts the chapters in
+// order with the hand-built ones.
 import type { Operation } from './campaign';
 import { units } from './hangar';
 import { defend, escort, hunt, recon, strike } from './templates';
@@ -10,11 +11,10 @@ const K = 'kestrel', J = 'javelin';
 /** Op 3: missiles for the Javelins. Open space, so the long shots count. */
 export const OP3: Operation = {
   id: 'op-3', number: 3, title: 'Long Reach',
-  intro: 'The raiders have learned to keep their distance, {officer}. So have we: the quartermaster found missile racks for the Javelins.',
-  grant: { upgrades: units('concussion-missiles', 2), note: 'Two Concussion Missile racks are fitted to your Javelins. Lock a target first, then fire them at range 2-4, even beyond the reach of your lasers; each launcher holds 3.' },
+  intro: 'The raiders have learned to keep their distance, {officer}. Missile racks would let us hit back at range. Find some.',
   missions: [
     hunt({
-      id: 'op3-pickets', number: 3, title: 'Picket Line', difficulty: 2, seed: 3301,
+      id: 'op3-pickets', number: 3, title: 'Picket Line', difficulty: 2, seed: 3301, requires: ['concussion-missiles'],
       summary: 'Knock out a line of raider pickets watching the lanes from open space.',
       stakes: 'Blind their pickets and the raiders lose sight of our convoys.',
       intro: 'Three pickets sit in open space where nothing can sneak up on them. Nothing needs to: lock on and fire from range.',
@@ -32,7 +32,7 @@ export const OP3: Operation = {
       intro: 'Tenacity is slow, loud and full of ore. Raiders will hear her coming. Meet them before they reach her.',
       hulls: [K, J], enemy: ['wasp', 'wasp'],
       outcome: {
-        win: { grant: { upgrades: ['hull-plating'], note: 'The shipwrights turned some of the ore into a set of Hull Plating for you.' }, flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
+        win: { grant: { upgrades: ['hull-plating', ...units('concussion-missiles', 2)], note: 'The shipwrights turned some of the ore into a set of Hull Plating, and Tenacity\'s captain handed over two missile racks she had no use for.' }, flags: ['ore-delivered'], text: 'Tenacity made port. The outpost\'s shipwrights have their ore.' },
         loss: { flags: [], text: 'Tenacity is gone, and her ore with her.' },
       },
     }),
@@ -53,11 +53,10 @@ export const OP3: Operation = {
 /** Op 4: torpedoes for the Kestrels, against something big. */
 export const OP4: Operation = {
   id: 'op-4', number: 4, title: 'Heavy Metal',
-  intro: 'The Syndicate has brought a gunship into the Reach, {officer}. Lasers will not crack it. Torpedoes will.',
-  grant: { upgrades: units('proton-torpedoes', 2), note: 'Two Proton Torpedo launchers are fitted to your Kestrels. Lock on, then fire at range 3-4, beyond the reach of your lasers: 4 dice, and one hit always becomes a crit. Two shots each.' },
+  intro: 'The Syndicate has brought a gunship into the Reach, {officer}. Lasers will not crack it. Get your hands on torpedoes.',
   missions: [
     strike({
-      id: 'op4-ironjaw', number: 4, title: 'Ironjaw', difficulty: 2, seed: 3401, target: { hull: 'bulwark', name: 'Ironjaw' },
+      id: 'op4-ironjaw', number: 4, title: 'Ironjaw', difficulty: 2, seed: 3401, target: { hull: 'bulwark', name: 'Ironjaw' }, requires: ['proton-torpedoes', 'hull-plating'],
       summary: 'Sink the raider gunship Ironjaw before it reaches the lanes.',
       stakes: 'Ironjaw could escort a dozen raids.',
       intro: 'Ironjaw is a Bulwark with a lot of armour and a short temper. Two Wasps fly with it.',
@@ -77,7 +76,7 @@ export const OP4: Operation = {
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp', 'javelin'], obstacles: { asteroid: 3, debris: 1 },
       extras: [{ any: ['pickets-down'], note: 'Without their pickets the raiders come in one ship short.', fewerEnemies: 1 }],
       outcome: {
-        win: { grant: { upgrades: ['shield-booster'], note: 'The miners\' thanks: a Shield Booster.' }, flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
+        win: { grant: { upgrades: units('proton-torpedoes', 2), note: 'The miners\' thanks: two torpedo launchers from their blasting stores.' }, flags: ['miners-saved'], text: 'The shuttles got out. Some of those miners can fly, and they want to help.' },
         loss: { flags: [], text: 'The station fell before the last shuttle cleared. We did what we could.' },
       },
     }),
@@ -98,11 +97,7 @@ export const OP4: Operation = {
 /** Op 5: sensors and droids. Ghost signals in a gas cloud. */
 export const OP5: Operation = {
   id: 'op-5', number: 5, title: 'Ghost Signals',
-  intro: 'Something is broadcasting from inside the gas clouds, {officer}, and it is not ours. The engineers have new kit for the hunt.',
-  grant: {
-    upgrades: ['targeting-computer', ...units('nav-droid', 2)],
-    note: 'A Targeting Computer (Javelins) adds the Calculate action: a token that turns one close call into a hit or an evade. Two Nav Droids (Kestrels and Javelins): each makes red banks and turns white.',
-  },
+  intro: 'Something is broadcasting from inside the gas clouds, {officer}, and it is not ours. Whoever runs it has good kit. Take it.',
   missions: [
     recon({
       id: 'op5-ghost', number: 5, title: 'Ghost Signal', difficulty: 2, seed: 3501, buoys: 4,
@@ -144,10 +139,6 @@ export const OP5: Operation = {
 export const OP6: Operation = {
   id: 'op-6', number: 6, title: 'The Scrapyard',
   intro: 'There is an old battlefield at the edge of the Reach, {officer}, all wrecks and debris. The raiders strip it for parts. So can we.',
-  grant: {
-    upgrades: [...units('rocket-pods', 2), 'collision-scanner'],
-    note: 'Two Rocket Pods (Javelins) fire 4 dice at point-blank range (0-1) with no lock needed. A Collision Scanner (Javelins) means touching an obstacle never costs you your action.',
-  },
   missions: [
     defend({
       id: 'op6-salvage', number: 6, title: 'Salvage Rights', difficulty: 2, seed: 3601, rounds: 6,
@@ -176,7 +167,7 @@ export const OP6: Operation = {
       },
     }),
     strike({
-      id: 'op6-cutter', number: 6, title: 'The Cutter', difficulty: 2, seed: 3603, target: { hull: 'wayfarer', name: 'Scrap cutter' },
+      id: 'op6-cutter', number: 6, title: 'The Cutter', difficulty: 2, seed: 3603, target: { hull: 'wayfarer', name: 'Scrap cutter' }, requires: ['proton-torpedoes'],
       summary: 'Destroy the raiders\' scrap cutter, the ship that strips the wrecks.',
       stakes: 'No cutter, no free parts for the Syndicate.',
       intro: 'The cutter is a converted freighter, slow and well armoured. Two Javelins watch over it.',
@@ -192,11 +183,7 @@ export const OP6: Operation = {
 /** Op 8: ion weapons, in an ion storm. */
 export const OP8: Operation = {
   id: 'op-8', number: 8, title: 'Static',
-  intro: 'An ion storm is rolling through the Reach, {officer}, and the Syndicate is using it for cover. We have ion cannons of our own now.',
-  grant: {
-    upgrades: units('ion-cannon', 2),
-    note: 'Two Ion Cannons (Kestrels) fire at range 1-3. A hit deals 1 damage and the rest become ion tokens: an ionized ship can only fly a slow straight and loses its action.',
-  },
+  intro: 'An ion storm is rolling through the Reach, {officer}, and the Syndicate is using it for cover. Their ion cannons would serve us better.',
   missions: [
     hunt({
       id: 'op8-storm', number: 8, title: 'In the Storm', difficulty: 2, seed: 3801,
@@ -211,7 +198,7 @@ export const OP8: Operation = {
       },
     }),
     strike({
-      id: 'op8-jammer', number: 8, title: 'Jammer', difficulty: 2, seed: 3802, target: { hull: 'bulwark', name: 'Jammer ship' },
+      id: 'op8-jammer', number: 8, title: 'Jammer', difficulty: 2, seed: 3802, target: { hull: 'bulwark', name: 'Jammer ship' }, requires: ['ion-cannon'],
       summary: 'Destroy the ship jamming the outpost\'s sensors.',
       stakes: 'Our long-range sensors back.',
       intro: 'A gunship full of jammers is blinding the outpost. It is well protected. Use the ion cannons to stop its escorts.',
@@ -238,14 +225,10 @@ export const OP8: Operation = {
 /** Op 9: the last preparations before the Showdown. */
 export const OP9: Operation = {
   id: 'op-9', number: 9, title: 'Last Lines',
-  intro: 'The Syndicate is massing for one big push on the outpost, {officer}. We have time for one more job before it comes. Make it count.',
-  grant: {
-    upgrades: ['repair-droid', ...units('stealth-coating', 2)],
-    note: 'A Repair Droid (Kestrels, Javelins) recovers a shield in the End phase, twice a battle. Two Stealth Coatings (any ship): each gives 1 extra dodge until you first take damage.',
-  },
+  intro: 'The Syndicate is massing for one big push on the outpost, {officer}. Every job now is one more thing we have when it comes.',
   missions: [
     strike({
-      id: 'op9-spoil', number: 9, title: 'Spoiling Attack', difficulty: 3, seed: 3901, target: { hull: 'anvil', name: 'Lead bomber' },
+      id: 'op9-spoil', number: 9, title: 'Spoiling Attack', difficulty: 3, seed: 3901, target: { hull: 'anvil', name: 'Lead bomber' }, requires: ['proton-torpedoes'],
       summary: 'Hit the raiders\' strike group while it forms up.',
       stakes: 'Every ship we kill now is one fewer at the outpost.',
       intro: 'Their bombers are forming up with an escort. Kill the lead bomber and the rest of the group goes home.',

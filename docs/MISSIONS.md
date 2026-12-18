@@ -11,8 +11,10 @@ built, including the flight-school lesson for the medic, rising threat and missi
 - **Single player** first; the design keeps co-op possible (two players sharing one roster against the AI).
 - **Training an officer**: the player names an officer at enrolment and flies as them in every mission (their
   ship carries the name). Training is flight school under Commander Ress; graduation makes them a lieutenant.
-- **Mission boards**: after training, each operation offers 2-4 missions and the player flies one. The others go
-  away, and a campaign mission is flown once: win or lose, no retry. Results set flags that shape later boards.
+- **Mission boards**: after training, each board offers a few missions and the player flies one. A written
+  campaign mission is flown once: win or lose, no retry. Results set flags that shape later boards. (Since the
+  goal-driven acts, boards are built from the squadron's progress towards the act's checklist, and lost rewards
+  come back as generated missions: see `CAMPAIGN.md`.)
 - **Roster**: the squadron persists between campaign missions. The player picks who flies each mission, and
   spends experience in a hangar between missions.
 - **Story pilots**: a mission's result can bring a named pilot into the squadron (an outcome's `joins`). They
