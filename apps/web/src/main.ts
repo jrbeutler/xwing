@@ -1,7 +1,7 @@
 import {
   BASE_SIZE, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
-  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, gearList, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
+  viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
 import { BattleScene, SHOT_TIMING, healthBars, toV3, type AttackAngle } from './scene';
 import { openSetup, quickSetup, type BattleSetup } from './setup';
@@ -12,6 +12,7 @@ import { handoff, hideHandoff } from './handoff';
 import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, savedGuest, saveHost, savedHost, type Link, type Msg, type SavedHost } from './online';
 import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
+import { grantItems, lootGrid } from './upgradeIcons';
 import { openFleet } from './fleet/fleetUi';
 import type { RadialItem } from './scene';
 
@@ -1759,8 +1760,8 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** The debrief's line for what a win brought the squadron: spares for the armory, ships for the hangar. */
 function rewardLine(g: CampaignMission['outcome']['win']['grant']) {
   if (!g?.upgrades?.length && !g?.ships?.length) return '';
-  const what = [...(g.ships ?? []).map((x) => x.name), ...(g.upgrades?.length ? [gearList(g.upgrades)] : [])].join(', ');
-  return `<p class="finale-reward">🎁 ${esc(g.note)}<br><b>${esc(what)}</b> <span class="hint">${g.upgrades?.length ? 'Spares for the armory: fit them in the hangar.' : 'In the hangar.'}</span></p>`;
+  const tiles = lootGrid(grantItems(g).map((x) => ({ ...x, earned: true })));
+  return `<div class="finale-reward"><p>🎁 ${esc(g.note)}</p>${tiles}<span class="hint">${g.upgrades?.length ? 'Spares for the armory: fit them in the hangar.' : 'In the hangar.'}</span></div>`;
 }
 
 /** The debrief's squadron lines: how each pilot's mission went, and the experience they earned. */
