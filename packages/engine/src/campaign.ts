@@ -12,6 +12,7 @@ import {
   type StoryPilot,
 } from './roster';
 import { MEDIC_TAG } from './rescue';
+import { withPortraits } from './portraits';
 import {
   applyGrant, defaultShips, loadoutCost, startingHangar, units, withReplacementShips, type Grant, type HangarShip, type Squadron, type Stock,
 } from './hangar';
@@ -432,7 +433,8 @@ function applyExtras(m: CampaignMission, flags: string[]): { player: SquadEntry[
   return { player, enemy, notes, seats };
 }
 
-export const newCampaign = (officer: string): CampaignProgress => withHangar({ officer, flags: [], history: [], ...startingRoster(officer) });
+/** A new campaign for the officer, with the face the player chose for them (a seed of the portrait pool). */
+export const newCampaign = (officer: string, portrait?: number): CampaignProgress => withHangar({ officer, flags: [], history: [], ...startingRoster(officer, portrait) });
 
 /**
  * The progress with its hangar and armory, every grant earned so far applied once: each won mission's reward
@@ -454,10 +456,10 @@ export function withHangar<T extends CampaignProgress>(p: T): T & Squadron & { g
   return { ...p, ...st, granted: [...granted] };
 }
 
-/** The progress with a squadron: saves from before the roster get the starting one. */
+/** The progress with a squadron: saves from before the roster get the starting one, and before portraits a face for each pilot. */
 export const withRoster = (p: CampaignProgress): CampaignProgress & { roster: RosterPilot[]; recruited: number } => {
   const r = p.roster ? { ...p, roster: p.roster, recruited: p.recruited ?? p.roster.length } : { ...p, ...startingRoster(p.officer) };
-  return { ...r, roster: withStoryPilots(r.roster, p.history) };
+  return { ...r, roster: withPortraits(withStoryPilots(r.roster, p.history)) };
 };
 
 /**

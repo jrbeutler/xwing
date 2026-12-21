@@ -7,6 +7,7 @@ import { hullOf, talentSlotCount } from './squad';
 import { trainedFor, specialtyOf, type HangarShip } from './hangar';
 import { OFFICER_TAG } from './training';
 import { isMedic } from './rescue';
+import { officerPortrait, pickPortrait, storyPortrait } from './portraits';
 import type { GameState, ShipClass } from './types';
 
 export interface RosterPilot {
@@ -35,6 +36,8 @@ export interface RosterPilot {
   card?: string;
   /** Classes cross-trained for (Act II): flown without the off-class initiative cost. */
   specialties?: ShipClass[];
+  /** Their face: a seed of the portrait pool (portraits.ts). Saves from before portraits get one at load time. */
+  portrait?: number;
 }
 
 /** A named pilot a mission's result adds to the squadron (CampaignMission outcomes' `joins`). */
@@ -49,7 +52,8 @@ export interface StoryPilot {
 /** A story pilot as a roster pilot, joining before the mission at history index `joined`. */
 export function storyRecruit(x: StoryPilot, joined: number): RosterPilot {
   const card = PILOTS[x.pilotId];
-  return { id: x.id, name: x.name, card: card.id, initiative: card.initiative, talents: [...(card.talents ?? [])], xp: 0, kills: 0, missions: 0, status: 'active', joined };
+  const portrait = storyPortrait(card.id);
+  return { id: x.id, name: x.name, card: card.id, ...(portrait ? { portrait } : {}), initiative: card.initiative, talents: [...(card.talents ?? [])], xp: 0, kills: 0, missions: 0, status: 'active', joined };
 }
 
 /** What each pilot earns (docs/MISSIONS.md). */
@@ -69,17 +73,19 @@ const NAMES = [
 /** Replacements arrive better trained as the war goes on: initiative 1 in Act I, 2 in Act II, 3 in Act III. */
 export const replacementInitiative = (missionIndex: number) => (missionIndex < 10 ? 1 : missionIndex < 20 ? 2 : 3);
 
-function recruit(n: number, missionIndex: number): RosterPilot {
+/** A call-sign wingman joining `squadron`: the next name, and a face no one there has (portraits.ts). */
+function recruit(n: number, missionIndex: number, squadron: RosterPilot[]): RosterPilot {
   const name = NAMES[n % NAMES.length] + (n >= NAMES.length ? ` ${Math.floor(n / NAMES.length) + 1}` : '');
-  return { id: `pilot-${n}`, name, initiative: replacementInitiative(missionIndex), talents: [], xp: 0, kills: 0, missions: 0, status: 'active', joined: missionIndex };
+  const id = `pilot-${n}`;
+  return { id, name, portrait: pickPortrait(id, name, squadron), initiative: replacementInitiative(missionIndex), talents: [], xp: 0, kills: 0, missions: 0, status: 'active', joined: missionIndex };
 }
 
-/** A new squadron: the officer and their first wingmen. */
-export function startingRoster(officer: string): { roster: RosterPilot[]; recruited: number } {
+/** A new squadron: the officer (with the face the player chose, or one from their name; never a story pilot's) and their first wingmen. */
+export function startingRoster(officer: string, portrait?: number): { roster: RosterPilot[]; recruited: number } {
   const roster: RosterPilot[] = [
-    { id: 'officer', name: officer, officer: true, initiative: OFFICER_INITIATIVE, talents: [], xp: 0, kills: 0, missions: 0, status: 'active', joined: 0 },
+    { id: 'officer', name: officer, officer: true, portrait: officerPortrait(officer, portrait), initiative: OFFICER_INITIATIVE, talents: [], xp: 0, kills: 0, missions: 0, status: 'active', joined: 0 },
   ];
-  for (let i = 0; i < STARTING_WINGMEN; i++) roster.push(recruit(i, 0));
+  for (let i = 0; i < STARTING_WINGMEN; i++) roster.push(recruit(i, 0, roster));
   return { roster, recruited: STARTING_WINGMEN };
 }
 
@@ -90,7 +96,7 @@ export const canFly = (p: RosterPilot, missionIndex: number) => p.status === 'ac
 export function withReplacements(roster: RosterPilot[], recruited: number, missionIndex: number, seats: number) {
   const out = [...roster];
   let n = recruited;
-  while (out.filter((p) => canFly(p, missionIndex)).length < seats) out.push(recruit(n++, missionIndex));
+  while (out.filter((p) => canFly(p, missionIndex)).length < seats) out.push(recruit(n++, missionIndex, out));
   return { roster: out, recruited: n };
 }
 

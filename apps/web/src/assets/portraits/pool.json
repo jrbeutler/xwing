@@ -1,0 +1,1293 @@
+{
+ "1": {
+  "seed": 1,
+  "sex": "female",
+  "age": 38.0,
+  "ethnicity": {
+   "asian": 0.691,
+   "african": 0.235,
+   "caucasian": 0.074
+  },
+  "skin": "middleage_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 19,
+  "helmet_paint": "tan",
+  "visor": "gold",
+  "o2_mask": "hanging"
+ },
+ "2": {
+  "seed": 2,
+  "sex": "male",
+  "age": 24.6,
+  "ethnicity": {
+   "african": 0.776,
+   "caucasian": 0.186,
+   "asian": 0.038
+  },
+  "skin": "young_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "afro01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "slate",
+  "chest_unit": "strip",
+  "squadron_no": 38
+ },
+ "3": {
+  "seed": 3,
+  "sex": "female",
+  "age": 30.4,
+  "ethnicity": {
+   "caucasian": 0.816,
+   "african": 0.107,
+   "asian": 0.077
+  },
+  "skin": "young_caucasian_female",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": "ponytail01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 43
+ },
+ "4": {
+  "seed": 4,
+  "sex": "female",
+  "age": 30.8,
+  "ethnicity": {
+   "african": 0.682,
+   "caucasian": 0.312,
+   "asian": 0.006
+  },
+  "skin": "young_african_female",
+  "eye_colour": "brown",
+  "hair_colour": "dark_blonde",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 43,
+  "helmet_paint": "gunmetal",
+  "visor": "gold",
+  "o2_mask": "none"
+ },
+ "5": {
+  "seed": 5,
+  "sex": "male",
+  "age": 38.8,
+  "ethnicity": {
+   "caucasian": 0.878,
+   "african": 0.065,
+   "asian": 0.057
+  },
+  "skin": "middleage_caucasian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": "short02",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 82
+ },
+ "6": {
+  "seed": 6,
+  "sex": "male",
+  "age": 32.3,
+  "ethnicity": {
+   "asian": 0.663,
+   "caucasian": 0.288,
+   "african": 0.049
+  },
+  "skin": "young_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short02",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "white",
+  "chest_unit": "strip",
+  "squadron_no": 49
+ },
+ "7": {
+  "seed": 7,
+  "sex": "female",
+  "age": 35.4,
+  "ethnicity": {
+   "african": 0.937,
+   "caucasian": 0.057,
+   "asian": 0.006
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "navy",
+  "chest_unit": "twin",
+  "squadron_no": 60,
+  "helmet_paint": "light_grey",
+  "visor": "gold",
+  "o2_mask": "none"
+ },
+ "8": {
+  "seed": 8,
+  "sex": "female",
+  "age": 26.4,
+  "ethnicity": {
+   "caucasian": 0.665,
+   "asian": 0.289,
+   "african": 0.046
+  },
+  "skin": "young_caucasian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "ponytail01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 45
+ },
+ "9": {
+  "seed": 9,
+  "sex": "male",
+  "age": 26.7,
+  "ethnicity": {
+   "caucasian": 0.652,
+   "african": 0.175,
+   "asian": 0.173
+  },
+  "skin": "young_caucasian_male",
+  "eye_colour": "blue",
+  "hair_colour": "brown",
+  "hair": "short01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "slate",
+  "chest_unit": "strip",
+  "squadron_no": 38
+ },
+ "10": {
+  "seed": 10,
+  "sex": "male",
+  "age": 34.0,
+  "ethnicity": {
+   "african": 0.812,
+   "caucasian": 0.096,
+   "asian": 0.092
+  },
+  "skin": "young_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": "afro01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 35
+ },
+ "11": {
+  "seed": 11,
+  "sex": "male",
+  "age": 43.2,
+  "ethnicity": {
+   "asian": 0.808,
+   "african": 0.164,
+   "caucasian": 0.028
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "white",
+  "chest_unit": "twin",
+  "squadron_no": 21,
+  "helmet_paint": "olive",
+  "visor": "gold",
+  "o2_mask": "hanging"
+ },
+ "12": {
+  "seed": 12,
+  "sex": "male",
+  "age": 35.7,
+  "ethnicity": {
+   "african": 0.784,
+   "asian": 0.216,
+   "caucasian": 0.001
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "panel",
+  "squadron_no": 68,
+  "helmet_paint": "tan",
+  "visor": "gold",
+  "o2_mask": "hanging"
+ },
+ "13": {
+  "seed": 13,
+  "sex": "female",
+  "age": 36.1,
+  "ethnicity": {
+   "african": 0.878,
+   "asian": 0.081,
+   "caucasian": 0.041
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "braid01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "strip",
+  "squadron_no": 66
+ },
+ "14": {
+  "seed": 14,
+  "sex": "female",
+  "age": 35.4,
+  "ethnicity": {
+   "african": 0.745,
+   "caucasian": 0.19,
+   "asian": 0.065
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "braid01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "panel",
+  "squadron_no": 25
+ },
+ "15": {
+  "seed": 15,
+  "sex": "male",
+  "age": 37.3,
+  "ethnicity": {
+   "african": 0.97,
+   "caucasian": 0.023,
+   "asian": 0.007
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "brown",
+  "hair": "short02",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 62
+ },
+ "16": {
+  "seed": 16,
+  "sex": "female",
+  "age": 31.2,
+  "ethnicity": {
+   "asian": 0.652,
+   "african": 0.297,
+   "caucasian": 0.051
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "ponytail01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 86
+ },
+ "17": {
+  "seed": 17,
+  "sex": "male",
+  "age": 45.1,
+  "ethnicity": {
+   "asian": 0.711,
+   "african": 0.204,
+   "caucasian": 0.085
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "short04",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "panel",
+  "squadron_no": 24
+ },
+ "18": {
+  "seed": 18,
+  "sex": "female",
+  "age": 29.9,
+  "ethnicity": {
+   "african": 0.983,
+   "asian": 0.011,
+   "caucasian": 0.006
+  },
+  "skin": "young_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "afro01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 90
+ },
+ "19": {
+  "seed": 19,
+  "sex": "male",
+  "age": 32.9,
+  "ethnicity": {
+   "caucasian": 0.72,
+   "asian": 0.183,
+   "african": 0.097
+  },
+  "skin": "young_caucasian_male",
+  "eye_colour": "grey",
+  "hair_colour": "brown",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "navy",
+  "chest_unit": "strip",
+  "squadron_no": 79,
+  "helmet_paint": "light_grey",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "20": {
+  "seed": 20,
+  "sex": "male",
+  "age": 38.1,
+  "ethnicity": {
+   "african": 0.741,
+   "asian": 0.165,
+   "caucasian": 0.094
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 95,
+  "helmet_paint": "olive",
+  "visor": "gold",
+  "o2_mask": "hanging"
+ },
+ "21": {
+  "seed": 21,
+  "sex": "female",
+  "age": 35.1,
+  "ethnicity": {
+   "asian": 0.945,
+   "african": 0.054,
+   "caucasian": 0.001
+  },
+  "skin": "middleage_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short02",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 66
+ },
+ "22": {
+  "seed": 22,
+  "sex": "male",
+  "age": 23.3,
+  "ethnicity": {
+   "asian": 0.714,
+   "caucasian": 0.251,
+   "african": 0.034
+  },
+  "skin": "young_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "short02",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 91
+ },
+ "23": {
+  "seed": 23,
+  "sex": "male",
+  "age": 41.9,
+  "ethnicity": {
+   "african": 0.656,
+   "caucasian": 0.238,
+   "asian": 0.106
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "green",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "slate",
+  "chest_unit": "panel",
+  "squadron_no": 59,
+  "helmet_paint": "gunmetal",
+  "visor": "smoke",
+  "o2_mask": "hanging"
+ },
+ "24": {
+  "seed": 24,
+  "sex": "male",
+  "age": 27.5,
+  "ethnicity": {
+   "african": 0.718,
+   "asian": 0.189,
+   "caucasian": 0.093
+  },
+  "skin": "young_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "orange",
+  "chest_unit": "twin",
+  "squadron_no": 7,
+  "helmet_paint": "gunmetal",
+  "visor": "smoke",
+  "o2_mask": "hanging"
+ },
+ "25": {
+  "seed": 25,
+  "sex": "female",
+  "age": 40.2,
+  "ethnicity": {
+   "african": 0.976,
+   "caucasian": 0.017,
+   "asian": 0.007
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 38,
+  "helmet_paint": "navy",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "26": {
+  "seed": 26,
+  "sex": "male",
+  "age": 27.9,
+  "ethnicity": {
+   "caucasian": 0.84,
+   "asian": 0.139,
+   "african": 0.02
+  },
+  "skin": "young_caucasian_male2",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short04",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 7
+ },
+ "27": {
+  "seed": 27,
+  "sex": "male",
+  "age": 44.9,
+  "ethnicity": {
+   "african": 0.676,
+   "caucasian": 0.242,
+   "asian": 0.082
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 42
+ },
+ "28": {
+  "seed": 28,
+  "sex": "female",
+  "age": 34.3,
+  "ethnicity": {
+   "african": 0.729,
+   "asian": 0.173,
+   "caucasian": 0.098
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 25,
+  "helmet_paint": "light_grey",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "29": {
+  "seed": 29,
+  "sex": "male",
+  "age": 40.3,
+  "ethnicity": {
+   "asian": 0.68,
+   "african": 0.296,
+   "caucasian": 0.023
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "short01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 79
+ },
+ "30": {
+  "seed": 30,
+  "sex": "male",
+  "age": 23.6,
+  "ethnicity": {
+   "caucasian": 0.939,
+   "african": 0.059,
+   "asian": 0.001
+  },
+  "skin": "young_caucasian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_blonde",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 56,
+  "helmet_paint": "light_grey",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "31": {
+  "seed": 31,
+  "sex": "female",
+  "age": 30.8,
+  "ethnicity": {
+   "caucasian": 0.665,
+   "african": 0.318,
+   "asian": 0.017
+  },
+  "skin": "young_caucasian_female2",
+  "eye_colour": "grey",
+  "hair_colour": "brown",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "slate",
+  "chest_unit": "strip",
+  "squadron_no": 2,
+  "helmet_paint": "white",
+  "visor": "amber",
+  "o2_mask": "hanging"
+ },
+ "32": {
+  "seed": 32,
+  "sex": "female",
+  "age": 29.4,
+  "ethnicity": {
+   "african": 0.824,
+   "asian": 0.127,
+   "caucasian": 0.049
+  },
+  "skin": "young_african_female",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "white",
+  "chest_unit": "panel",
+  "squadron_no": 11,
+  "helmet_paint": "light_grey",
+  "visor": "amber",
+  "o2_mask": "none"
+ },
+ "33": {
+  "seed": 33,
+  "sex": "male",
+  "age": 39.4,
+  "ethnicity": {
+   "asian": 0.818,
+   "african": 0.161,
+   "caucasian": 0.022
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "white",
+  "chest_unit": "panel",
+  "squadron_no": 71
+ },
+ "34": {
+  "seed": 34,
+  "sex": "male",
+  "age": 40.2,
+  "ethnicity": {
+   "african": 0.959,
+   "caucasian": 0.026,
+   "asian": 0.015
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 60,
+  "helmet_paint": "gunmetal",
+  "visor": "blue",
+  "o2_mask": "hanging"
+ },
+ "35": {
+  "seed": 35,
+  "sex": "male",
+  "age": 37.6,
+  "ethnicity": {
+   "african": 0.75,
+   "asian": 0.241,
+   "caucasian": 0.009
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 22
+ },
+ "36": {
+  "seed": 36,
+  "sex": "female",
+  "age": 45.0,
+  "ethnicity": {
+   "asian": 0.956,
+   "caucasian": 0.044,
+   "african": 0.0
+  },
+  "skin": "middleage_asian_female",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "ponytail01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "twin",
+  "squadron_no": 80
+ },
+ "37": {
+  "seed": 37,
+  "sex": "male",
+  "age": 34.7,
+  "ethnicity": {
+   "caucasian": 0.942,
+   "african": 0.03,
+   "asian": 0.028
+  },
+  "skin": "middleage_caucasian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_blonde",
+  "hair": null,
+  "expression": "slight_smile",
+  "helmet": true,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 15,
+  "helmet_paint": "dark_grey",
+  "visor": "amber",
+  "o2_mask": "hanging"
+ },
+ "38": {
+  "seed": 38,
+  "sex": "male",
+  "age": 37.0,
+  "ethnicity": {
+   "african": 0.778,
+   "caucasian": 0.119,
+   "asian": 0.103
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "short02",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "strip",
+  "squadron_no": 20
+ },
+ "39": {
+  "seed": 39,
+  "sex": "female",
+  "age": 27.7,
+  "ethnicity": {
+   "asian": 0.905,
+   "caucasian": 0.094,
+   "african": 0.001
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "blue",
+  "hair_colour": "black",
+  "hair": "braid01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 23
+ },
+ "40": {
+  "seed": 40,
+  "sex": "male",
+  "age": 23.7,
+  "ethnicity": {
+   "asian": 0.883,
+   "african": 0.075,
+   "caucasian": 0.043
+  },
+  "skin": "young_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "short02",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "slate",
+  "chest_unit": "twin",
+  "squadron_no": 48
+ },
+ "41": {
+  "seed": 41,
+  "sex": "female",
+  "age": 27.2,
+  "ethnicity": {
+   "asian": 0.852,
+   "african": 0.102,
+   "caucasian": 0.046
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": "ponytail01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 12
+ },
+ "42": {
+  "seed": 42,
+  "sex": "male",
+  "age": 29.0,
+  "ethnicity": {
+   "african": 0.699,
+   "caucasian": 0.27,
+   "asian": 0.031
+  },
+  "skin": "young_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "white",
+  "chest_unit": "strip",
+  "squadron_no": 53
+ },
+ "43": {
+  "seed": 43,
+  "sex": "female",
+  "age": 26.8,
+  "ethnicity": {
+   "asian": 0.779,
+   "african": 0.154,
+   "caucasian": 0.067
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "braid01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "slate",
+  "chest_unit": "panel",
+  "squadron_no": 44
+ },
+ "44": {
+  "seed": 44,
+  "sex": "female",
+  "age": 40.8,
+  "ethnicity": {
+   "african": 0.783,
+   "caucasian": 0.154,
+   "asian": 0.063
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": "braid01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 35
+ },
+ "45": {
+  "seed": 45,
+  "sex": "female",
+  "age": 25.4,
+  "ethnicity": {
+   "asian": 0.658,
+   "caucasian": 0.177,
+   "african": 0.166
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "panel",
+  "squadron_no": 16,
+  "helmet_paint": "navy",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "46": {
+  "seed": 46,
+  "sex": "male",
+  "age": 34.2,
+  "ethnicity": {
+   "african": 0.872,
+   "caucasian": 0.108,
+   "asian": 0.019
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "white",
+  "chest_unit": "twin",
+  "squadron_no": 1,
+  "helmet_paint": "gunmetal",
+  "visor": "smoke",
+  "o2_mask": "none"
+ },
+ "47": {
+  "seed": 47,
+  "sex": "female",
+  "age": 31.8,
+  "ethnicity": {
+   "asian": 0.74,
+   "caucasian": 0.159,
+   "african": 0.1
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 11,
+  "helmet_paint": "light_grey",
+  "visor": "amber",
+  "o2_mask": "none"
+ },
+ "48": {
+  "seed": 48,
+  "sex": "male",
+  "age": 36.7,
+  "ethnicity": {
+   "asian": 0.928,
+   "african": 0.037,
+   "caucasian": 0.036
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": "short02",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 93
+ },
+ "49": {
+  "seed": 49,
+  "sex": "female",
+  "age": 26.1,
+  "ethnicity": {
+   "caucasian": 0.829,
+   "asian": 0.163,
+   "african": 0.008
+  },
+  "skin": "young_caucasian_female",
+  "eye_colour": "brown",
+  "hair_colour": "light_brown",
+  "hair": "ponytail01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 38
+ },
+ "50": {
+  "seed": 50,
+  "sex": "male",
+  "age": 35.1,
+  "ethnicity": {
+   "african": 0.892,
+   "asian": 0.083,
+   "caucasian": 0.025
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "strip",
+  "squadron_no": 84
+ },
+ "51": {
+  "seed": 51,
+  "sex": "female",
+  "age": 27.1,
+  "ethnicity": {
+   "african": 0.941,
+   "caucasian": 0.044,
+   "asian": 0.015
+  },
+  "skin": "young_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short02",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "slate",
+  "chest_unit": "panel",
+  "squadron_no": 9
+ },
+ "52": {
+  "seed": 52,
+  "sex": "male",
+  "age": 37.1,
+  "ethnicity": {
+   "asian": 0.949,
+   "caucasian": 0.032,
+   "african": 0.019
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_brown",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 80,
+  "helmet_paint": "olive",
+  "visor": "amber",
+  "o2_mask": "none"
+ },
+ "53": {
+  "seed": 53,
+  "sex": "male",
+  "age": 31.8,
+  "ethnicity": {
+   "caucasian": 0.819,
+   "african": 0.13,
+   "asian": 0.051
+  },
+  "skin": "young_caucasian_male2",
+  "eye_colour": "blue",
+  "hair_colour": "brown",
+  "hair": "short02",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "navy",
+  "chest_unit": "panel",
+  "squadron_no": 85
+ },
+ "54": {
+  "seed": 54,
+  "sex": "male",
+  "age": 33.6,
+  "ethnicity": {
+   "asian": 0.961,
+   "caucasian": 0.02,
+   "african": 0.019
+  },
+  "skin": "young_asian_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": "short01",
+  "expression": "determined",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 78
+ },
+ "55": {
+  "seed": 55,
+  "sex": "female",
+  "age": 26.9,
+  "ethnicity": {
+   "caucasian": 0.756,
+   "asian": 0.225,
+   "african": 0.019
+  },
+  "skin": "young_caucasian_female2",
+  "eye_colour": "green",
+  "hair_colour": "light_brown",
+  "hair": "ponytail01",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "white",
+  "chest_unit": "strip",
+  "squadron_no": 30
+ },
+ "56": {
+  "seed": 56,
+  "sex": "male",
+  "age": 32.1,
+  "ethnicity": {
+   "caucasian": 0.755,
+   "african": 0.133,
+   "asian": 0.112
+  },
+  "skin": "young_caucasian_male",
+  "eye_colour": "brown",
+  "hair_colour": "dark_blonde",
+  "hair": "short04",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "white",
+  "chest_unit": "twin",
+  "squadron_no": 46
+ },
+ "57": {
+  "seed": 57,
+  "sex": "female",
+  "age": 23.1,
+  "ethnicity": {
+   "caucasian": 0.762,
+   "asian": 0.124,
+   "african": 0.113
+  },
+  "skin": "young_caucasian_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "light_brown",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "slate",
+  "chest_unit": "strip",
+  "squadron_no": 74,
+  "helmet_paint": "gunmetal",
+  "visor": "gold",
+  "o2_mask": "hanging"
+ },
+ "58": {
+  "seed": 58,
+  "sex": "male",
+  "age": 35.2,
+  "ethnicity": {
+   "african": 0.664,
+   "caucasian": 0.185,
+   "asian": 0.151
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "blonde",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 24,
+  "helmet_paint": "gunmetal",
+  "visor": "smoke",
+  "o2_mask": "none"
+ },
+ "59": {
+  "seed": 59,
+  "sex": "female",
+  "age": 44.3,
+  "ethnicity": {
+   "african": 0.698,
+   "caucasian": 0.212,
+   "asian": 0.091
+  },
+  "skin": "middleage_african_female",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "determined",
+  "helmet": true,
+  "suit_colour": "navy",
+  "chest_unit": "twin",
+  "squadron_no": 20,
+  "helmet_paint": "white",
+  "visor": "blue",
+  "o2_mask": "none"
+ },
+ "60": {
+  "seed": 60,
+  "sex": "female",
+  "age": 28.9,
+  "ethnicity": {
+   "asian": 0.814,
+   "caucasian": 0.124,
+   "african": 0.062
+  },
+  "skin": "young_asian_female",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "braid01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "twin",
+  "squadron_no": 6
+ },
+ "61": {
+  "seed": 61,
+  "sex": "male",
+  "age": 39.2,
+  "ethnicity": {
+   "asian": 0.753,
+   "african": 0.199,
+   "caucasian": 0.048
+  },
+  "skin": "middleage_asian_male",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "short02",
+  "expression": "neutral",
+  "helmet": false,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 17
+ },
+ "62": {
+  "seed": 62,
+  "sex": "male",
+  "age": 45.8,
+  "ethnicity": {
+   "african": 0.962,
+   "caucasian": 0.026,
+   "asian": 0.012
+  },
+  "skin": "middleage_african_male",
+  "eye_colour": "dark_brown",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "slate",
+  "chest_unit": "panel",
+  "squadron_no": 47,
+  "helmet_paint": "navy",
+  "visor": "amber",
+  "o2_mask": "none"
+ },
+ "63": {
+  "seed": 63,
+  "sex": "female",
+  "age": 42.6,
+  "ethnicity": {
+   "asian": 0.881,
+   "caucasian": 0.073,
+   "african": 0.046
+  },
+  "skin": "middleage_asian_female",
+  "eye_colour": "brown",
+  "hair_colour": "black",
+  "hair": "braid01",
+  "expression": "slight_smile",
+  "helmet": false,
+  "suit_colour": "olive",
+  "chest_unit": "strip",
+  "squadron_no": 1
+ },
+ "64": {
+  "seed": 64,
+  "sex": "male",
+  "age": 30.9,
+  "ethnicity": {
+   "caucasian": 0.656,
+   "african": 0.34,
+   "asian": 0.004
+  },
+  "skin": "young_caucasian_male2",
+  "eye_colour": "hazel",
+  "hair_colour": "black",
+  "hair": null,
+  "expression": "neutral",
+  "helmet": true,
+  "suit_colour": "orange",
+  "chest_unit": "panel",
+  "squadron_no": 72,
+  "helmet_paint": "navy",
+  "visor": "blue",
+  "o2_mask": "none"
+ }
+}

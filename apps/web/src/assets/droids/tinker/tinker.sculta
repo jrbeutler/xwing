@@ -1,0 +1,157 @@
+# Tinker — hangar maintenance droid (~1.0 m to the top of its head, 1.2 m to the antenna tip). Original model, built
+# with Sculta (https://github.com/wrong-nebula/sculta). A tracked base under a tapering six-sided tool cabinet in worn
+# orange industrial paint (drawer bank on the front, hazard chevrons, bare-metal scuffs on the corners), a back power
+# pack with a cable reel and an amber beacon mast, a squat sensor cupola with a three-lens optics cluster, and two
+# work arms: a heavy gripper (left) and a plasma cutter fed by a hose from the pack (right).
+# Forward is +X, +Y is the droid's left, Z up (exports to glTF Y-up). Floor at z = 0.
+#
+# Rebuild (from the repo root). Modelled at real size in metres, so it bakes at --scale 1 (no hull textures: fixed
+# materials only); --parts keeps the moving parts in their own groups:
+#   sculta eval --strict --scene --out /tmp/tinker.glb < apps/web/src/assets/droids/tinker/tinker.sculta
+#   node apps/web/scripts/bake-glb.mjs /tmp/tinker.glb apps/web/src/assets/droids/tinker/tinker.bin --scale 1 --cell 0.001 --parts '^[a-z]+_(head|neck|wheel_[a-z0-9]+|arm_[lr]|shoulder_[lr])'
+#   node apps/web/scripts/pack-models.mjs tinker
+#
+# Material names matter: the game assigns materials by name (see droidAsset.ts / scultaFixed in shipAsset.ts).
+# Part names matter too: droidAsset.ts finds the moving parts by prefix and pivots them on their anchor parts
+# (the baked model is re-centred, so pivots are taken from the anchors' bounding boxes, not stored coordinates):
+#   tinker_head*      head: swivels about the vertical axis through tinker_neck (x 0, y 0; collar z 0.775..0.805)
+#   tinker_arm_l*     left arm: pitches about the Y axis through tinker_shoulder_l (0.04, 0.27, 0.58)
+#   tinker_arm_r*     right arm: pitches about the Y axis through tinker_shoulder_r (0.04, -0.27, 0.58)
+#   tinker_wheel_*    drive sprockets fl/fr/rl/rr: spin about Y through their own centres (±0.2, ±0.332, 0.11);
+#                     the tracks roll on radius 0.11 (axle height)
+#   beacon / nav_red  blinking lights (by material)
+units("m")
+smooth(30)
+
+# ── tracks: stadium side pods (wheel centres x ±TX, radius TR), rubber band with lugs on the runs
+TX = 0.2
+TR = 0.11
+TY = 0.25
+TW = 0.12
+def stad(cx, r, z, n=6) = [((1 - 2*floor(i/(n+1)))*cx + r*cos(pi*(-0.5 + (i - floor(i/(n+1))*(n+1))/n + floor(i/(n+1)))), z + r*sin(pi*(-0.5 + (i - floor(i/(n+1))*(n+1))/n + floor(i/(n+1))))) for i in range(2*n+2)]
+def slab(pts, w) = extrude2d(pts, -w/2, w/2) | rot(90,0,0)
+_lugs = union([box(0.035, TW, 0.024, at=(-0.2 + 0.08*(i%6), 0, 0.006 + (2*TR - 0.012)*floor(i/6))) for i in range(12)])
+def track(py) = slab(stad(TX, TR, TR), TW) | add(_lugs) | move(0, py, 0)
+tinker_tracks = track(TY) | add(track(-TY))
+  | mat("rubber", color=(0.08,0.08,0.09), roughness=0.85)
+tinker_frame = slab(stad(TX, 0.08, TR, 4), TW + 0.03) | move(0, TY, 0)
+  | add(slab(stad(TX, 0.08, TR, 4), TW + 0.03) | move(0, -TY, 0))
+  | add(box(0.5, 0.4, 0.16, z0=0.08) | bevel(vertical, 0.03))
+  | add(cyl(0.03, 0.62, segs=8, axis=y, at=(0, 0, TR)))
+  # road wheel stubs between the sprockets
+  | add(cyl(0.03, TW + 0.05, segs=8, axis=y, at=[(0, TY, TR), (0, -TY, TR)]))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+# drive sprockets (spin; pivot = the part's bbox centre, axle along Y): four lightening holes so the rotation reads
+def sprocket(px, py) = cyl(0.072, 0.02, segs=14, axis=y) | cut(cyl(0.016, 0.1, segs=6, axis=y), at=[(0.042*cos(pi*i/2), 0, 0.042*sin(pi*i/2)) for i in range(4)])
+  | add(cyl(0.022, 0.034, segs=6, axis=y)) | move(px, py, TR)
+SY = TY + TW/2 + 0.022
+tinker_wheel_fl = sprocket(TX, SY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+tinker_wheel_rl = sprocket(-TX, SY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+tinker_wheel_fr = sprocket(TX, -SY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+tinker_wheel_rr = sprocket(-TX, -SY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+
+# ── body: a tapering six-sided tool cabinet, orange industrial paint, drawers on the front, flat back for the pack
+def hexs(r, sx=1.0) = [(sx*r*cos(pi/6 + pi*i/3), r*sin(pi/6 + pi*i/3)) for i in range(6)]
+BZ = 0.22
+def tbody(d=0) = loft([(BZ, hexs(0.27 + d, 0.95)), (0.62, hexs(0.25 + d, 0.95)), (0.76, hexs(0.2 + d, 0.95))], segs=8)
+tinker_body = tbody(0)
+  | cut(box(0.12, 0.22, 0.3, at=(0.27, 0, 0.42)))
+  | mat("warhead", color=(0.9,0.38,0.1), metallic=0.3, roughness=0.55)
+# drawer bank set into the front face
+tinker_drawers = box(0.06, 0.2, 0.28, at=(0.2, 0, 0.42))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+tinker_handles = union([box(0.02, 0.19, 0.075, at=(0.225, 0, 0.32 + 0.09*i)) | bevel(vertical, 0.005) for i in range(3)])
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+tinker_pulls = union([box(0.016, 0.08, 0.012, at=(0.24, 0, 0.335 + 0.09*i)) for i in range(3)])
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+# skirt plate, top deck ring, rear frame
+tinker_chest = loft([(0.2, hexs(0.29, 0.95)), (0.25, hexs(0.29, 0.95))], segs=8)
+  | add(loft([(0.74, hexs(0.215, 0.95)), (0.78, hexs(0.215, 0.95))], segs=8))
+  | add(box(0.06, 0.26, 0.34, at=(-0.22, 0, 0.46)))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+# worn paint: bare metal showing through along the cabinet's corners (decals wrapped onto the body)
+def wear(cx, cy, z0, z1, k) = extrude2d([(cx + 0.035, cy), (cx + 0.008, cy + 0.02 + 0.015*k), (cx - 0.025, cy + 0.01), (cx - 0.035, cy - 0.015), (cx - 0.004, cy - 0.028 - 0.012*k)], z0, z1)
+tinker_wear = tbody(0.003) | intersect(union([wear(0.222, 0.135, 0.24, 0.3, 1), wear(0.222, -0.135, 0.5, 0.58, 0), wear(0.0, 0.27, 0.36, 0.41, 1), wear(0.0, -0.26, 0.26, 0.34, 1), wear(0.2, 0.12, 0.55, 0.6, 0), wear(0.0, 0.24, 0.62, 0.68, 0)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+# yellow hazard band with black chevrons across the lower front quarters
+_qtr = union([box(0.6, 0.6, 0.06) | rot(0,0,60) | move(0.1, 0.23, 0.29), box(0.6, 0.6, 0.06) | rot(0,0,-60) | move(0.1, -0.23, 0.29)]) | intersect(box(0.4, 0.6, 0.06, at=(0.15, 0, 0.29)))
+tinker_stripes = tbody(0.003) | intersect(_qtr) | cut(box(0.2, 0.22, 0.2, at=(0.27, 0, 0.29)))
+  | mat("hazard", color=(0.93,0.72,0.12), metallic=0.3, roughness=0.55)
+tinker_chevrons = tbody(0.005) | intersect(_qtr) | cut(box(0.2, 0.22, 0.2, at=(0.27, 0, 0.29)))
+  | intersect(union([box(0.6, 0.022, 0.2) | rot(40,0,0) | move(0.15, -0.26 + 0.052*i, 0.29) for i in range(11)]))
+  | mat("darksteel", color=(0.1,0.1,0.11), metallic=0.5, roughness=0.6)
+# back: power pack with cooling fins, cable reel, mast with an amber beacon (blinks); unit number on its flanks
+tinker_pack = box(0.12, 0.3, 0.3, at=(-0.3, 0, 0.45)) | bevel(vertical, 0.02)
+  | add(cyl(0.008, 0.3, segs=4, at=(-0.3, -0.12, 0.8)))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+tinker_fins = union([box(0.02, 0.26, 0.012, at=(-0.365, 0, 0.36 + 0.035*i)) for i in range(6)])
+  | add(cyl(0.05, 0.12, segs=10, axis=y, at=(-0.3, 0.0, 0.66)))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+tinker_reel = torus(0.05, 0.012, segs=10, rings=5) | rot(90,0,0) | move(-0.3, 0.035, 0.66)
+  | add(torus(0.05, 0.012, segs=10, rings=5) | rot(90,0,0) | move(-0.3, -0.035, 0.66))
+  | mat("copper", color=(0.85,0.5,0.25), metallic=0.95, roughness=0.3)
+tinker_beacon = cyl(0.022, 0.04, segs=8, z0=0.95, at=(-0.3, -0.12, 0)) | mat("beacon", color=(1,0.6,0.1), emissive=(1,0.6,0.1))
+tinker_id = box(0.1, 0.01, 0.07, at=(-0.3, 0.152, 0.42)) | add(box(0.1, 0.01, 0.07, at=(-0.3, -0.152, 0.42)))
+  | mat("team", color=(0.25,0.55,0.95), metallic=0.3, roughness=0.4)
+tinker_stencil = text3d("14", height=0.04, depth=0.006) | rot(90,0,0) | rot(0,0,180) | move(-0.3, 0.158, 0.405)
+  | add(text3d("14", height=0.04, depth=0.006) | rot(90,0,0) | move(-0.3, -0.158, 0.405))
+  | mat("paint", color=(0.95,0.95,0.92), roughness=0.5)
+
+# ── neck: swivel collar (head pivot = vertical axis through this part's bbox centre)
+tinker_neck = cyl(0.12, 0.03, segs=14, z0=0.775) | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+# ── head (swivels): squat sensor cupola with a raked front face, three-lens optics cluster, work lamps, sensor stubs
+HZ = 0.8
+tinker_head = revolve([(0.0, HZ), (0.15, HZ), (0.16, HZ + 0.05), (0.14, HZ + 0.15), (0.09, HZ + 0.21), (0.0, HZ + 0.22)], segs=14)
+  | cut(box(0.2, 0.4, 0.4) | rot(0,-35,0) | move(0.22, 0, HZ + 0.16))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+tinker_head_plate = box(0.02, 0.2, 0.15) | rot(0,-35,0) | move(0.112, 0, HZ + 0.11)
+  | add(box(0.07, 0.05, 0.03, at=(-0.05, 0.08, HZ + 0.21)))
+  | add(cyl(0.012, 0.08, segs=6, at=[(-0.06, -0.07, HZ + 0.23), (-0.1, -0.03, HZ + 0.2)]))
+  | add(cyl(0.004, 0.18, segs=4, at=(-0.06, -0.07, HZ + 0.32)))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+tinker_head_rim = torus(0.155, 0.014, segs=14, rings=4) | move(0, 0, HZ + 0.03)
+  | mat("hazard", color=(0.93,0.72,0.12), metallic=0.3, roughness=0.55)
+# optics cluster on the raked face: one wide lens over two narrow ones
+tinker_head_glass = cyl(0.045, 0.02, segs=12, axis=x) | rot(0,-35,0) | move(0.111, 0.0, HZ + 0.146)
+  | add(cyl(0.026, 0.02, segs=10, axis=x) | rot(0,-35,0) | move(0.148, 0.055, HZ + 0.093))
+  | add(cyl(0.026, 0.02, segs=10, axis=x) | rot(0,-35,0) | move(0.148, -0.055, HZ + 0.093))
+  | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05)
+tinker_head_lens = cyl(0.024, 0.02, segs=10, axis=x) | rot(0,-35,0) | move(0.119, 0.0, HZ + 0.152)
+  | add(cyl(0.012, 0.02, segs=8, axis=x) | rot(0,-35,0) | move(0.157, 0.055, HZ + 0.099))
+  | add(cyl(0.012, 0.02, segs=8, axis=x) | rot(0,-35,0) | move(0.157, -0.055, HZ + 0.099))
+  | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+tinker_head_lamp = box(0.006, 0.04, 0.018, at=(-0.013, 0.08, HZ + 0.21))
+  | mat("light_white", color=(1,1,0.9), emissive=(1,1,0.9))
+tinker_head_light = sphere(0.008, segs=6, rings=4, at=(-0.06, -0.07, HZ + 0.41))
+  | mat("nav_red", color=(1,0.1,0.1), emissive=(1,0.1,0.1))
+
+# ── arms (rotate about Y through each shoulder hub's bbox centre): left = heavy gripper, right = plasma cutter
+SHX = 0.04
+SHZ = 0.58
+SHY = 0.27
+tinker_shoulder_l = cyl(0.055, 0.05, segs=10, axis=y, at=(SHX, SHY, SHZ)) | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+tinker_shoulder_r = cyl(0.055, 0.05, segs=10, axis=y, at=(SHX, -SHY, SHZ)) | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+AY = SHY + 0.045
+def arm(py) = box(0.05, 0.035, 0.2) | rot(0,-38,0) | move(SHX + 0.06, py, SHZ - 0.08)
+  | add(cyl(0.032, 0.05, segs=10, axis=y, at=(SHX + 0.12, py, SHZ - 0.155)))
+  | add(box(0.2, 0.035, 0.045, at=(SHX + 0.22, py, SHZ - 0.15)))
+  | add(cyl(0.012, 0.16, segs=6, axis=x, at=(SHX + 0.24, py, SHZ - 0.115)))
+tinker_arm_l = arm(AY) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+tinker_arm_r = arm(-AY) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+tinker_arm_l_ram = cyl(0.01, 0.16, segs=6) | rot(0,-38,0) | move(SHX + 0.035, AY + 0.025, SHZ - 0.07)
+  | add(cyl(0.01, 0.16, segs=6) | rot(0,-38,0) | move(SHX + 0.035, -AY - 0.025, SHZ - 0.07))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+WX = SHX + 0.32
+WZ = SHZ - 0.15
+_jaw = extrude2d([(0,0.005),(0.07,0.02),(0.11,0.0),(0.1,-0.012),(0.065,0.004),(0,-0.012)], -0.012, 0.012) | rot(90,0,0)
+tinker_arm_l_claw = cyl(0.03, 0.03, segs=10, axis=x, at=(WX, AY, WZ))
+  | add(_jaw | move(WX + 0.01, AY, WZ + 0.018))
+  | add(_jaw | mirror(z) | move(WX + 0.01, AY, WZ - 0.018))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+tinker_arm_r_cutter = cyl(0.026, 0.07, segs=10, axis=x, at=(WX + 0.02, -AY, WZ))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+tinker_arm_r_nozzle = cone(0.02, 0.008, 0.05, segs=8) | rot(0,90,0) | move(WX + 0.055, -AY, WZ)
+  | mat("copper", color=(0.85,0.5,0.25), metallic=0.95, roughness=0.3)
+tinker_arm_r_tip = sphere(0.007, segs=6, rings=4, at=(WX + 0.108, -AY, WZ)) | mat("beacon", color=(1,0.6,0.1), emissive=(1,0.6,0.1))
+tinker_hose = tube([(-0.3, -0.15, 0.4), (-0.22, -0.28, 0.36), (0.0, -0.33, 0.36), (0.2, -AY - 0.01, 0.38), (WX - 0.02, -AY, WZ - 0.03)], r=0.01)
+  | mat("rubber", color=(0.08,0.08,0.09), roughness=0.85)

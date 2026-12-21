@@ -1,0 +1,118 @@
+# Mender — hangar medical droid (1.35 m tall, hovering 0.24 m off the deck). Original model, built with Sculta
+# (https://github.com/wrong-nebula/sculta). An inverted-egg body in clinical white with a red band and crosses, a dark
+# segmented skirt down to a glowing repulsor (faint hover wash below), a chest vitals screen, a med-kit pod on its back,
+# a domed head with one large eye in a deep socket under an ear-to-ear scanner arch, and two slim three-joint arms
+# holding a scanner wand (left) and an injector with a glowing vial (right).
+# Forward is +X, +Y is the droid's left, Z up (exports to glTF Y-up). Floor at z = 0 (the bottom of the hover wash).
+#
+# Rebuild (from the repo root). Modelled at real size in metres, so it bakes at --scale 1 (no hull textures: fixed
+# materials only); --parts keeps the moving parts in their own groups:
+#   sculta eval --strict --scene --out /tmp/mender.glb < apps/web/src/assets/droids/mender/mender.sculta
+#   node apps/web/scripts/bake-glb.mjs /tmp/mender.glb apps/web/src/assets/droids/mender/mender.bin --scale 1 --cell 0.001 --parts '^[a-z]+_(head|neck|wheel_[a-z0-9]+|arm_[lr]|shoulder_[lr])'
+#   node apps/web/scripts/pack-models.mjs mender
+#
+# Material names matter: the game assigns materials by name (see droidAsset.ts / scultaFixed in shipAsset.ts).
+# Part names matter too: droidAsset.ts finds the moving parts by prefix and pivots them on their anchor parts
+# (the baked model is re-centred, so pivots are taken from the anchors' bounding boxes, not stored coordinates):
+#   mender_head*      head: swivels about the vertical axis through mender_neck (x 0, y 0; collar z 1.01..1.08)
+#   mender_arm_l*     left arm: pitches about the Y axis through mender_shoulder_l (0, 0.255, 0.88)
+#   mender_arm_r*     right arm: pitches about the Y axis through mender_shoulder_r (0, -0.255, 0.88)
+#   beacon / nav_red / nav_green   blinking lights (by material); no wheels: droidAsset.ts bobs and leans it instead
+units("m")
+smooth(35)
+# shoulder joints (arm pivots)
+SHX = 0.0
+SHY = 0.255
+SHZ = 0.88
+
+# ── body: hovering inverted egg, white, widest at the shoulders, tapering to the repulsor at the bottom
+def egg(d=0) = revolve([(0.0, 0.3 - d), (0.09 + d, 0.3 - d), (0.15 + d, 0.36), (0.205 + d, 0.5), (0.235 + d, 0.68), (0.24 + d, 0.82), (0.22 + d, 0.94), (0.16 + d, 1.02), (0.0, 1.04 + d)], segs=16)
+mender_body = egg(0)
+  | cut(box(0.2, 0.2, 0.18) | rot(0,-8,0) | move(0.31, 0, 0.74))
+  | mat("droid", color=(0.92,0.93,0.9), metallic=0.2, roughness=0.4)
+# chest vitals screen set into the front
+mender_screen = box(0.06, 0.18, 0.16) | rot(0,-8,0) | move(0.205, 0, 0.74)
+  | mat("glass", color=(0.08,0.12,0.18), metallic=0.3, roughness=0.05)
+mender_vitals = extrude2d([(-0.07,0),(-0.03,0),(-0.02,0.03),(-0.005,-0.035),(0.01,0.05),(0.025,0),(0.07,0),(0.07,0.006),(0.028,0.006),(0.01,0.058),(-0.005,-0.026),(-0.02,0.04),(-0.032,0.006),(-0.07,0.006)], -0.004, 0.004)
+  | rot(90,0,90) | rot(0,-8,0) | move(0.237, 0, 0.75)
+  | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+# red band and crosses (decals wrapped onto the egg)
+mender_marks = egg(0.004) | intersect(box(1, 1, 0.035, at=(0, 0, 0.58)))
+  | add(egg(0.004) | intersect(union([box(0.4, 0.04, 0.12), box(0.4, 0.12, 0.04)]) | rot(0,0,90) | move(0, 0.2, 0.8)))
+  | add(egg(0.004) | intersect(union([box(0.4, 0.04, 0.12), box(0.4, 0.12, 0.04)]) | rot(0,0,90) | move(0, -0.2, 0.8)))
+  | add(egg(0.004) | intersect(union([box(0.04, 0.4, 0.12), box(0.12, 0.4, 0.04)]) | move(-0.2, 0, 0.8)))
+  | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+# lower body: dark segmented skirt down to the repulsor; shoulder collar ring that carries the arms
+mender_lower = egg(0.003) | intersect(box(1, 1, 0.15, z0=0.3))
+  | add(egg(0.006) | intersect(box(1, 1, 0.012, at=(0, 0, 0.39))))
+  | add(egg(0.01) | intersect(box(1, 1, 0.035, at=(0, 0, 0.88))))
+  | add(box(0.08, 0.04, 0.06, at=[(SHX, SHY - 0.02, SHZ), (SHX, -SHY + 0.02, SHZ)]))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mender_status = cyl(0.009, 0.01, segs=6, axis=x, at=[(0.17 * cos(pi*(0.25 + 0.5*i)), 0.17 * sin(pi*(0.25 + 0.5*i)), 0.5) for i in range(4)])
+  | mat("nav_green", color=(0.1,1,0.3), emissive=(0.1,1,0.3))
+# seams: grey trim rings
+mender_trim = egg(0.003) | intersect(box(1, 1, 0.012, at=(0, 0, 0.45)))
+  | add(egg(0.003) | intersect(box(1, 1, 0.012, at=(0, 0, 0.96))))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+
+# ── repulsor: dark emitter skirt, glowing ring and pad, faint hover wash below
+mender_emitter = revolve([(0.0, 0.24), (0.12, 0.24), (0.14, 0.27), (0.12, 0.33), (0.0, 0.33)], segs=16)
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mender_glow = torus(0.115, 0.012, segs=16, rings=4) | move(0, 0, 0.26)
+  | add(cyl(0.07, 0.01, segs=12, z0=0.235))
+  | mat("conduit", color=(0.25,0.7,1.0), emissive=(0.25,0.7,1.0))
+mender_wash = cone(0.08, 0.17, 0.235, segs=16) | rot(180,0,0) | move(0, 0, 0.1175)
+  | mat("field", color=(0.35,0.7,1.0,0.2), alpha=0.2)
+
+# ── neck collar (head pivot = vertical axis through this part's bbox centre)
+mender_neck = cyl(0.07, 0.07, segs=12, z0=1.01) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+# ── head (swivels): flattened dome with a deep socket for the single large eye, sensor fins, red cross on top
+HZ = 1.07
+def dome(d=0) = revolve([(0.0, HZ - d), (0.12 + d, HZ - d), (0.16 + d, HZ + 0.05), (0.15 + d, HZ + 0.13), (0.1 + d, HZ + 0.2), (0.0, HZ + 0.22 + d)], segs=16)
+mender_head = dome(0) | cut(cyl(0.06, 0.2, segs=14, axis=x, at=(0.17, 0, HZ + 0.1)))
+  | mat("droid", color=(0.92,0.93,0.9), metallic=0.2, roughness=0.4)
+mender_head_eye = cyl(0.068, 0.06, segs=14, axis=x, at=(0.14, 0, HZ + 0.1))
+  | cut(cyl(0.05, 0.1, segs=14, axis=x, at=(0.2, 0, HZ + 0.1)))
+  | add(egg(0) | intersect(box(1, 1, 0.01)) | scale(0.62, 0.62, 1) | move(0, 0, HZ + 0.005 - 0.3))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mender_head_lens = sphere(0.045, segs=12, rings=8, at=(0.14, 0, HZ + 0.1))
+  | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+# scanner arch over the crown, ear-to-ear, with a lit sensor strip along its underside
+mender_head_arch = tube([(-0.06, 0.165*cos(pi*i/8), HZ + 0.08 + 0.19*sin(pi*i/8)) for i in range(9)], r=0.012)
+  | add(box(0.05, 0.03, 0.05, at=[(-0.06, 0.16, HZ + 0.08), (-0.06, -0.16, HZ + 0.08)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mender_head_cross = dome(0.004) | intersect(union([box(0.12, 0.035, 0.1), box(0.035, 0.12, 0.1)]) | move(-0.02, 0, HZ + 0.22))
+  | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+mender_head_light = sphere(0.012, segs=6, rings=4, at=(-0.11, 0, HZ + 0.16))
+  | mat("nav_red", color=(1,0.1,0.1), emissive=(1,0.1,0.1))
+
+# ── arms (rotate about Y through each shoulder joint's bbox centre): slim three-joint manipulators
+mender_shoulder_l = sphere(0.04, segs=10, rings=6, at=(SHX, SHY, SHZ)) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mender_shoulder_r = sphere(0.04, segs=10, rings=6, at=(SHX, -SHY, SHZ)) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+def limb(py) = tube([(SHX, py, SHZ), (SHX + 0.05, py + 0.02*py/abs(py), SHZ - 0.22), (SHX + 0.27, py, SHZ - 0.27)], r=0.016)
+def joints(py) = sphere(0.025, segs=8, rings=6, at=(SHX + 0.05, py + 0.02*py/abs(py), SHZ - 0.22)) | add(cyl(0.022, 0.04, segs=8, axis=x, at=(SHX + 0.28, py, SHZ - 0.27)))
+mender_arm_l = limb(SHY + 0.03) | mat("droid", color=(0.92,0.93,0.9), metallic=0.2, roughness=0.4)
+mender_arm_r = limb(-SHY - 0.03) | mat("droid", color=(0.92,0.93,0.9), metallic=0.2, roughness=0.4)
+mender_arm_l_joint = joints(SHY + 0.03) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mender_arm_r_joint = joints(-SHY - 0.03) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+# left tool: scanner wand with a lens tip; right tool: injector with a glowing vial and fine fingers
+TX = SHX + 0.3
+TZ = SHZ - 0.27
+mender_arm_l_wand = cyl(0.012, 0.12, segs=8, axis=x, at=(TX + 0.06, SHY + 0.03, TZ))
+  | add(cyl(0.022, 0.02, segs=10, axis=x, at=(TX + 0.12, SHY + 0.03, TZ)))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mender_arm_l_tip = cyl(0.016, 0.01, segs=10, axis=x, at=(TX + 0.133, SHY + 0.03, TZ))
+  | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+mender_arm_r_injector = cyl(0.02, 0.05, segs=8, axis=x, at=(TX + 0.025, -SHY - 0.03, TZ))
+  | add(cone(0.008, 0.002, 0.05, segs=6) | rot(0,90,0) | move(TX + 0.1, -SHY - 0.03, TZ))
+  | add(union([box(0.07, 0.006, 0.006) | rot(0,0,0) | move(TX + 0.05, -SHY - 0.03 + 0.024*cos(2*pi*i/3), TZ + 0.024*sin(2*pi*i/3)) for i in range(3)]))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mender_arm_r_vial = cyl(0.012, 0.045, segs=8, axis=x, at=(TX + 0.07, -SHY - 0.03, TZ))
+  | mat("conduit", color=(0.25,0.7,1.0), emissive=(0.25,0.7,1.0))
+
+# ── back: med-kit pod with a red cross lid
+mender_pack = box(0.12, 0.22, 0.26, at=(-0.23, 0, 0.78)) | bevel(vertical, 0.04) | bevel(top_rim, 0.02)
+  | mat("droid", color=(0.92,0.93,0.9), metallic=0.2, roughness=0.4)
+mender_pack_cross = union([box(0.01, 0.12, 0.04), box(0.01, 0.04, 0.12)]) | move(-0.293, 0, 0.8)
+  | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+mender_pack_latch = box(0.02, 0.24, 0.02, at=(-0.23, 0, 0.66)) | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)

@@ -5,6 +5,7 @@
 //
 // Inputs are whatever is in assets now (earlier bakes); outputs:
 //   javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, anvil/anvil.bin, bulwark/bulwark.bin, wayfarer/wayfarer.bin, medic/medic.bin
+//   and the hangar droids droids/tinker/tinker.bin, droids/mule/mule.bin, droids/mender/mender.bin
 //
 // Simplification is vertex clustering (as in bake-glb.mjs): vertices merge when position, UV and normal
 // fall in the same cell, so texture seams and hard creases survive. The cell size is searched per model
@@ -34,6 +35,11 @@ const jobs = [
   { name: 'bulwark', src: 'bulwark/bulwark.bin', out: 'bulwark/bulwark.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
   { name: 'wayfarer', src: 'wayfarer/wayfarer.bin', out: 'wayfarer/wayfarer.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
   { name: 'medic', src: 'medic/medic.bin', out: 'medic/medic.bin', read: readBaked, budget: 24000 }, // UVs carry its hull textures; one per game, so a larger budget keeps the bay lettering
+  // hangar droids (not ships): fixed materials only, so no UVs; moving parts are separate named groups (bake-glb --parts).
+  // Several share the screen on a phone, so a few thousand triangles each.
+  { name: 'tinker', src: 'droids/tinker/tinker.bin', out: 'droids/tinker/tinker.bin', read: readBaked, budget: 4500, keep: { uv: false } },
+  { name: 'mule', src: 'droids/mule/mule.bin', out: 'droids/mule/mule.bin', read: readBaked, budget: 5000, keep: { uv: false } },
+  { name: 'mender', src: 'droids/mender/mender.bin', out: 'droids/mender/mender.bin', read: readBaked, budget: 4000, keep: { uv: false } },
 ];
 const only = process.argv.slice(2); // optional model names, e.g. `pack-models.mjs javelin`
 for (const j of jobs) {

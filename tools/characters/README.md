@@ -1,0 +1,94 @@
+# Character tools
+
+Offline, headless pipelines that generate realistic pilot imagery with Blender + MPFB2 (MakeHuman).
+Nothing here runs at game build time; generated images are copied into the game by hand.
+
+```
+tools/characters/
+  portraits/            head-and-shoulders pilot portraits (seed -> image)
+    make_pilot.py         one portrait: MPFB human + procedural pressure suit / flight helmet + lights
+    gear.py               procedural gear library (suit, neck ring, chest unit, hoses, helmet ...)
+    render_all.sh         seeds 1-8 at 512 px + contact sheet
+    render_pool.py        portrait pool for the game (seeds 1..N, 192 px PNG + WebP, pool.json)
+    make_sheet.py         contact sheet from PNGs
+    to_webp.py            PNG -> WebP with Blender's encoder
+    imgdiff.py            pixel diff of two images (regression checks)
+  fullbody/             full-body animated game crew (seed -> skinned GLB for three.js)
+    make_body.py          one character: MPFB low-poly proxy + outfit shell + gear hulls, baked 512² atlas,
+                          23-bone rig, procedural clips, GLB (meshopt + WebP) - see its header
+    anim.py / rigpose.py  procedural clips (idle, walk, talk, lie) and the FK/IK pose maths
+    spec.py               seeded face/body/outfit choices (pure Python)
+    render_preview.py     contact sheet of an exported GLB (front, 3/4, back, walk, talk, lie, face)
+    build_crew.sh         the game's starter set -> apps/web/src/assets/crew/*.glb + out/fullbody/<id>.png
+  out/                  all generated output (gitignored)
+```
+
+## Prerequisites (macOS)
+
+1. Blender 5.3+:
+
+   ```sh
+   brew install --cask --appdir=~/Applications blender
+   ```
+
+2. The MPFB extension, installed into your normal user profile:
+
+   ```sh
+   blender -b --online-mode -c extension install mpfb --enable
+   ```
+
+3. The MakeHuman CC0 system assets (skins, hair, eyebrows, eyelashes, clothes...): download
+   <https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip>
+   and unzip it into MPFB's user data dir:
+
+   ```sh
+   D="$HOME/Library/Application Support/Blender/5.3/extensions/.user/blender_org/mpfb/data"
+   mkdir -p "$D" && curl -L -o /tmp/mh_assets.zip \
+     https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+   unzip -o /tmp/mh_assets.zip -d "$D"    # -> $D/skins, $D/hair, $D/eyebrows, ...
+   ```
+
+Never pass `--factory-startup` to Blender: the MPFB extension must load from the user profile.
+Rendering uses Cycles on the Metal GPU (`--cpu` to force CPU).
+
+## Commands (run from the repo root)
+
+```sh
+# one portrait (default output tools/characters/out/pilot_<seed>.png)
+blender -b --python tools/characters/portraits/make_pilot.py -- --seed 7 --size 512
+#   [--out x.png|x.webp] [--helmet auto|on|off] [--expression auto|neutral|slight_smile|determined]
+#   [--zoom 1.8] [--yaw 90] (debug views) [--samples 96] [--transparent] [--traits t.json]
+#   [--save-blend x.blend]
+
+# seeds 1-8 at 512 px + contact sheet -> tools/characters/out/{pilot_N.png,sheet.png}
+tools/characters/portraits/render_all.sh [seeds...]
+
+# the game's portrait pool: seeds 1..64 at 192 px -> tools/characters/out/portraits/
+#   pilot_<seed>.png + pilot_<seed>.webp (quality 82) + pool.json (traits per seed)
+python3 tools/characters/portraits/render_pool.py [--count 64] [--size 192] [--hidpi] [--jobs 2]
+```
+
+`pool.json` records, per seed: sex, age, ethnicity weights, skin, eye/hair colour, hair style,
+expression, helmet (y/n, paint, visor, oxygen mask), suit colour, chest unit and squadron number,
+for picking story pilots. A seed always produces the same pilot.
+
+```sh
+# full-body crew (needs gltfpack: npm i --prefix ~/.cache/crewtools gltfpack, or GLTFPACK=/path)
+tools/characters/fullbody/build_crew.sh [pilot_m pilot_f medic deck_a deck_b patient]
+blender -b --python tools/characters/fullbody/make_body.py -- --seed 7 --outfit deckcrew --out /tmp/x.glb
+blender -b --python tools/characters/fullbody/render_preview.py -- --glb /tmp/x.glb --out /tmp/x.png
+#   in the game: apps/web/src/crewAsset.ts (loadCrew / spawnCrew); dev viewer: /crew-viewer.html
+```
+
+## Notes
+
+- Timings (M-series Mac, Metal GPU): ~4-5 s per 512 px portrait; the 64-seed 192 px pool takes ~2 min
+  with `--jobs 2` and is ~320 KiB of WebP (~5 KiB each).
+
+- `gear.py` is a library with a documented, stable API at the top of the file (`gear_spec`, `Body`,
+  `build_suit_all`, `build_helmet`, `dress_pilot`, ...). Other pipelines import it; keep its
+  signatures backward compatible.
+- Face/body, gear and expression choices use independent RNG streams, so tweaking one does not
+  reshuffle the others.
+- Expressions come from MakeHuman's facial expression-unit targets shipped with MPFB
+  (`data/targets/expression/units/<ethnicity>/`).

@@ -1,7 +1,12 @@
 // Bake a heavy textured GLB into a compact binary the game loads: per-material meshes, simplified,
 // facing +X, centred and scaled, keeping normals and UVs so the textures still map.
 //
-//   node apps/web/scripts/bake-glb.mjs <in.glb> <out.bin> [--length 40] [--cell 0.08] [--rot-y 0] [--info]
+//   node apps/web/scripts/bake-glb.mjs <in.glb> <out.bin> [--length 40 | --scale 1] [--cell 0.08] [--rot-y 0] [--parts <regex>] [--info]
+//
+// --scale k scales by k instead of fitting the length (models built at real size, e.g. the droids: --scale 1).
+// --parts keeps moving parts separate: a node whose name matches the regex goes in its own group, keyed by the
+// matched prefix and the material name, so `tinker_arm_l` and `tinker_arm_l_claw` (both steel) share the group
+// "tinker_arm_l:steel"; everything else merges by material name. Groups then carry a `name` the game can look up.
 //
 // Simplification is vertex clustering: vertices merge only when position, UV and normal all fall in the
 // same small cell, so texture seams and hard edges stay split while dense geometry collapses.
@@ -12,8 +17,10 @@ import * as THREE from 'three';
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? Number(args[i + 1]) : def; };
+const optStr = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : null; };
+const PARTS = optStr('parts') ? new RegExp(optStr('parts')) : null;
 const [src, out] = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
-if (!src || !out) { console.error('usage: node bake-glb.mjs <in.glb> <out.bin> [--length 40] [--cell 0.08] [--rot-y deg] [--info]'); process.exit(1); }
+if (!src || !out) { console.error('usage: node bake-glb.mjs <in.glb> <out.bin> [--length 40 | --scale 1] [--cell 0.08] [--rot-y deg] [--parts regex] [--info]'); process.exit(1); }
 const LENGTH = opt('length', 40), CELL = opt('cell', 0.08), ROT_Y = (opt('rot-y', 0) * Math.PI) / 180;
 const UV_Q = opt('uv', 1 / 128); // UV cell: only texels this close merge (keeps texture seams split)
 const N_Q = opt('normal', 0.7); // normal cell: keeps sharp creases split
@@ -55,7 +62,7 @@ const visit = (i, parent) => {
 const rootFix = new THREE.Matrix4().makeRotationY(ROT_Y);
 for (const i of gltf.scenes[gltf.scene ?? 0].nodes) visit(i, rootFix);
 
-const groups = new Map(); // material index -> { p: [], n: [], uv: [] } as flat triangle soups
+const groups = new Map(); // material index (or with --parts, "<part prefix>:<material>" / material name) -> { p: [], n: [], uv: [], name, mat }
 const v = new THREE.Vector3(), nv = new THREE.Vector3();
 for (const [ni, mtx] of world) {
   const node = gltf.nodes[ni];
@@ -65,8 +72,11 @@ for (const [ni, mtx] of world) {
     const P = accessor(prim.attributes.POSITION), N = prim.attributes.NORMAL !== undefined ? accessor(prim.attributes.NORMAL) : null;
     const UV = prim.attributes.TEXCOORD_0 !== undefined ? accessor(prim.attributes.TEXCOORD_0) : null;
     const I = prim.indices !== undefined ? accessor(prim.indices) : null;
-    const g = groups.get(prim.material ?? -1) ?? { p: [], n: [], uv: [] };
-    groups.set(prim.material ?? -1, g);
+    const matName = gltf.materials[prim.material]?.name ?? 'default';
+    const part = PARTS ? PARTS.exec(node.name ?? '')?.[0] : null;
+    const key = !PARTS ? prim.material ?? -1 : part ? `${part}:${matName}` : matName;
+    const g = groups.get(key) ?? { p: [], n: [], uv: [], name: PARTS ? String(key) : undefined, mat: matName };
+    groups.set(key, g);
     const count = I ? I.length : P.length / 3;
     for (let k = 0; k < count; k++) {
       const idx = I ? I[k] : k;
@@ -82,13 +92,13 @@ for (const [ni, mtx] of world) {
 const box = new THREE.Box3();
 for (const g of groups.values()) for (let i = 0; i < g.p.length; i += 3) box.expandByPoint(v.set(g.p[i], g.p[i + 1], g.p[i + 2]));
 const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-const k = LENGTH / size.x;
+const k = args.includes('--scale') ? opt('scale', 1) : LENGTH / size.x;
 if (args.includes('--info')) {
   console.log('size', size.toArray().map((x) => +x.toFixed(2)), 'centre', c.toArray().map((x) => +x.toFixed(2)));
   for (const [mi, g] of groups) {
     const gb = new THREE.Box3();
     for (let i = 0; i < g.p.length; i += 3) gb.expandByPoint(v.set(g.p[i], g.p[i + 1], g.p[i + 2]));
-    const name = gltf.materials[mi]?.name, em = gltf.materials[mi]?.emissiveTexture ? 'emissive' : '';
+    const name = g.name ?? gltf.materials[mi]?.name, em = gltf.materials[mi]?.emissiveTexture ? 'emissive' : '';
     console.log(`material ${mi} ${name} ${em}: ${g.p.length / 9} tris, x ${gb.min.x.toFixed(2)}..${gb.max.x.toFixed(2)}`);
   }
   process.exit(0);
@@ -146,10 +156,10 @@ for (const [mi, g] of groups) {
   });
   const wide = n > 65535;
   const idx = wide ? new Uint32Array(s.indices) : new Uint16Array(s.indices);
-  header.groups.push({ material: gltf.materials[mi]?.name ?? 'default', vertices: n, indices: s.indices.length, wide });
+  header.groups.push({ ...(g.name ? { name: g.name } : {}), material: g.mat, vertices: n, indices: s.indices.length, wide });
   blobs.push(pad4(Buffer.from(pos.buffer)), pad4(Buffer.from(nrm.buffer)), pad4(Buffer.from(uv.buffer)), pad4(Buffer.from(idx.buffer)));
   totalIn += g.p.length / 9; totalOut += s.indices.length / 3;
-  console.log(`${gltf.materials[mi]?.name}: ${g.p.length / 9} → ${s.indices.length / 3} triangles, ${n} vertices`);
+  console.log(`${g.name ?? g.mat}: ${g.p.length / 9} → ${s.indices.length / 3} triangles, ${n} vertices`);
 }
 let json = JSON.stringify(header);
 json += ' '.repeat((4 - (json.length % 4)) % 4);

@@ -65,7 +65,7 @@ const templates: Record<string, ShipTemplate> = {};
 export const shipTemplate = (typeId: string): ShipTemplate | null => templates[typeId] ?? null;
 
 /** Bytes of an asset URL; inlined data: URLs are decoded directly (artifact sandboxes may block fetching them). */
-async function bytes(url: string): Promise<ArrayBuffer> {
+export async function bytes(url: string): Promise<ArrayBuffer> {
   if (url.startsWith('data:')) {
     const bin = atob(url.slice(url.indexOf(',') + 1));
     const out = new Uint8Array(bin.length);
@@ -75,7 +75,7 @@ async function bytes(url: string): Promise<ArrayBuffer> {
   return (await fetch(url)).arrayBuffer();
 }
 
-const castShadows = (o: THREE.Object3D) => o.traverse((m) => {
+export const castShadows = (o: THREE.Object3D) => o.traverse((m) => {
   const mesh = m as THREE.Mesh;
   if (mesh.isMesh && !(mesh.material as THREE.Material).transparent) mesh.castShadow = true; // see-through parts (the medic's bay field) cast none
 });
@@ -125,13 +125,13 @@ function paintClone(src: THREE.Object3D, pick: (mesh: THREE.Mesh) => THREE.Mater
   return o;
 }
 
-interface PackedPart { name: string; material: string; geometry: THREE.BufferGeometry; posScale: number }
+export interface PackedPart { name: string; material: string; geometry: THREE.BufferGeometry; posScale: number }
 
 /**
  * Read a model written by scripts/pack-models.mjs (format v2): per group int16 positions (× posScale),
  * optional int8 normals, optional uint16 UVs (expanded here to floats), uint16/uint32 indices.
  */
-function parsePacked(buf: ArrayBuffer): PackedPart[] {
+export function parsePacked(buf: ArrayBuffer): PackedPart[] {
   const headerLen = new DataView(buf).getUint32(0, true);
   const header: {
     posScale: number;
@@ -212,7 +212,7 @@ async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
 
 const metal = (color: number, roughness: number, metalness = 0.9) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
 /** Fixed (unpainted) materials of the Sculta ships, by material name in their scripts. */
-const scultaFixed: Record<string, THREE.Material> = {
+export const scultaFixed: Record<string, THREE.Material> = {
   steel: metal(0xb3b8bf, 0.28, 0.95),
   gunmetal: metal(0x3a3d45, 0.35, 0.85),
   darksteel: metal(0x5a5d66, 0.38),
@@ -240,7 +240,7 @@ const scultaFixed: Record<string, THREE.Material> = {
   field: new THREE.MeshBasicMaterial({ color: 0x59b3ff, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide }), // force field across the bay openings
 };
 /** Team-coloured parts that carry no hull textures: a darker trim plate, a bright stripe, and plain paint (the turret housing). */
-const scultaTeam = perColor((color) => ({
+export const scultaTeam = perColor((color) => ({
   trim: new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.55), metalness: 0.5, roughness: 0.45 }),
   stripe: new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.4, emissive: color, emissiveIntensity: 0.25 }),
   paint: new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.4 }),
