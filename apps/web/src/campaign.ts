@@ -307,7 +307,7 @@ function shipRow(h: HangarShip, armory: string[], stock: Stock, at: number) {
   const list = options.length
     ? `<details class="talents fit" data-ship="${h.id}" ${openShip === h.id ? 'open' : ''}><summary>Fit gear · ${options.length} in the armory</summary><ul>${options.map((u) => {
       const why = fitProblem(h, u, stock, at), spare = stock[u] ?? 0;
-      return `<li><button class="choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)} · ${spare} spare</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></button></li>`;
+      return `<li><button class="choice gear-choice" data-fit="${h.id}" data-gear="${u}" ${why ? 'disabled' : ''}>${badge(u, { decorative: true })}<span class="gear-choice-text"><b>${esc(gearName(u))} · ${gearCost(u, h.hull)} pts <small class="hint">${esc(UPGRADES[u].slot)} · ${spare} spare</small></b><span>${esc(UPGRADES[u].text ?? '')}${why ? ` <i>${esc(why)}</i>` : ''}</span></span></button></li>`;
     }).join('')}</ul></details>`
     : '';
   const pct = (n: number) => `${Math.min(100, (n / Math.max(1, limit)) * 100)}%`;
