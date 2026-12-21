@@ -2,17 +2,19 @@
 // naming the officer, the training track, graduation, the act's mission board and checklist, the end of the campaign,
 // and every mission's briefing. Only the screens live here; main.ts plays the missions.
 import {
-  ACT, FINALE, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, commandLine, goalProgress, itemName,
+  ACT, FINALE, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, commandLine, goalProgress,
   lockedMissions, stage,
   findCampaignMission, freeTalentSlots, defaultOfficerPortrait, isPortrait, PORTRAIT_SEEDS, PORTRAITS_BY_SEX, STORY_PORTRAITS, portraitOf, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
-  withHangar, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
-  type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
+  withHangar, gearFor, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
+  type CampaignMission, type CampaignProgress, type Grant, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
 import { ask } from './dialog';
 import type { DeckPerson, DeckView, Room } from './commandShip';
 import { ACTION_NAMES } from './setup';
 import { portraitHtml, portraitImg } from './portraits';
+// `pips` here is the difficulty pips helper; the upgrade-icon pips (held / needed) are imported as `itemPips`.
+import { badge, grantItems, itemInfo, lootGrid, pips as itemPips } from './upgradeIcons';
 
 const PROGRESS_KEY = 'xw-campaign';
 /**
@@ -299,7 +301,7 @@ let openShip: string | undefined;
 /** One ship on its pad: its name (editable), a gear-points meter, its loadout (each item can come off) and the armory's gear that fits it. */
 function shipRow(h: HangarShip, armory: string[], stock: Stock, at: number) {
   const limit = requisitionLimit(h, at), used = loadoutCost(h);
-  const chips = h.upgrades.map((u) => `<span class="gear-chip">${esc(gearName(u))} <small>${gearCost(u, h.hull)} pts</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
+  const chips = h.upgrades.map((u) => `<span class="gear-chip">${badge(u, { size: 'sm', earned: true, decorative: true })}${esc(gearName(u))} <small>${gearCost(u, h.hull)} pts</small><button class="chip-x" data-unfit="${h.id}" data-gear="${u}" aria-label="Take ${esc(gearName(u))} off">✕</button></span>`).join('');
   const options = gearFor(h, armory).filter((u) => !h.upgrades.includes(u));
   const free = emptySlots(h);
   const list = options.length
@@ -487,7 +489,7 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
   const locked = lockedMissions(c).map(({ mission: m, missing }) => `<li class="board-card locked">
       <div class="board-head"><b>🔒 ${esc(m.title)}</b>${pips(m.difficulty)}</div>
       <p>${esc(m.summary)}</p>
-      <p class="hint warn">Needs: ${esc(missing.map(itemName).join(', '))}</p>
+      <p class="hint warn">Needs: ${missing.map((item) => gainChip({ item, count: 1 })).join('')}</p>
       ${rewardHtml(m)}
     </li>`).join('');
   body.innerHTML = `
@@ -496,8 +498,8 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
     <p class="quote">"${named(commandLine(c))}"<span class="hint"> Command</span></p>
     <section class="goal${ready ? ' ready' : ''}" aria-label="Readiness for the Showdown">
       <h3>${ready ? 'Ready for the Showdown' : `Before the Showdown · ${goal.filter((g) => g.done).length} of ${goal.length}`}</h3>
-      <ul>${goal.map((g) => `<li class="${g.done ? 'done' : ''}"><span class="tick" aria-hidden="true">${g.done ? '✓' : ''}</span>
-        <span>${esc(g.label)}</span><span class="hint">${Math.min(g.have, g.count)} of ${g.count}</span></li>`).join('')}</ul>
+      <ul>${goal.map((g) => { const info = itemInfo(g.item); return `<li class="${g.done ? 'done' : ''}" style="--c:var(${info.colorVar})">${badge(g.item, { earned: g.done, decorative: true })}
+        <span class="goal-name">${esc(g.label)}${g.done ? ' <span class="done-cue" aria-hidden="true">✓</span><span class="sr-only"> done</span>' : ''}<small>${esc(info.slotLabel)}</small></span>${itemPips(g.have, g.count)}</li>`; }).join('')}</ul>
       <p class="hint">${ready
         ? 'The squadron has everything it needs. Fly the Showdown when you are ready, or take one more job first.'
         : 'Nothing is handed out: win missions to earn what is still missing. Gear on a ship that is shot down is lost with it. Missed a reward? Another chance will come up.'}</p>
@@ -573,10 +575,13 @@ function medBay(body: HTMLElement) {
 
 /** What a mission's win brings the squadron, for its card on the board. */
 function rewardHtml(m: CampaignMission) {
-  const g = m.outcome.win.grant;
-  const what = [...(g?.ships ?? []).map((x) => `${hullName(x.hull)} (${x.name})`), ...(g?.upgrades?.length ? [gearList(g.upgrades)] : [])];
-  return what.length ? `<p class="hint reward">🎁 Win to gain: ${esc(what.join(', '))}</p>` : '';
+  const items = grantItems(m.outcome.win.grant);
+  return items.length ? `<p class="hint reward">🎁 Win to gain: ${items.map(gainChip).join('')}</p>` : '';
 }
+
+/** An item inline: a small badge, its name, and how many when more than one. */
+const gainChip = ({ item, count, names }: { item: string; count: number; names?: string[] }) =>
+  `<span class="ub-item">${badge(item, { size: 'sm', decorative: true })}${esc(itemInfo(item).name)}${names?.length ? ` (${esc(names.join(', '))})` : ''}${count > 1 ? ` <small>×${count}</small>` : ''}</span>`;
 
 /** The armory: each item the squadron has had, with its spares and how many are fitted. */
 function armoryHtml(c: Squadron) {
@@ -754,11 +759,12 @@ function openOfficerLost(p: Progress, go: CampaignNav) {
 }
 
 /** Extra lines for a campaign mission's briefing. */
-export interface BriefingExtras { kicker: string; notes?: string[]; final?: boolean }
+export interface BriefingExtras { kicker: string; notes?: string[]; final?: boolean; grant?: Grant }
 
 /** A mission's briefing: command's words, the idea, the objectives and the forces, then Begin. */
 export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): void; back(): void }) {
   const officer = officerName();
+  const gains = lootGrid(grantItems(x.grant).map((g) => ({ ...g, earned: false })));
   const ships = (xs: MissionDef['player']) => xs.map((s) => `${esc(s.tags?.includes('officer') ? officer : s.name ?? s.pilotId)} <span class="hint">(${esc(SHIP_TYPES[s.shipType ?? 'kestrel']?.name ?? '')})</span>`).join(', ');
   const { root, close } = overlay('briefing', `
     <div class="briefing-card">
@@ -767,6 +773,7 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
       ${m.intro ? `<p class="quote">"${named(m.intro)}"<span class="hint"> ${x.final ? 'Command' : 'Commander Ress'}</span></p>` : ''}
       ${m.briefing.map((t) => `<p>${named(t)}</p>`).join('')}
       ${(x.notes ?? []).map((n) => `<p class="hint note">${esc(n)}</p>`).join('')}
+      ${gains ? `<h3>Win to gain</h3>${gains}` : ''}
       <h3>Objectives</h3>
       <ul class="objective-list">${m.objectives.map((o) => `<li>${esc(o.label)}</li>`).join('')}</ul>
       <p class="hint">Your ships: ${ships(m.player)}${m.enemy.length ? `<br>Opposition: ${ships(m.enemy)}` : ''}<br>Round limit: ${m.maxRounds}</p>
@@ -782,5 +789,5 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
 export function campaignBriefing(m: CampaignMission): { def: MissionDef; extras: BriefingExtras } {
   const c = loadProgress().campaign ?? newCampaign(officerName(), loadProgress().officerPortrait);
   const { def, notes } = missionAsFlown(m, c, chosenCrew, chosenShips);
-  return { def, extras: { kicker: `Act I · mission ${stage(c) + 1}`, notes, final: true } };
+  return { def, extras: { kicker: `Act I · mission ${stage(c) + 1}`, notes, final: true, grant: m.outcome.win.grant } };
 }

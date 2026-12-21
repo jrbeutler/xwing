@@ -7,7 +7,7 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm run test -w @xw/engine && npm run test -w @xw/fleet",
+    "test": "npm run test -w @xw/engine && npm run test -w @xw/fleet && npm run test -w @xw/web",
     "typecheck": "tsc -p packages/core && tsc -p packages/engine && tsc -p packages/fleet && tsc -p apps/web",
     "dev": "npm run dev -w @xw/web",
     "build": "npm run build -w @xw/web"

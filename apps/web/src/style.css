@@ -1,6 +1,8 @@
 :root {
   --bg: #05070d; --panel: rgba(12, 18, 32, 0.92); --line: #24324f; --text: #dbe4f5; --muted: #8796b3;
   --blue: #4aa3ff; --white: #f2f5fa; --red: #ff5a5a; --p1: #57c7ff; --p2: #ff9f43; --accent: #7cf0c5;
+  /* Upgrade slot colors (badges and loot tiles): ordnance, guns, modifications, ships, crew, talents, sensors. */
+  --slot-ord: #ff7a4d; --slot-gun: #ffd166; --slot-mod: #4aa3ff; --slot-ship: #7cf0c5; --slot-crew: #c59bff; --slot-talent: #ff9bd2; --slot-sensor: #6fe3ff;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
@@ -882,12 +884,11 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .goal { padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); margin: 0 0 12px; }
 .goal.ready { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .goal h3 { margin: 0 0 8px; font-size: 15px; }
-.goal ul { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; }
-.goal li { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.goal li > span:nth-child(2) { flex: 1; min-width: 0; }
-.goal .tick { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line); display: grid; place-items: center; color: #04120d; font-size: 13px; font-weight: 700; }
-.goal li.done .tick { background: var(--accent); border-color: var(--accent); }
-.goal li.done > span:nth-child(2) { color: var(--muted); }
+.goal ul { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; }
+.goal li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.goal-name { flex: 1; min-width: 0; line-height: 1.25; }
+.goal-name small { display: block; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--c, var(--muted)); }
+.goal li.done .goal-name { color: var(--muted); }
 .goal p { margin: 0; }
 .board-card.finale { border-color: #ffcf6b; background: linear-gradient(rgba(255, 207, 107, .08), transparent), var(--panel); }
 .board-card .tag { color: #ffcf6b; font-weight: 600; }
@@ -895,6 +896,8 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .board-card.locked:hover { border-color: var(--line); }
 .locked-head { margin: 16px 0 8px; font-size: 14px; color: var(--muted); }
 .finale-reward { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid #ffcf6b; text-align: left; background: rgba(255, 207, 107, 0.08); border-radius: 4px; }
+.finale-reward > p { margin: 0; }
+.finale-reward > .hint { display: block; margin: 0; }
 .armory ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 4px; }
 /* Auto-fly for the medic ship: a toggle on its planning card and in the phone bar */
 .bar-buttons button.on { border-color: var(--accent); color: var(--accent); background: #12332b; }
@@ -946,3 +949,43 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   .pilot-row.has-face { gap: 10px; }
   .officer-title .portrait { width: 56px; height: 56px; }
 }
+
+/* Upgrade and ship icons (upgradeIcons.ts). Badges: a slot-colored tile, dashed until earned, solid once earned. */
+.ui-ic { display: block; flex: none; }
+.ui-ic .f { fill: none; }
+.ub { --c: var(--muted); flex: none; display: inline-grid; place-items: center; vertical-align: middle; color: var(--c);
+  background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent); }
+.ub-md { width: 40px; height: 40px; border-radius: 10px; }
+.ub-sm { width: 24px; height: 24px; border-radius: 6px; border-width: 1px; }
+.ub.is-earned { color: #05070d; background: var(--c); border-style: solid; border-color: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 55%, transparent); }
+.ub-sm.is-earned { box-shadow: 0 0 8px color-mix(in srgb, var(--c) 45%, transparent); }
+.ub-fb { font: 800 13px/1 system-ui, sans-serif; letter-spacing: .5px; }
+.ub-sm .ub-fb { font-size: 9px; letter-spacing: 0; }
+.ub-pips { --c: var(--accent); display: inline-flex; gap: 4px; flex: none; }
+.ub-pip { width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--line); }
+.ub-pip.on { background: var(--c); border-color: var(--c); }
+/* An inline badge beside its name: "[icon] Hull Plating ×2". */
+.ub-item { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; margin: 2px 8px 2px 0; color: var(--text); white-space: nowrap; }
+.ub-item small { color: var(--muted); }
+/* Loot tiles: a card per item, dim until earned, lit once earned. */
+.loot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin: 8px 0; }
+.loot-tile { --c: var(--muted); position: relative; min-width: 0; border-radius: 12px; padding: 10px 6px 8px; text-align: center; color: var(--c);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c) 8%, #0b1120), #0b1120); border: 1px solid var(--line); }
+.loot-art { width: 52px; height: 52px; margin: 0 auto 6px; display: grid; place-items: center; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c) 18%, transparent), transparent 70%); opacity: .38; filter: grayscale(.7); }
+.loot-art .ui-ic .f { fill: currentColor; fill-opacity: .28; }
+.loot-art .ub-fb { font-size: 18px; }
+.loot-tile.is-earned { border-color: color-mix(in srgb, var(--c) 70%, transparent); box-shadow: inset 0 0 18px color-mix(in srgb, var(--c) 18%, transparent); }
+.loot-tile.is-earned .loot-art { opacity: 1; filter: none; }
+.loot-name { font-size: 12px; color: var(--text); line-height: 1.15; min-height: 28px; overflow-wrap: anywhere; }
+.loot-tile:not(.is-earned) .loot-name { color: var(--muted); }
+.loot-x { position: absolute; top: 6px; right: 8px; font: 700 11px system-ui, sans-serif; color: var(--muted); }
+.loot-tile .ub-pips { justify-content: center; margin-top: 6px; }
+.slot .ub-sm, .gear-chip .ub-sm { width: 20px; height: 20px; margin: -2px 4px -2px -4px; }
+.slot .ub-sm .ui-ic, .gear-chip .ub-sm .ui-ic { width: 14px; height: 14px; }
+.gear-chip .ub-sm { margin: -1px 0 -1px -6px; }
+.board-card .reward .ub-item, .board-card .warn .ub-item { color: var(--text); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.loot-names { font-size: 10px; color: var(--muted); line-height: 1.15; overflow-wrap: anywhere; margin-top: 2px; }
+.goal .done-cue { color: var(--c, var(--accent)); font-weight: 700; }

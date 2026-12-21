@@ -7,6 +7,7 @@ import {
 } from '@xw/engine';
 
 import { onModelsReady, shipPreview } from './preview';
+import { badge } from './upgradeIcons';
 
 /** Who flies the second squad: the AI, or a second person on the same device (pass and play). */
 /** Against the AI, two people on one device, or two people online (one hosts, the other joins with a code). */
@@ -240,7 +241,7 @@ export function openSetup(onDeploy: (s: BattleSetup) => void, keep?: BattleSetup
     const lost = (p.talents ?? []).filter((u) => !signatureTalents(s).includes(u))
       .map((u) => `<span class="slot soon" title="No talent slot for it at this initiative"><i>Talent</i> <s>${esc(UPGRADES[u].name)}</s></span>`);
     const filled = s.upgrades.map((u, ui) => [UPGRADES[u].slot, `<span class="slot full" title="${esc(UPGRADES[u].text)}">
-        <i>${SLOT_LABEL[UPGRADES[u].slot]}</i> ${esc(UPGRADES[u].name)} <em>${upgradeCost(u, s)}</em>
+        ${badge(u, { size: 'sm', earned: true, title: UPGRADES[u].text, decorative: true })}<i>${SLOT_LABEL[UPGRADES[u].slot]}</i> ${esc(UPGRADES[u].name)} <em>${upgradeCost(u, s)}</em>
         <button data-unfit="${side}:${i}:${ui}" aria-label="Remove ${esc(UPGRADES[u].name)}">✕</button></span>`] as const);
     const opts = upgradeOptions(s);
     const of = (xs: readonly (readonly [SlotType, string])[], talent: boolean) => xs.filter(([k]) => (k === 'talent') === talent).map(([, h]) => h);
