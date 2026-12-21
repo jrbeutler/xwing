@@ -902,3 +902,47 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .medic-row .hint { margin: 0; font-size: 12.5px; }
 .opt.mini.medic-auto { flex: none; }
 .opt.mini.medic-auto.on { border-color: var(--accent); color: var(--accent); background: #12332b; }
+
+/* Pilot portraits: a roster pilot's face next to their name (portraits.ts). --pz is the size in px. */
+.portrait { position: relative; flex: none; display: inline-grid; place-items: center; width: var(--pz, 48px); height: var(--pz, 48px);
+  border-radius: 10px; overflow: hidden; background: #0d1526; border: 1px solid #2a3a52; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); vertical-align: middle; }
+.portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.portrait.initials { color: var(--muted); font-weight: 700; font-size: calc(var(--pz, 48px) * .38); }
+.portrait.lost img, .portrait.captured img { filter: grayscale(1) brightness(.75); }
+.portrait.lost, .portrait.captured { border-color: #3a3f48; }
+.portrait.injured { border-color: #ff5d5d99; }
+.portrait.injured img { filter: saturate(.55) sepia(.25) hue-rotate(-20deg) brightness(.9); }
+.portrait.injured::after { content: '✚'; position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; border-radius: 4px;
+  display: grid; place-items: center; font-size: 11px; line-height: 1; color: #fff; background: #d33d3d; box-shadow: 0 0 0 1px #0a0f1c; }
+.portrait.captured::after { content: '⛓'; position: absolute; right: 2px; bottom: 2px; font-size: 12px; line-height: 1; }
+/* A pilot row with a face: the face on the left, the rest beside it. */
+.pilot-row.has-face { flex-direction: row; align-items: flex-start; gap: 12px; }
+.pilot-row.has-face.unfit { opacity: .75; }
+.pilot-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.pilot-report li { display: flex; align-items: center; gap: 10px; }
+.pilot-report .pr-text { flex: 1; min-width: 0; }
+.pilot-report .xp { flex: none; }
+.face-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.face-tag { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.face-tag .portrait { border-radius: 7px; }
+.officer-title { display: flex; align-items: center; gap: 14px; }
+.officer-title h1 { margin: 4px 0; }
+.portrait.officer-face { border-radius: 14px; border-color: var(--accent); }
+/* The naming screen: the officer's face beside the name, and a page of faces to choose from. */
+.name-row { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; }
+.name-row .name-input { margin: 0; flex: 1; min-width: 0; }
+.face-pick { margin: 0 0 14px; }
+.face-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 14px; }
+.face-row { display: flex; align-items: center; gap: 8px; }
+.face-nav { flex: none; width: 36px; min-height: 52px; padding: 0; font-size: 22px; }
+.face-grid { flex: 1; display: grid; grid-template-columns: repeat(6, minmax(0, 68px)); justify-content: center; gap: 6px; }
+.face { padding: 0; border: 2px solid transparent; border-radius: 12px; background: none; cursor: pointer; line-height: 0; aspect-ratio: 1; }
+.face .portrait { width: 100%; height: 100%; border-radius: 10px; }
+.face:hover .portrait, .face:focus-visible .portrait { border-color: var(--accent); }
+.face:focus-visible { outline: none; }
+.face.on { border-color: var(--accent); box-shadow: 0 0 10px rgba(124, 240, 197, .45); }
+@media (max-width: 760px) {
+  .face-grid { grid-template-columns: repeat(4, minmax(0, 68px)); }
+  .pilot-row.has-face { gap: 10px; }
+  .officer-title .portrait { width: 56px; height: 56px; }
+}

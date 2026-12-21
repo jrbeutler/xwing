@@ -1,0 +1,120 @@
+# Mule — hangar cargo hauler droid (1.65 m long, 0.94 m wide, 0.73 m to the top of its load). Original model, built
+# with Sculta (https://github.com/wrong-nebula/sculta). A low six-wheeled skateboard chassis in hazard yellow with a
+# raked nose (headlamps, sensor slot, chevron bumpers), a team-colour flank stripe, a stake-railed flatbed with amber
+# corner beacons, a strapped-down fuel cell with glowing charge windows in two saddles, a supply crate, and a small
+# lidar puck on the hood that swivels.
+# Forward is +X, +Y is the droid's left, Z up (exports to glTF Y-up). Floor at z = 0.
+#
+# Rebuild (from the repo root). Modelled at real size in metres, so it bakes at --scale 1 (no hull textures: fixed
+# materials only); --parts keeps the moving parts in their own groups:
+#   sculta eval --strict --scene --out /tmp/mule.glb < apps/web/src/assets/droids/mule/mule.sculta
+#   node apps/web/scripts/bake-glb.mjs /tmp/mule.glb apps/web/src/assets/droids/mule/mule.bin --scale 1 --cell 0.001 --parts '^[a-z]+_(head|neck|wheel_[a-z0-9]+|arm_[lr]|shoulder_[lr])'
+#   node apps/web/scripts/pack-models.mjs mule
+#
+# Material names matter: the game assigns materials by name (see droidAsset.ts / scultaFixed in shipAsset.ts).
+# Part names matter too: droidAsset.ts finds the moving parts by prefix and pivots them on their anchor parts
+# (the baked model is re-centred, so pivots are taken from the anchors' bounding boxes, not stored coordinates):
+#   mule_head*        lidar puck: swivels about the vertical axis through mule_neck (x 0.56, y 0)
+#   mule_wheel_*      hubs fl/ml/rl/fr/mr/rr: spin about Y through their own centres (x 0.52 / 0 / -0.52, y ±0.455,
+#                     z 0.15); the tyres (static, smooth) roll on radius 0.15 (axle height)
+#   beacon / nav_red  blinking lights (by material)
+units("m")
+smooth(30)
+
+# ── chassis: low skateboard frame, six wheels (x WX0 / 0 / -WX0, |y| WY), deck plate on top
+WR = 0.15
+WW = 0.11
+WX0 = 0.52
+WY = 0.4
+DZ = 0.34
+# side view (x, z) of the body tub: raked nose, flat deck, short tail
+_tub = extrude2d([(0.8, 0.2), (0.78, 0.3), (0.62, 0.42), (0.45, 0.42), (0.42, DZ), (-0.74, DZ), (-0.8, 0.3), (-0.8, 0.14), (-0.7, 0.1), (0.7, 0.1)], -0.33, 0.33) | rot(90,0,0)
+_arch = cyl(WR + 0.03, 1.2, segs=12, axis=y, at=[(WX0, 0, WR), (0, 0, WR), (-WX0, 0, WR)])
+mule_body = _tub | cut(_arch | intersect(box(2, 2, 2) | cut(box(2, 0.5, 2))))
+  | bevel(sharp, 0.01)
+  | mat("hazard", color=(0.93,0.72,0.12), metallic=0.3, roughness=0.55)
+mule_frame = box(1.5, 0.5, 0.06, at=(0, 0, 0.1))
+  | add(cyl(0.03, 2*WY, segs=8, axis=y, at=[(WX0, 0, WR), (0, 0, WR), (-WX0, 0, WR)]))
+  | add(box(1.5, 0.72, 0.03, z0=DZ - 0.01))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+# tyres (static) and hubs (spin; pivot = hub bbox centre, axle along Y)
+mule_tires = union([cyl(WR, WW, segs=12, axis=y, at=(WX0*(i%3 - 1), WY*(1 - 2*floor(i/3)), WR)) | bevel(sharp, 0.02) for i in range(6)])
+  | mat("rubber", color=(0.08,0.08,0.09), roughness=0.85)
+def hub(px, py) = cyl(0.09, 0.02, segs=10, axis=y) | cut(cyl(0.016, 0.1, segs=5, axis=y), at=[(0.055*cos(2*pi*i/5), 0, 0.055*sin(2*pi*i/5)) for i in range(5)])
+  | add(cyl(0.03, 0.03, segs=6, axis=y)) | move(px, py, WR)
+HY = WY + WW/2
+mule_wheel_fl = hub(WX0, HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_wheel_ml = hub(0, HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_wheel_rl = hub(-WX0, HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_wheel_fr = hub(WX0, -HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_wheel_mr = hub(0, -HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_wheel_rr = hub(-WX0, -HY) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+
+# ── nose: bumper with hazard chevrons, headlamps, sensor slot, intake grille
+mule_bumper = box(0.06, 0.74, 0.08, at=(0.79, 0, 0.17)) | bevel(vertical, 0.02)
+  | add(box(0.06, 0.74, 0.08, at=(-0.79, 0, 0.17)) | bevel(vertical, 0.02))
+  | add(box(0.06, 0.06, 0.03, at=(-0.82, 0, 0.17)))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+mule_chevrons = box(0.07, 0.74, 0.09, at=(0.79, 0, 0.17)) | intersect(union([box(0.2, 0.04, 0.3) | rot(40,0,0) | move(0.79, -0.36 + 0.09*i, 0.17) for i in range(9)]))
+  | add(box(0.07, 0.74, 0.09, at=(-0.79, 0, 0.17)) | intersect(union([box(0.2, 0.04, 0.3) | rot(-40,0,0) | move(-0.79, -0.36 + 0.09*i, 0.17) for i in range(9)])))
+  | mat("hazard", color=(0.93,0.72,0.12), metallic=0.3, roughness=0.55)
+mule_lamps = box(0.02, 0.1, 0.035, at=[(0.795, 0.22, 0.26), (0.795, -0.22, 0.26)])
+  | mat("light_white", color=(1,1,0.9), emissive=(1,1,0.9))
+mule_tail = box(0.02, 0.08, 0.03, at=[(-0.805, 0.24, 0.27), (-0.805, -0.24, 0.27)])
+  | mat("nav_red", color=(1,0.1,0.1), emissive=(1,0.1,0.1))
+mule_grille = union([box(0.02, 0.3, 0.012) | rot(0,-37,0) | move(0.71, 0, 0.35 + 0.02*i) | move(-0.026*i, 0, 0) for i in range(3)])
+  | add(box(0.03, 0.3, 0.075, at=(0.791, 0, 0.255)))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mule_lens = box(0.01, 0.2, 0.014, at=(0.807, 0, 0.255)) | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+
+# ── sensor puck on the hood (swivels; head pivot = vertical axis through mule_neck's bbox centre)
+mule_neck = cyl(0.045, 0.03, segs=10, z0=0.415, at=(0.56, 0, 0)) | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+mule_head = cyl(0.065, 0.06, segs=12, z0=0.44, at=(0.56, 0, 0)) | bevel(top_rim, 0.012)
+  | cut(box(0.08, 0.09, 0.018, at=(0.62, 0, 0.47)))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mule_head_lens = box(0.03, 0.08, 0.01, at=(0.61, 0, 0.47)) | mat("lens", color=(0.3,0.6,1.0), emissive=(0.3,0.6,1.0))
+mule_head_mast = cyl(0.005, 0.1, segs=4, z0=0.5, at=(0.53, 0.03, 0)) | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+
+# ── deck: side rails on stake posts, corner beacons (blink)
+mule_rails = union([box(0.025, 0.025, 0.14, z0=DZ, at=(0.4 - 0.36*(i%4), (0.345)*(1 - 2*floor(i/4)), 0)) for i in range(8)])
+  | add(box(1.12, 0.022, 0.025, at=[(-0.14, 0.345, DZ + 0.13), (-0.14, -0.345, DZ + 0.13)]))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)
+mule_beacons = cyl(0.022, 0.035, segs=8, z0=DZ + 0.14, at=[(-0.68, 0.345, 0), (-0.68, -0.345, 0), (0.4, 0.345, 0), (0.4, -0.345, 0)])
+  | mat("beacon", color=(1,0.6,0.1), emissive=(1,0.6,0.1))
+
+# ── cargo: a fuel cell in two saddles, strapped down, glowing charge windows; a supply crate ahead of it
+CX = -0.33
+CR = 0.18
+CZ = DZ + 0.03 + CR
+mule_saddles = union([box(0.08, 0.44, 0.12, z0=DZ, at=(CX + 0.25*(2*i - 1), 0, 0)) | cut(cyl(CR + 0.005, 0.2, segs=16, axis=x, at=(CX + 0.25*(2*i - 1), 0, CZ))) for i in range(2)])
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+mule_cell = cyl(CR, 0.62, segs=16, axis=x, at=(CX, 0, CZ))
+  | add(cyl(CR - 0.03, 0.74, segs=16, axis=x, at=(CX, 0, CZ)))
+  | cut(box(0.09, 0.5, 0.05, at=[(CX - 0.11, 0, CZ + 0.17), (CX + 0.11, 0, CZ + 0.17)]))
+  | mat("paint", color=(0.92,0.92,0.88), roughness=0.5)
+mule_cell_caps = cyl(CR - 0.05, 0.8, segs=12, axis=x, at=(CX, 0, CZ))
+  | add(cyl(0.025, 0.86, segs=6, axis=x, at=(CX, 0, CZ)))
+  | mat("steel", color=(0.7,0.72,0.75), metallic=0.95, roughness=0.3)
+mule_cell_glow = cyl(CR - 0.012, 0.09, segs=16, axis=x, at=[(CX - 0.11, 0, CZ), (CX + 0.11, 0, CZ)])
+  | mat("conduit", color=(0.25,0.7,1.0), emissive=(0.25,0.7,1.0))
+mule_cell_bands = pipe(CR + 0.008, CR - 0.01, 0.04, segs=16) | rot(0,90,0) | move(CX - 0.27, 0, CZ)
+  | add(pipe(CR + 0.008, CR - 0.01, 0.04, segs=16) | rot(0,90,0) | move(CX + 0.27, 0, CZ))
+  | mat("medic_red", color=(0.82,0.06,0.06), roughness=0.4)
+mule_straps = pipe(CR + 0.014, CR - 0.01, 0.035, segs=16) | rot(0,90,0) | move(CX, 0, CZ) | intersect(box(0.1, 1, 0.4, z0=CZ - 0.02, at=(CX, 0, 0)))
+  | add(box(0.035, 0.015, 0.2, z0=DZ, at=[(CX, CR + 0.006, 0), (CX, -CR - 0.006, 0)]))
+  | mat("rubber", color=(0.08,0.08,0.09), roughness=0.85)
+mule_crate = box(0.3, 0.42, 0.26, z0=DZ + 0.02, at=(0.24, 0, 0)) | bevel(vertical, 0.01)
+  | mat("hull_trim", color=(0.2,0.35,0.6), metallic=0.5, roughness=0.45)
+mule_crate_frame = box(0.32, 0.44, 0.03, z0=DZ + 0.02, at=(0.24, 0, 0))
+  | add(box(0.32, 0.44, 0.03, z0=DZ + 0.25, at=(0.24, 0, 0)) | cut(box(0.24, 0.36, 0.1, at=(0.24, 0, DZ + 0.26))))
+  | add(box(0.03, 0.44, 0.26, z0=DZ + 0.02, at=[(0.1, 0, 0), (0.38, 0, 0)]))
+  | mat("darksteel", color=(0.3,0.31,0.34), metallic=0.8, roughness=0.45)
+mule_crate_label = box(0.12, 0.006, 0.08, at=[(0.24, 0.223, DZ + 0.15), (0.24, -0.223, DZ + 0.15)])
+  | mat("paint", color=(0.92,0.92,0.88), roughness=0.5)
+
+# ── flanks: team-colour stripe, vent grilles between the wheels
+mule_stripe = box(1.2, 0.672, 0.025, at=(-0.08, 0, 0.3)) | cut(_arch) | cut(box(2, 0.6, 1))
+  | mat("team", color=(0.25,0.55,0.95), metallic=0.3, roughness=0.4)
+mule_vents = union([box(0.02, 0.676, 0.07, at=(0.2 + 0.035*i, 0, 0.2)) for i in range(4)]) | cut(box(2, 0.6, 1))
+  | add(union([box(0.02, 0.676, 0.07, at=(-0.31 + 0.035*i, 0, 0.2)) for i in range(4)]) | cut(box(2, 0.6, 1)))
+  | mat("gunmetal", color=(0.2,0.21,0.24), metallic=0.8, roughness=0.4)

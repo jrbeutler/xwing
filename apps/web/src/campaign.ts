@@ -4,18 +4,22 @@
 import {
   ACT, FINALE, PILOTS, SHIP_TYPES, TALENT_COST, TRAINING, UPGRADES, campaignOver, canFly, canLearnTalent, canPromote, commandLine, goalProgress, itemName,
   lockedMissions, stage,
-  findCampaignMission, freeTalentSlots, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
+  findCampaignMission, freeTalentSlots, defaultOfficerPortrait, isPortrait, PORTRAIT_SEEDS, PORTRAITS_BY_SEX, STORY_PORTRAITS, portraitOf, learnTalent, missionAsFlown, missionBoard, newCampaign, prepareCrew, promote, promoteCost,
   recordMission, talentOptions, withRoster, officerLost, MAX_INITIATIVE, POD_LIFE,
   withHangar, gearFor, gearList, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
   type CampaignMission, type CampaignProgress, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
 import { ask } from './dialog';
-import type { DeckView, Room } from './commandShip';
+import type { DeckPerson, DeckView, Room } from './commandShip';
 import { ACTION_NAMES } from './setup';
+import { portraitHtml, portraitImg } from './portraits';
 
 const PROGRESS_KEY = 'xw-campaign';
-/** Training progress, the officer's name, and the campaign after graduation (absent until then). */
-interface Progress { done: string[]; skipped: boolean; officer: string; campaign: CampaignProgress | null }
+/**
+ * Training progress, the officer's name and the face the player chose for them (a portrait seed; absent: one
+ * from their name), and the campaign after graduation (absent until then).
+ */
+interface Progress { done: string[]; skipped: boolean; officer: string; officerPortrait?: number; campaign: CampaignProgress | null }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -28,6 +32,7 @@ export function loadProgress(): Progress {
     if (done.includes('training-4') && !done.includes('training-lock')) done.push('training-lock');
     return {
       done, skipped: !!p.skipped, officer: typeof p.officer === 'string' ? p.officer : '',
+      ...(isPortrait(p.officerPortrait) ? { officerPortrait: p.officerPortrait } : {}),
       campaign: c && Array.isArray(c.flags) && Array.isArray(c.history) ? c : null,
     };
   } catch { return { done: [], skipped: false, officer: '', campaign: null }; }
@@ -139,15 +144,45 @@ function openNaming(go: CampaignNav) {
       <h1>Name your officer</h1>
       <p class="quote">"Another cadet. Name, for the roster?"<span class="hint"> Commander Ress</span></p>
       <p>You fly as this officer in every mission: their ship carries the name.</p>
-      <input id="cp-name" class="name-input" maxlength="24" placeholder="e.g. Rhea Sol" autocomplete="off">
+      <div class="name-row"><span id="cp-face-now"></span><input id="cp-name" class="name-input" maxlength="24" placeholder="e.g. Rhea Sol" autocomplete="off" aria-label="Officer's name"></div>
+      <div class="face-pick" role="group" aria-labelledby="cp-face-label">
+        <div class="face-head"><span id="cp-face-label">Choose a face</span><span class="hint" id="cp-face-page"></span></div>
+        <div class="face-row">
+          <button type="button" class="opt mini face-nav" id="cp-face-prev" aria-label="Previous faces">‹</button>
+          <div class="face-grid" id="cp-faces"></div>
+          <button type="button" class="opt mini face-nav" id="cp-face-next" aria-label="More faces">›</button>
+        </div>
+      </div>
       <div class="finale-buttons"><button class="opt" id="cp-back">Back</button><button class="go" id="cp-go" disabled>Enrol</button></div>
     </div>`);
   const input = root.querySelector<HTMLInputElement>('#cp-name')!, ok = root.querySelector<HTMLButtonElement>('#cp-go')!;
-  input.oninput = () => { ok.disabled = !input.value.trim(); };
+  // The face: one from the name until the player picks one. The story pilots' faces are theirs alone.
+  const faces = PORTRAIT_SEEDS.filter((s) => !Object.values(STORY_PORTRAITS).includes(s));
+  const PAGE = 12, pages = Math.ceil(faces.length / PAGE);
+  let face: number | undefined, page = 0;
+  const shown = () => face ?? defaultOfficerPortrait(input.value.trim() || 'Cadet');
+  const grid = root.querySelector<HTMLElement>('#cp-faces')!, now = root.querySelector<HTMLElement>('#cp-face-now')!;
+  const label = root.querySelector<HTMLElement>('#cp-face-page')!;
+  const drawFaces = () => {
+    const sel = shown();
+    now.innerHTML = portraitHtml(sel, input.value.trim() || 'Your officer', 64, undefined, 'officer-face');
+    grid.innerHTML = faces.slice(page * PAGE, page * PAGE + PAGE).map((s) =>
+      `<button type="button" class="face${s === sel ? ' on' : ''}" data-face="${s}" aria-pressed="${s === sel}" aria-label="Face ${faces.indexOf(s) + 1} of ${faces.length}">${portraitHtml(s, '', 52)}</button>`).join('');
+    label.textContent = `${page + 1} / ${pages}`;
+    grid.querySelectorAll<HTMLButtonElement>('[data-face]').forEach((b) => {
+      b.onclick = () => { face = Number(b.dataset.face); drawFaces(); grid.querySelector<HTMLButtonElement>(`[data-face="${face}"]`)?.focus(); };
+    });
+  };
+  /** Show the page with the chosen face on it. */
+  const toChosen = () => { page = Math.max(0, Math.floor(faces.indexOf(shown()) / PAGE)); drawFaces(); };
+  root.querySelector<HTMLButtonElement>('#cp-face-prev')!.onclick = () => { page = (page + pages - 1) % pages; drawFaces(); };
+  root.querySelector<HTMLButtonElement>('#cp-face-next')!.onclick = () => { page = (page + 1) % pages; drawFaces(); };
+  toChosen();
+  input.oninput = () => { ok.disabled = !input.value.trim(); if (face === undefined) toChosen(); else drawFaces(); };
   const enrol = () => {
     const officer = input.value.trim().slice(0, 24);
     if (!officer) return;
-    saveProgress({ ...loadProgress(), officer });
+    saveProgress({ ...loadProgress(), officer, officerPortrait: shown() });
     close();
     openCampaign(go);
   };
@@ -194,7 +229,7 @@ function openGraduation(p: Progress, go: CampaignNav) {
   const { root, close } = overlay('campaign', `
     <div class="briefing-card graduation">
       <div class="finale-kicker">Flight school · Graduation</div>
-      <h1>Lieutenant ${esc(p.officer)}</h1>
+      <div class="officer-title">${portraitHtml(p.officerPortrait ?? defaultOfficerPortrait(p.officer), p.officer, 72, undefined, 'officer-face')}<h1>Lieutenant ${esc(p.officer)}</h1></div>
       <p class="quote">"You came in a cadet and you leave an officer. The Outer Reach needs pilots who think. Go and lead some."<span class="hint"> Commander Ress</span></p>
       <p>From here on you command a squadron of four bare Kestrels. Nothing is handed out: every ship and every piece of gear is
         <b>earned</b> by winning missions. Get the squadron ready, and the Showdown with the Syndicate opens. Each board offers a few
@@ -203,7 +238,7 @@ function openGraduation(p: Progress, go: CampaignNav) {
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-go')!.onclick = () => {
-    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer) });
+    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer, p.officerPortrait) });
     close();
     openCampaign(go);
   };
@@ -400,8 +435,13 @@ function deckView(): DeckView {
     sub: `Lieutenant ${p.officer}${over ? '' : ` · ${actLine(c)}`}`,
     ships: c.hangar,
     badges: { crew: train ? String(train) : undefined, med: hurt ? String(hurt) : undefined, cmd: over ? undefined : '!' },
+    // who the rooms show: fit pilots in the crew quarters, the injured in the med bay's beds. Standing pilots get a
+    // woman's body for a woman's face; anyone lying down (a bunk, a bed) or in the bacta pod uses the one patient
+    // model, a man's body, whatever their face: there is no woman's patient model yet.
+    crew: { fit: active.filter((x) => canFly(x, at)).map(aboard), hurt: active.filter((x) => !canFly(x, at)).map(aboard) },
   };
 }
+const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY_SEX.female.includes(portraitOf(x)) });
 
 /** The command ship, with a room open if given. */
 function openDeck(go: CampaignNav, room?: Room) {
@@ -484,10 +524,13 @@ function crewRoom(body: HTMLElement, refresh: () => void) {
       ? `<span class="hint">${x.initiative < 3 ? 'Talent slot at initiative 3' : x.initiative < 5 ? 'Second talent slot at initiative 5' : 'Talent slots full'}</span>`
       : `<details class="talents"><summary class="${canLearnTalent(x) ? 'ready' : ''}">Learn a talent · ${TALENT_COST} XP</summary><ul>${talentOptions(x).map((t) =>
         `<li><button class="choice" data-learn="${x.id}" data-talent="${t}" ${canLearnTalent(x, t) ? '' : 'disabled'}><b>${esc(talentName(t))}</b><span>${esc(UPGRADES[t].text ?? '')}</span></button></li>`).join('')}</ul></details>`;
-    return `<li class="pilot-row${why ? ' unfit' : ''}">
-      <div class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<span class="hint warn">${why}</span>` : ''}</div>
-      ${pilotStats(x)}
-      <div class="pilot-actions">${promo}${learn}</div>
+    return `<li class="pilot-row has-face${why ? ' unfit' : ''}">
+      ${portraitImg(x, 52, canFly(x, at) ? undefined : 'injured')}
+      <div class="pilot-body">
+        <div class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<span class="hint warn">${why}</span>` : ''}</div>
+        ${pilotStats(x)}
+        <div class="pilot-actions">${promo}${learn}</div>
+      </div>
     </li>`;
   };
   const active = c.roster.filter((x) => x.status === 'active');
@@ -510,15 +553,21 @@ function medBay(body: HTMLElement) {
   body.innerHTML = `
     <h2>Med bay</h2>
     <p class="lead">Pilots shot down eject. Picked up by the medic, they recover here and sit out the next mission.</p>
-    ${hurt.length ? `<ul class="pilot-list">${hurt.map((x) => `<li class="pilot-row">
-      <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">Recovering</span></div>
-      <div class="ix-bar hurt"><i style="width:${left(x) > 1 ? 25 : 60}%"></i></div>
-      <span class="hint">Sits out the next ${left(x) > 1 ? `${left(x)} missions` : 'mission'}.</span>
+    ${hurt.length ? `<ul class="pilot-list">${hurt.map((x) => `<li class="pilot-row has-face">
+      ${portraitImg(x, 52, 'injured')}
+      <div class="pilot-body">
+        <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">Recovering</span></div>
+        <div class="ix-bar hurt"><i style="width:${left(x) > 1 ? 25 : 60}%"></i></div>
+        <span class="hint">Sits out the next ${left(x) > 1 ? `${left(x)} missions` : 'mission'}.</span>
+      </div>
     </li>`).join('')}</ul>` : '<p class="ix-empty">Every bed is empty: the whole squadron is fit to fly.</p>'}
-    ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map((x) => `<li class="pilot-row unfit">
-      <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">${x.status === 'captured' ? 'Captured' : 'Lost'}</span></div>
-      ${x.status === 'captured' ? '<span class="hint">A rescue may come up on the board: their only chance.</span>' : ''}
-      ${pilotStats(x)}
+    ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map((x) => `<li class="pilot-row has-face unfit">
+      ${portraitImg(x, 52)}
+      <div class="pilot-body">
+        <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">${x.status === 'captured' ? 'Captured' : 'Lost'}</span></div>
+        ${x.status === 'captured' ? '<span class="hint">A rescue may come up on the board: their only chance.</span>' : ''}
+        ${pilotStats(x)}
+      </div>
     </li>`).join('')}</ul>` : ''}`;
 }
 
@@ -593,7 +642,7 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
       : officerFlies ? `Pick ${seats} pilot${seats === 1 ? '' : 's'}. You can fly, or stay aboard and give a wingman the seat (and the experience).` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
       Choose each pilot's ship from the hangar. Your pilots are fighter pilots: in a bomber or freighter they fly at 1 lower initiative.
       Your medic ship flies with you. Pilots shot down eject: the medic has ${POD_LIFE} rounds to pick them up, or they are lost (captured, if the mission is lost).</p>
-    ${joined.length ? `<p class="hint note">Replacements joined the squadron: ${joined.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
+    ${joined.length ? `<p class="hint note face-note">Replacements joined the squadron: ${joined.map((x) => `<span class="face-tag">${portraitImg(x, 28)}${esc(x.name)}</span>`).join(' ')}</p>` : ''}
     ${newShips.length ? `<p class="hint note">Standard Kestrels arrived to fill the hangar: ${newShips.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
     <ul class="pilot-list" id="cp-pilots"></ul>
     <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">Briefing</button></div>`);
@@ -611,6 +660,7 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
       }).join('')}</select></label>${off}` : '';
       return `<li class="crew-row"><button class="choice pilot-pick${why ? ' unfit' : ''}${on ? ' on' : ''}" data-pick="${x.id}" ${why || (x.officer && officerMust) ? 'disabled' : ''} aria-pressed="${on}">
         <span class="pick-box">${on ? '✓' : ''}</span>
+        ${portraitImg(x, 48, canFly(x, at) ? undefined : 'injured')}
         <span class="mission-text"><span class="pilot-head"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${why ? `<i>${why}</i>` : x.officer ? `<span>${officerMust ? 'You · required' : on ? 'You' : 'You · staying aboard'}</span>` : ''}</span>${pilotStats(x)}</span>
       </button>${select}</li>`;
     }).join('');
@@ -651,6 +701,9 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   ok.focus();
 }
 
+/** The officer's face: the one they have in the campaign, else the one chosen at enrolment. */
+const officerFace = (p: Progress) => (p.campaign ? withRoster(p.campaign).roster.find((x) => x.officer)?.portrait : undefined) ?? p.officerPortrait;
+
 /** The Showdown flown (or the officer lost): how the campaign ended, and a fresh start. */
 function openEnding(p: Progress, go: CampaignNav) {
   const c = p.campaign!;
@@ -664,13 +717,13 @@ function openEnding(p: Progress, go: CampaignNav) {
       <ol class="history">${c.history.map((h) => `<li><b>${esc(findCampaignMission(h.mission)!.title)}</b> ${resultMark(h.result)}</li>`).join('')}</ol>
       ${withRoster(c).roster.some((x) => x.status === 'lost' || x.status === 'captured') ? `<p class="hint">Lost and missing: ${withRoster(c).roster.filter((x) => x.status === 'lost' || x.status === 'captured').map((x) => esc(x.name)).join(', ')}.</p>` : ''}
       <h3>The squadron</h3>
-      <ul class="pilot-list">${withRoster(c).roster.filter((x) => x.missions > 0).map((x) => `<li class="pilot-row"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${pilotStats(x)}</li>`).join('')}</ul>
+      <ul class="pilot-list">${withRoster(c).roster.filter((x) => x.missions > 0).map((x) => `<li class="pilot-row has-face${x.status === 'active' ? '' : ' unfit'}">${portraitImg(x, 48)}<div class="pilot-body"><b>${x.officer ? '★ ' : ''}${esc(x.name)}</b>${pilotStats(x)}</div></li>`).join('')}</ul>
       <div class="finale-buttons"><button class="opt" id="cp-back">Back</button><button class="go" id="cp-new">New campaign</button></div>
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-new')!.onclick = async () => {
     if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the act start over.')) return;
-    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer) });
+    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer, officerFace(p)) });
     close();
     openCampaign(go);
   };
@@ -684,16 +737,16 @@ function openOfficerLost(p: Progress, go: CampaignNav) {
   const { root, close } = overlay('campaign', `
     <div class="briefing-card">
       <div class="finale-kicker">Campaign over · ${c.history.filter((h) => h.result === 'win').length} of ${c.history.length} missions won</div>
-      <h1>Lieutenant ${esc(p.officer)} is lost</h1>
+      <div class="officer-title">${portraitHtml(officerFace(p) ?? defaultOfficerPortrait(p.officer), p.officer, 72, 'lost', 'officer-face')}<h1>Lieutenant ${esc(p.officer)} is lost</h1></div>
       <p class="quote">"We searched as long as we could. The squadron flies on, but not under you."<span class="hint"> Command</span></p>
       <ol class="history">${c.history.map((h) => `<li><b>${esc(findCampaignMission(h.mission)!.title)}</b> ${resultMark(h.result)}</li>`).join('')}</ol>
-      ${fallen.length ? `<p class="hint">Also lost: ${fallen.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
+      ${fallen.length ? `<p class="hint face-note">Also lost: ${fallen.map((x) => `<span class="face-tag">${portraitImg(x, 32)}${esc(x.name)}</span>`).join(' ')}</p>` : ''}
       <div class="finale-buttons"><button class="opt" id="cp-back">Back</button><button class="go" id="cp-new">New campaign</button></div>
     </div>`);
   root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-new')!.onclick = async () => {
     if (!await ask('Start a new campaign?', 'New campaign', 'Your officer keeps their training; the squadron and the act start over.')) return;
-    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer) });
+    saveProgress({ ...loadProgress(), campaign: newCampaign(p.officer, officerFace(p)) });
     close();
     openCampaign(go);
   };
@@ -727,7 +780,7 @@ export function openBriefing(m: MissionDef, x: BriefingExtras, go: { begin(): vo
 
 /** A board mission as it will be flown, with its briefing extras. */
 export function campaignBriefing(m: CampaignMission): { def: MissionDef; extras: BriefingExtras } {
-  const c = loadProgress().campaign ?? newCampaign(officerName());
+  const c = loadProgress().campaign ?? newCampaign(officerName(), loadProgress().officerPortrait);
   const { def, notes } = missionAsFlown(m, c, chosenCrew, chosenShips);
   return { def, extras: { kicker: `Act I · mission ${stage(c) + 1}`, notes, final: true } };
 }
