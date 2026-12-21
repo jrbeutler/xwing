@@ -121,6 +121,7 @@ export function openSetup(onDeploy: (s: BattleSetup) => void, keep?: BattleSetup
   const squad = (side: Side) => (side === 'you' ? player : two() ? second : ai);
   const setSquad = (side: Side, q: Squad) => { if (side === 'you') player = q; else second = q; };
   let picking: Side | null = null; // pilot picker open, for this squad
+  let upgradePick: string | null = null; // "side:i" of the ship whose upgrade list is open
   const saveName: Record<Side, string> = { you: '', them: '' };
   /** The ship card showing the 3D preview. */
   let selected: { side: Side; i: number } | null = player.ships.length ? { side: 'you', i: 0 } : ai.ships.length ? { side: 'them', i: 0 } : null;
@@ -252,11 +253,15 @@ export function openSetup(onDeploy: (s: BattleSetup) => void, keep?: BattleSetup
     const groups = kinds.map((slot) => {
       const n = free.filter((x) => x === slot).length;
       const fit = opts.filter((u) => UPGRADES[u].slot === slot);
-      return fit.length ? `<optgroup label="${slotName(slot)}${n > 1 ? ` (${n} slots)` : ''}">
-        ${fit.map((u) => `<option value="${u}" ${upgradeCost(u, s) > room ? 'class="dear"' : ''}>${esc(UPGRADES[u].name)} (${upgradeCost(u, s)}) — ${esc(UPGRADES[u].text)}</option>`).join('')}</optgroup>` : '';
+      return fit.length ? `<li class="upick-group"><h4>${slotName(slot)}${n > 1 ? ` (${n} slots)` : ''}</h4>
+        ${fit.map((u) => `<button class="upick-opt${upgradeCost(u, s) > room ? ' dear' : ''}" data-fit-u="${side}:${i}:${u}">
+          ${badge(u, { size: 'sm', decorative: true })}<span><b>${esc(UPGRADES[u].name)}</b> <em>${upgradeCost(u, s)}</em><small>${esc(UPGRADES[u].text)}</small></span></button>`).join('')}</li>` : '';
     }).join('');
-    const addUpgrade = groups ? `<select class="slot pick" data-fit="${side}:${i}" aria-label="Add an upgrade to ${esc(p.name)}">
-        <option value="">+ Add upgrade (${kinds.map((k) => SLOT_LABEL[k].toLowerCase()).join(', ')})</option>${groups}</select>` : '';
+    // A disclosure list instead of a <select>, so each option can show its slot icon.
+    const key = `${side}:${i}`;
+    const addUpgrade = groups ? `<details class="upick" data-upick="${key}" ${upgradePick === key ? 'open' : ''}>
+        <summary class="slot pick" aria-label="Add an upgrade to ${esc(p.name)}">+ Add upgrade (${kinds.map((k) => SLOT_LABEL[k].toLowerCase()).join(', ')})</summary>
+        <ul>${groups}</ul></details>` : '';
     const freeTalent = free.includes('talent') ? ['<span class="hint">talent slot free</span>'] : [];
     const pilotRow = [...sig, ...lost, ...of(filled, true), ...freeTalent];
     const shipRow = [...of(filled, false), addUpgrade];
@@ -374,7 +379,7 @@ export function openSetup(onDeploy: (s: BattleSetup) => void, keep?: BattleSetup
       reopenSaved(side);
     }; });
     each<HTMLElement>('[data-sel]', (card) => { card.onclick = (e) => {
-      if ((e.target as HTMLElement).closest('button, select, input')) return;
+      if ((e.target as HTMLElement).closest('button, select, input, details')) return;
       const [side, i] = sideOf(card.dataset.sel!);
       selected = { side, i: Number(i) };
       render();
@@ -409,9 +414,15 @@ export function openSetup(onDeploy: (s: BattleSetup) => void, keep?: BattleSetup
       s.upgrades = keepFitting({ ...s, upgrades: [] }, s.upgrades.filter((u) => UPGRADES[u].slot === 'talent'));
       render();
     }; });
-    each<HTMLSelectElement>('[data-fit]', (sel) => { sel.onchange = () => {
-      const [side, i] = sideOf(sel.dataset.fit!);
-      if (sel.value) squad(side).ships[Number(i)].upgrades.push(sel.value);
+    each<HTMLDetailsElement>('[data-upick]', (d) => { d.ontoggle = () => {
+      if (d.open) upgradePick = d.dataset.upick!;
+      else if (upgradePick === d.dataset.upick) upgradePick = null;
+    }; });
+    each<HTMLButtonElement>('[data-fit-u]', (b) => { b.onclick = () => {
+      const [side, rest] = sideOf(b.dataset.fitU!);
+      const [i, u] = [Number(rest.slice(0, rest.indexOf(':'))), rest.slice(rest.indexOf(':') + 1)];
+      squad(side).ships[i].upgrades.push(u);
+      upgradePick = null;
       render();
     }; });
   };

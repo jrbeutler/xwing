@@ -223,8 +223,21 @@ html.compact .label .crits .crit-tag { font-size: 10px; padding: 1px 4px; }
 .slot em { font-style: normal; color: #ffd166; }
 .slot.full { border-color: #2f5f52; }
 .slot.soon { opacity: .45; }
-select.slot.pick { cursor: pointer; color: var(--accent); }
-option.dear { color: #ff9a9a; }
+/* "+ Add upgrade": a disclosure list (not a <select>) so every option shows its slot icon. */
+.upick[open] { flex-basis: 100%; }
+.upick > summary.slot.pick { display: inline-block; cursor: pointer; color: var(--accent); list-style: none; }
+.upick > summary::-webkit-details-marker { display: none; }
+.upick[open] > summary.slot.pick { border-color: var(--accent); }
+.upick ul { list-style: none; margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: #0a1120; max-height: 320px; overflow: auto; }
+.upick-group + .upick-group { margin-top: 6px; }
+.upick-group h4 { margin: 2px 4px 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.upick-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.upick-opt:hover, .upick-opt:focus-visible { border-color: var(--accent); background: #12332b; outline: none; }
+.upick-opt > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; min-width: 0; }
+.upick-opt em { font-style: normal; color: #ffd166; }
+.upick-opt small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.upick-opt.dear b, .upick-opt.dear em { color: #ff9a9a; }
+.upick-opt .ub-sm { width: 26px; height: 26px; }
 .picker { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .pick-group h3 { font-size: 13px; margin: 0 0 6px; } .pick-group h3 .hint { font-weight: 400; }
 .pick-pilot { display: flex !important; align-items: center; gap: 6px; }
@@ -593,13 +606,12 @@ html.compact:not(.ring-ui) #gunsight .gs-actions { display: none; }
 
 /* ---------- squad builder on phones: finger-sized controls, a header that doesn't wrap mid-word ---------- */
 .seg button { white-space: nowrap; }
-select.slot.pick { max-width: 100%; }
 @media (max-width: 760px), (pointer: coarse) {
   .setup-head { flex-wrap: wrap; }
   .head-opts { width: 100%; justify-content: space-between; }
   .seg button { min-height: 40px; padding: 8px 12px; }
   #setup .opt.mini, #lobby .opt.mini, .menu-screen .opt.mini { min-height: 40px; padding: 8px 14px; }
-  .setup-head select, .hull-pick, select.slot.pick { min-height: 40px; font-size: 14px; padding: 6px 10px; }
+  .setup-head select, .hull-pick, .upick > summary.slot.pick, .upick-opt { min-height: 40px; font-size: 14px; padding: 6px 10px; }
   .sq-ship .rm, .slot button { min-width: 36px; min-height: 36px; font-size: 18px; }
   .slot.full { display: inline-flex; align-items: center; gap: 4px; padding: 0 2px 0 10px; }
   .hint-toggle { min-height: 36px; }
@@ -851,6 +863,12 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .choice.rec, .choice.on { border-color: var(--accent); background: #12332b; box-shadow: 0 0 0 1px var(--accent) inset; }
 .choice.rec b, .choice.on b { color: var(--accent); }
 .choice:disabled { opacity: .5; cursor: not-allowed; }
+/* Hangar "Fit gear" rows: slot badge on the left, name and text beside it. */
+.choice.gear-choice { flex-direction: row; align-items: center; gap: 12px; }
+.choice > .ub { color: var(--c); }
+.choice > .ub.is-earned { color: #05070d; }
+.choice > .gear-choice-text { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; color: inherit; }
+.gear-choice-text > span { color: var(--muted); }
 .choice-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 .choice.rec .choice-tag { color: #04120d; background: var(--accent); border-color: var(--accent); }
 .choice.mission, .choice.pilot-pick { flex-direction: row; align-items: center; gap: 12px; margin: 0; }
