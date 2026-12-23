@@ -1,6 +1,6 @@
 # Sculpting capital ships in Blender: spline skins, armour plates that follow them, fins, pipes, machinery, lit decks,
 # and a Sculta kit's parts seated on the hull. Used by the hull scripts in apps/web/src/assets/<ship>/<ship>_hull.py
-# (lancer, cutter); each of those holds only its ship's lines, armour layout and fittings.
+# (lancer, cutter, warden, marauder); each of those holds only its ship's lines, armour layout and fittings.
 #
 # Everything is collected in `buckets`, one mesh per material, and written by save(). Materials are picked by name in the
 # game (loadScultaShip in shipAsset.ts). The "hull" mesh also carries a vertex colour the texture script reads
@@ -58,6 +58,11 @@ class Keeled(Skin):
         cr = 0.5*((2*b) + (c-a)*t + (2*a-5*b+4*c-d)*t*t + (-a+3*b-3*c+d)*t**3)
         q = cr*self.soft + (b + (c-b)*t)*(1-self.soft)
         return np.array([min(max(u, self.x0 - 1), self.x1 + 1), q[0], q[1]])
+
+class Offset(Keeled):
+    """A keeled hull standing `dy` off the centre line (the Syndicate's bridges)."""
+    dy = 0.0
+    def at(self, u, v, side=1, lift=0.0): return super().at(u, v, side, lift) + np.array([0, self.dy, 0])
 
 class Pod(Skin):
     """A closed section round a centre line: v runs 0..8 from the top, outboard, under and back up."""

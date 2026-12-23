@@ -53,6 +53,11 @@ import wardenDetail from './assets/warden/warden_hull_detail.png?url';
 import wardenAccent from './assets/warden/warden_hull_accent.png?url';
 import wardenOrm from './assets/warden/warden_hull_orm.png?url';
 import wardenNormal from './assets/warden/warden_hull_normal.png?url';
+import marauderUrl from './assets/marauder/marauder.bin?url';
+import marauderDetail from './assets/marauder/marauder_hull_detail.png?url';
+import marauderAccent from './assets/marauder/marauder_hull_accent.png?url';
+import marauderOrm from './assets/marauder/marauder_hull_orm.png?url';
+import marauderNormal from './assets/marauder/marauder_hull_normal.png?url';
 import cutterUrl from './assets/cutter/cutter.bin?url';
 import cutterDetail from './assets/cutter/cutter_hull_detail.png?url';
 import cutterAccent from './assets/cutter/cutter_hull_accent.png?url';
@@ -435,8 +440,16 @@ const loadCutter = () => loadScultaShip(null, 'fleet-cutter',
 const loadWarden = () => loadScultaShip(null, 'fleet-warden',
   { model: wardenUrl, detail: wardenDetail, accent: wardenAccent, orm: wardenOrm, normal: wardenNormal }, enginesAcross([0], true));
 
+/**
+ * The Marauder Gunship (fleet battles): a war hammer, a slab of a head with three great cannon in its face, a banded spine
+ * turning a six-shot missile revolver, and a flared stern. Made like the Cutter (marauder_hull.py, marauder_kit.sculta, and
+ * the Cutter's kit); baked 200 units long. One engine above and between two smaller ones.
+ */
+const loadMarauder = () => loadScultaShip(null, 'fleet-marauder',
+  { model: marauderUrl, detail: marauderDetail, accent: marauderAccent, orm: marauderOrm, normal: marauderNormal }, enginesAcross([-0.095, 0.095]));
+
 /** Fleet hulls with a model of their own, by fleet ship id; the rest use the library. */
-const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden };
+const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden, marauder: loadMarauder };
 /** Register a fleet hull's model as `fleet-<id>`: its own, or (without one, or if it fails to load) the library's. */
 export async function loadFleetModel(id: string, libraryId: string, length: number) {
   try { if (fleetModels[id]) return await fleetModels[id](); } catch (e) { console.warn(`the ${id}'s model failed to load; using the library's`, e); }

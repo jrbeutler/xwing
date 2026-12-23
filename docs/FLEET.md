@@ -568,7 +568,7 @@ cramped to read or plan. This is a video game, so the battle no longer keeps tab
 
 ## As built: original capital ship models
 
-The Lancer, the Cutter and the Warden have original models; the Marauder and the flagships still use the library.
+The corvettes and frigates have original models; the two flagships still use the library.
 
 - **Lancer** (Coalition: bright, smooth, flush plates, blue light): a drooped lance prow over an open jaw with the spinal
   gun, a wasp-waisted body, two blade-tipped sponsons that carry the broadside turrets and swell into engine nacelles, a
@@ -578,6 +578,9 @@ The Lancer, the Cutter and the Warden have original models; the Marauder and the
 - **Warden** (Coalition, a carrier): a gatehouse. Two tall axe-bowed hulls side by side, an open flight deck running the
   whole way between them, and the bridge arched over it. Lit broadside galleries in the outer flanks. It shares the
   Lancer's kit and scale.
+- **Marauder** (Syndicate): a war hammer. A slab of armour as wide as the ship with three great cannon in its face and a
+  ram beneath; a spine in banded armour, fire showing between the bands, turning a six-shot missile revolver; a flared
+  stern. It shares the Cutter's kit and scale.
 - **Bays**: the Warden and every flagship has a bay fighters can really fly through, sized for the squadron fighters as
   fleet battles draw them (13 mm long). The Warden's is about 23 mm wide and 13 mm high under the bridge: in at the stern,
   out at the bow. Nothing flies through it in the game yet.
@@ -587,7 +590,7 @@ The Lancer, the Cutter and the Warden have original models; the Marauder and the
   they share are in `apps/web/scripts/ship_sculpt.py`.
 - **Loading**: `loadFleetModel` (`shipAsset.ts`) uses a hull's own model if it has one (`fleetModels`), else the library's.
 - **Weight**: with textures, the Lancer is about 54k triangles and 3.4 MB, the Cutter 37k and 2.8 MB,
-  the Warden 72k and 3.9 MB. Not yet tried on a
+  the Warden 72k and 3.9 MB, the Marauder 41k and 3.0 MB. Not yet tried on a
   phone.
 
 ## Fleet Academy (the tutorial)

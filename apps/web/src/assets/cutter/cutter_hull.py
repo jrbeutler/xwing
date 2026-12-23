@@ -21,11 +21,6 @@ from ship_sculpt import *
 KIT, OUT = sys.argv[sys.argv.index('--') + 1:][:2]
 rad = math.radians
 
-class Offset(Keeled):
-    """A keeled hull standing off the centre line (the bridge)."""
-    dy = 0.0
-    def at(self, u, v, side=1, lift=0.0): return super().at(u, v, side, lift) + np.array([0, self.dy, 0])
-
 # ───────────────────────── the ship's lines (half sections, crest to keel)
 body = Keeled([
     (  5.6, (0, 0.62), (.66, .56), (1.22, .34), (1.46,-.06), (1.00,-.50), (0,-.60)),

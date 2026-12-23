@@ -2,7 +2,7 @@
 //
 //   node apps/web/scripts/gen-hull-textures.mjs <ship> <ship.glb> <outDir> [--size 1024] [--preview preview.glb]
 //
-// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic, lancer, cutter, warden.
+// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic, lancer, cutter, warden, marauder.
 //
 // The "hull" primitive must carry TEXCOORD_0 (Sculta `unwrap()`). Every texel of the UV atlas is mapped
 // back to its 3D point on the hull, and the surface detail is computed procedurally in model space, so
@@ -74,6 +74,18 @@ const SHIPS = {
     gunmetal: 0.5,
     heightShade: [-2.6, 0.6, 0.72],
     ao: { radius: 0.9, rays: 48, strength: 0.62 },
+  },
+  // Marauder Gunship (fleet battles): gunmetal like the Cutter, with a honed silver striking face, team bands on the head and
+  // the stern, and a few salvaged plates that don't match. Scorch from the three stern engines.
+  marauder: {
+    engines: [[-13.2, 0.72, 0], [-13.2, -0.42, 1.52], [-13.2, -0.42, -1.52]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.02,
+    gunmetal: 0.46,
+    satin: true,
+    heightShade: [-2.2, 1.0, 0.74],
+    ao: { radius: 0.8, rays: 48, strength: 0.62 },
   },
   // Medevac Tender (the campaign's medic ship): command section forward on a braced neck, the hospital section, a
   // drive-through rescue bay, four canted engines aft. White on the hospital and bay sections, team colour on the nose
