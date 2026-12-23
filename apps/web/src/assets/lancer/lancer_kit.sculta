@@ -1,0 +1,65 @@
+# Lancer Corvette: the mechanical kit (turrets, engines, bow gun, sensors). Original model, built with Sculta
+# (https://github.com/wrong-nebula/sculta). The hull is sculpted in Blender by lancer_hull.py, which imports this kit and
+# seats every item on the hull's curved skin; see that file for the design and the rebuild commands.
+#
+# Each item is modelled at its own origin: +X forward (the way it fires or flies), Z up off the surface it sits on, in the
+# corvette's units (22 long; 1 unit is about 7 m). Parts are named <item>__<material>; the material names are the game's
+# (scultaFixed and friends in apps/web/src/shipAsset.ts).
+units("m")
+smooth(32)
+def rr(w, h, c, z=0) = [(-w+c, z-h), (w-c, z-h), (w, z-h+c), (w, z+h-c), (w-c, z+h), (-w+c, z+h), (-w, z+h-c), (-w, z-h+c)]
+
+# ── gun: twin broadside turret, a low sculpted cheek-plated housing on a barbette
+def ghouse(d=0) = loft([
+    (0.02, [(-0.40-d,-0.20-d), (-0.24,-0.33-d), (0.14,-0.33-d), (0.36+d,-0.19), (0.36+d,0.19), (0.14,0.33+d), (-0.24,0.33+d), (-0.40-d,0.20+d)]),
+    (0.12, [(-0.44-d,-0.21-d), (-0.26,-0.35-d), (0.12,-0.35-d), (0.38+d,-0.19), (0.38+d,0.19), (0.12,0.35+d), (-0.26,0.35+d), (-0.44-d,0.21+d)]),
+    (0.23, [(-0.40-d,-0.18-d), (-0.24,-0.28-d), (0.04,-0.27-d), (0.22+d,-0.15), (0.22+d,0.15), (0.04,0.27+d), (-0.24,0.28+d), (-0.40-d,0.18+d)]),
+    (0.30+d, [(-0.30,-0.12), (-0.20,-0.18), (-0.04,-0.17), (0.06,-0.10), (0.06,0.10), (-0.04,0.17), (-0.20,0.18), (-0.30,0.12)])])
+gun__hull_trim = ghouse() | cut(box(0.5, 0.09, 0.12, at=[(0.36, 0.115, 0.15), (0.36, -0.115, 0.15)])) | smooth(12)
+gun__team = ghouse(0.008) | intersect(box(0.07, 2, 2, at=(-0.17, 0, 0))) | smooth(12)
+gun__darksteel = cyl(0.36, 0.10, segs=16, at=(-0.03, 0, -0.03)) | add(cyl(0.30, 0.08, segs=16, at=(-0.03, 0, 0.03)))
+  | add(box(0.10, 0.16, 0.08, at=(-0.40, 0, 0.10)) | bevel(all, 0.02))
+  | add(box(0.12, 0.03, 0.05, at=[(-0.14, 0.10, 0.30), (-0.14, -0.10, 0.30)]))
+gun__gunmetal = cyl(0.042, 0.34, axis=x, segs=8, at=[(0.36, 0.115, 0.15), (0.36, -0.115, 0.15)])
+  | add(cyl(0.026, 0.86, axis=x, segs=7, at=[(0.80, 0.115, 0.15), (0.80, -0.115, 0.15)]))
+  | add(cyl(0.040, 0.13, axis=x, segs=8, at=[(1.20, 0.115, 0.15), (1.20, -0.115, 0.15)]))
+  | add(cyl(0.034, 0.04, axis=x, segs=7, at=[(0.62, 0.115, 0.15), (0.62, -0.115, 0.15), (0.72, 0.115, 0.15), (0.72, -0.115, 0.15)]))
+gun__laser = cyl(0.020, 0.02, axis=x, segs=8, at=[(1.27, 0.115, 0.15), (1.27, -0.115, 0.15)])
+gun__lens = sphere(0.030, segs=6, rings=4, at=(0.03, 0, 0.29))
+
+# ── pd: point-defence mount, a ball in a yoke with a stubby pair of barrels
+pd__darksteel = cyl(0.15, 0.06, segs=14, at=(0, 0, 0.01)) | add(box(0.12, 0.04, 0.18, at=[(0, 0.115, 0.11), (0, -0.115, 0.11)]) | bevel(vertical, 0.012))
+pd__steel = sphere(0.095, segs=10, rings=6, at=(0, 0, 0.15))
+pd__gunmetal = cyl(0.016, 0.34, axis=x, segs=8, at=[(0.20, 0.038, 0.16), (0.20, -0.038, 0.16)]) | add(cyl(0.024, 0.06, axis=x, segs=8, at=[(0.36, 0.038, 0.16), (0.36, -0.038, 0.16)]))
+pd__laser = cyl(0.012, 0.02, axis=x, segs=6, at=[(0.395, 0.038, 0.16), (0.395, -0.038, 0.16)])
+
+# ── eng: main engine. Flared, ribbed bell on -X, petals round the throat, stator vanes and a centre spike. Radius 0.6
+eng__gunmetal = revolve([(0,0), (0.50, 0.0), (0.58, 0.06), (0.56, 0.30), (0.50, 0.46), (0.53, 0.72), (0.60, 1.06), (0.625, 1.14), (0,1.14)], segs=20)
+  | cut(revolve([(0,0.1), (0.42, 0.1), (0.43, 0.46), (0.47, 0.72), (0.545, 1.00), (0.59, 1.16), (0,1.16)], segs=20)) | rot(0, -90, 0)
+eng__darksteel = union([box(0.74, 0.045, 0.085, at=(-0.78, 0, 0.60)) | rot(0, -7, 0) | rot(30*i, 0, 0) for i in range(12)])
+eng__steel = torus(0.56, 0.030, segs=20, rings=4) | rot(0, 90, 0) | move(-0.30, 0, 0) | add(torus(0.515, 0.022, segs=20, rings=4) | rot(0, 90, 0) | move(-0.50, 0, 0))
+  | add(cone(0.02, 0.17, 0.55, axis=x, segs=16, at=(-0.62, 0, 0)))
+eng__copper = union([box(0.10, 0.03, 0.34, at=(-0.42, 0, 0.27)) | rot(22.5 + 45*i, 0, 0) for i in range(8)])
+eng__glow = cyl(0.45, 0.04, axis=x, segs=20, at=(-0.56, 0, 0))
+
+# ── lance: the spinal gun slung under the prow, a coil-wrapped barrel in a split shroud
+lance__gunmetal = cyl(0.13, 1.5, axis=x, segs=18, at=(0.75, 0, 0)) | add(cyl(0.085, 2.0, axis=x, segs=16, at=(2.4, 0, 0)))
+  | add(cone(0.085, 0.15, 0.20, axis=x, segs=16, at=(3.45, 0, 0))) | cut(cyl(0.07, 0.5, axis=x, segs=14, at=(3.5, 0, 0)))
+lance__copper = cyl(0.165, 0.055, axis=x, segs=18, at=[(0.35 + 0.17*i, 0, 0) for i in range(7)])
+lance__steel = cyl(0.108, 0.05, axis=x, segs=16, at=[(1.75, 0, 0), (2.15, 0, 0), (2.55, 0, 0), (2.95, 0, 0)])
+  | add(union([box(1.5, 0.035, 0.05, at=(2.35, 0, 0.125)) | rot(120*i + 60, 0, 0) for i in range(3)]))
+lance__conduit = cyl(0.068, 0.03, axis=x, segs=14, at=(3.34, 0, 0)) | add(cyl(0.135, 0.05, axis=x, segs=18, at=[(0.435 + 0.17*i, 0, 0) for i in range(6)]))
+
+# ── dish: tracking dish on a yoke; mast: sensor mast; dock: airlock ring; pod: escape-pod hatch; rcs: thruster cluster
+dish__steel = revolve([(0,0), (0.12, 0.018), (0.22, 0.07), (0.28, 0.14), (0,0.14)], segs=14) | cut(revolve([(0,0.02), (0.11, 0.036), (0.20, 0.085), (0.265, 0.15), (0,0.15)], segs=14)) | rot(0, 50, 0) | move(0.02, 0, 0.17)
+  | add(cyl(0.010, 0.20, segs=6, at=(0, 0, 0.10)) | rot(0, 50, 0) | move(0.02, 0, 0.17))
+dish__gunmetal = cyl(0.07, 0.10, segs=12, at=(0, 0, 0.03)) | add(cyl(0.035, 0.20, segs=10, at=(0, 0, 0.12)))
+mast__gunmetal = cone(0.035, 0.012, 1.1, segs=8, at=(0, 0, 0.55)) | add(box(0.05, 0.42, 0.02, at=(0, 0, 0.62)) ) | add(box(0.04, 0.26, 0.018, at=(0, 0, 0.82)) )
+  | add(cyl(0.010, 0.22, segs=6, at=[(0, 0.20, 0.72), (0, -0.20, 0.72)]))
+mast__beacon = sphere(0.024, segs=5, rings=4, at=(0, 0, 1.11))
+dock__darksteel = pipe(0.24, 0.17, 0.09) | add(union([box(0.07, 0.07, 0.11, at=(0.225, 0, 0)) | bevel(all, 0.012) | rot(0, 0, 45*i) for i in range(8)]))
+dock__steel = cyl(0.175, 0.05, segs=20) | cut(box(0.4, 0.014, 0.1, at=(0, 0, 0.03))) | cut(box(0.014, 0.4, 0.1, at=(0, 0, 0.03)))
+pod__darksteel = pipe(0.105, 0.080, 0.05, segs=10)
+pod__warhead = sphere(0.080, segs=8, rings=4) | scale(1, 1, 0.45)
+rcs__darksteel = box(0.22, 0.16, 0.10) | bevel(all, 0.035)
+rcs__gunmetal = cone(0.020, 0.042, 0.06, segs=10, at=(0, 0, 0.075)) | add(cone(0.042, 0.020, 0.06, axis=x, segs=10, at=(-0.13, 0, 0.01))) | add(cone(0.020, 0.042, 0.06, axis=x, segs=10, at=(0.13, 0, 0.01)))

@@ -2,7 +2,7 @@
 //
 //   node apps/web/scripts/gen-hull-textures.mjs <ship> <ship.glb> <outDir> [--size 1024] [--preview preview.glb]
 //
-// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic.
+// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic, lancer, cutter.
 //
 // The "hull" primitive must carry TEXCOORD_0 (Sculta `unwrap()`). Every texel of the UV atlas is mapped
 // back to its 3D point on the hull, and the surface detail is computed procedurally in model space, so
@@ -35,7 +35,35 @@ const [ship, src, outDir] = args.filter((a, i) => !a.startsWith('--') && !args[i
 //   ao          { radius, rays, strength }: bake ambient occlusion by ray casting against every mesh in the GLB
 //   white       (x,y,z) → 1 for white paint inside a painted zone: no team colour (accent 0), not metallic, chips still
 //               show bare metal (the medic ship: a white hospital ship with team colour only on the nose and drive)
+//   vertexPaint take the paint zones from the hull's vertex colours instead of `paint` and `white`: red 1 = team colour,
+//               0 = bare silver; green 1 = gunmetal (the Lancer, painted plate by plate in Blender). Blue and alpha are
+//               the distance along and across each plate (÷ 16), so its panel lines follow the plate, not a straight grid
+//   satin       the bare gunmetal zone is dull instead of polished (for ships that are mostly bare: polished plates glitter)
+//   groove      width of the panel seams (default 0.014)
 const SHIPS = {
+  // Lancer Corvette (fleet battles): a silver capital ship with team colour on the plates that carry it. Scorch spreads
+  // from the two nacelle nozzles and the pair on the stern.
+  lancer: {
+    engines: [[-9.5, 0, 3.04], [-9.5, 0, -3.04], [-9.5, 0.12, 0.8], [-9.5, 0.12, -0.8]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 }, // no rim wear: the plates' own edges show the structure
+    vertexPaint: true,
+    groove: 0.016,
+    gunmetal: 0.5,
+    heightShade: [-2.0, 0.6, 0.72],
+    ao: { radius: 0.7, rays: 48, strength: 0.62 },
+  },
+  // Cutter Raider (fleet battles): bare gunmetal scales with blocks of team colour and honed silver claws. Scorch from
+  // the big stern engine and the two outriggers.
+  cutter: {
+    engines: [[-8.4, 0.1, 0], [-8.4, 0.1, 0.5], [-8.4, 0.1, -0.5], [-8.4, -0.42, 2.44], [-8.4, -0.42, -2.44]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.016,
+    gunmetal: 0.46,
+    satin: true,
+    heightShade: [-1.8, 0.8, 0.74],
+    ao: { radius: 0.7, rays: 48, strength: 0.62 },
+  },
   // Medevac Tender (the campaign's medic ship): command section forward on a braced neck, the hospital section, a
   // drive-through rescue bay, four canted engines aft. White on the hospital and bay sections, team colour on the nose
   // and the drive section, bare gunmetal on the neck. No rim wear (no thin wings); scorch spreads from the four nozzles.
@@ -130,10 +158,15 @@ const hullMat = gltf.materials.findIndex((m) => m.name === 'hull');
 const prim = gltf.meshes.flatMap((m) => m.primitives).find((p) => p.material === hullMat);
 if (!prim?.attributes.TEXCOORD_0) throw new Error('hull primitive has no UVs: unwrap() it in the Sculta script');
 const P = accessor(prim.attributes.POSITION), N = accessor(prim.attributes.NORMAL), UV = accessor(prim.attributes.TEXCOORD_0);
+const VC = cfg.vertexPaint ? accessor(prim.attributes.COLOR_0) : null; // paint zones, per vertex
+if (VC && gltf.accessors[prim.attributes.COLOR_0].componentType !== 5126) { const top = { 5123: 65535, 5121: 255 }[gltf.accessors[prim.attributes.COLOR_0].componentType]; VC.forEach((v, i) => { VC[i] = v / top; }); }
+const vcN = VC ? VC.length / (P.length / 3) : 0;
 const I = prim.indices !== undefined ? accessor(prim.indices) : Float64Array.from({ length: P.length / 3 }, (_, i) => i);
 
 // ---------- rasterise: texel -> model-space position + normal ----------
 const pos = new Float32Array(W * H * 3), nrm = new Float32Array(W * H * 3), filled = new Uint8Array(W * H);
+const zoneTeam = new Float32Array(W * H).fill(1), zoneBare = new Float32Array(W * H);
+const along = new Float32Array(VC ? W * H * 8 : 0); // per texel: plate coordinates s, t, then their gradients in model space
 for (let t = 0; t < I.length; t += 3) {
   const ids = [I[t], I[t + 1], I[t + 2]];
   const px = ids.map((i) => UV[i * 2] * W - 0.5), py = ids.map((i) => UV[i * 2 + 1] * H - 0.5);
@@ -141,6 +174,18 @@ for (let t = 0; t < I.length; t += 3) {
   if (Math.abs(area) < 1e-12) continue;
   const x0 = Math.max(0, Math.floor(Math.min(...px)) - 1), x1 = Math.min(W - 1, Math.ceil(Math.max(...px)) + 1);
   const y0 = Math.max(0, Math.floor(Math.min(...py)) - 1), y1 = Math.min(H - 1, Math.ceil(Math.max(...py)) + 1);
+  let grad = null;
+  if (VC) { // gradients of the plate coordinates over this triangle
+    const at = (k, a) => P[ids[k] * 3 + a], st = (k, c) => VC[ids[k] * vcN + 2 + c] * 16;
+    const e1 = [0, 1, 2].map((a) => at(1, a) - at(0, a)), e2 = [0, 1, 2].map((a) => at(2, a) - at(0, a));
+    const a11 = e1.reduce((q, v) => q + v * v, 0), a22 = e2.reduce((q, v) => q + v * v, 0), a12 = e1.reduce((q, v, a) => q + v * e2[a], 0);
+    const det = a11 * a22 - a12 * a12;
+    grad = [0, 1].flatMap((c) => {
+      const d1 = st(1, c) - st(0, c), d2 = st(2, c) - st(0, c);
+      const p = det > 1e-14 ? (d1 * a22 - d2 * a12) / det : 0, q = det > 1e-14 ? (d2 * a11 - d1 * a12) / det : 0;
+      return e1.map((v, a) => p * v + q * e2[a]);
+    });
+  }
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const w0 = ((px[1] - x) * (py[2] - y) - (px[2] - x) * (py[1] - y)) / area;
     const w1 = ((px[2] - x) * (py[0] - y) - (px[0] - x) * (py[2] - y)) / area;
@@ -151,6 +196,11 @@ for (let t = 0; t < I.length; t += 3) {
     for (let c = 0; c < 3; c++) {
       pos[o + c] = ws.reduce((s, w, k) => s + w * P[ids[k] * 3 + c], 0);
       nrm[o + c] = ws.reduce((s, w, k) => s + w * N[ids[k] * 3 + c], 0);
+    }
+    if (VC) { zoneTeam[y * W + x] = VC[ids[0] * vcN]; zoneBare[y * W + x] = VC[ids[0] * vcN + 1];
+      const q = (y * W + x) * 8;
+      for (let c = 0; c < 2; c++) along[q + c] = ws.reduce((v, w, k) => v + w * VC[ids[k] * vcN + 2 + c], 0) * 16;
+      along.set(grad, q + 2);
     }
     filled[y * W + x] = 1;
   }
@@ -262,7 +312,7 @@ function noise(x, y, z) {
 }
 const fbm = (x, y, z, oct = 4) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < oct; i++) { s += a * noise(x * f, y * f, z * f); f *= 2.03; a *= 0.5; } return s / (1 - 0.5 ** oct); };
 
-const ROW = 0.55, COL = 0.7, GROOVE = 0.014;
+const ROW = 0.55, COL = 0.7, GROOVE = cfg.groove ?? 0.014;
 /** Panel layout in plan view (X fore-aft, |Z| across, mirrored left/right): staggered rows of plates. */
 function panel(x, z) {
   const az = Math.abs(z);
@@ -280,6 +330,15 @@ function height(x, y, z) {
   return -(1 - smooth(0, GROOVE, p.d)) + 0.6 * (1 - smooth(0.006, 0.014, p.stud));
 }
 
+/** The same on a ship that carries plate coordinates: fine panels laid out along each armour plate. */
+function platePanel(s, t) {
+  const row = Math.floor(t / 0.31), rt = t - row * 0.31;
+  const len = 0.42 + 0.3 * hash3(row, 5, 2), so = s + hash3(row, 3, 7) * len, col = Math.floor(so / len), rs = so - col * len;
+  const dt = Math.min(rt, 0.31 - rt), ds = Math.min(rs, len - rs);
+  return { d: Math.min(dt, ds), id: hash3(row, col, 1), stud: Math.hypot(ds - 0.05, dt - 0.05) };
+}
+const relief = (p) => -(1 - smooth(0, GROOVE, p.d)) + 0.6 * (1 - smooth(0.006, 0.014, p.stud));
+
 const shade = new Float32Array(W * H), metal = new Float32Array(W * H), rough = new Float32Array(W * H), metalness = new Float32Array(W * H);
 const accent = new Float32Array(W * H); // 1 = team colour, 0 = silver (bare metal, or white paint)
 const outN = new Float32Array(W * H * 3);
@@ -289,8 +348,9 @@ for (let i = 0; i < W * H; i++) {
   let nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2];
   const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
 
-  const p = panel(x, z);
-  const groove = 1 - smooth(0, GROOVE, p.d);
+  const ps = VC ? along[i * 8] : 0, pt = VC ? along[i * 8 + 1] : 0;
+  const p = VC ? platePanel(ps, pt) : panel(x, z);
+  const groove = (VC ? 0.6 : 1) * (1 - smooth(0, GROOVE, p.d));
   const grime = fbm(x * 2.2, y * 2.2, z * 2.2);
   const streak = fbm(x * 0.7, y * 5, z * 9, 3); // stretched fore-aft: dirt dragged back along the hull
   const near = Math.min(...cfg.engines.map((e) => Math.hypot(x - e[0], y - e[1], z - e[2])));
@@ -311,19 +371,25 @@ for (let i = 0; i < W * H; i++) {
   s *= 1 - (cfg.dark?.(x, y, z) ?? 0);     // shadowed recesses (intake walls)
   s *= ao[i];                              // baked ambient occlusion
   if (cfg.heightShade) { const [h0, h1, lo] = cfg.heightShade; s *= lo + (1 - lo) * smooth(h0, h1, y); }
-  const painted = cfg.paint ? cfg.paint(x, y, z) : 1;
+  const painted = VC ? (zoneBare[i] > 0.5 ? 0 : 1) : cfg.paint ? cfg.paint(x, y, z) : 1;
   if (!painted) s *= cfg.gunmetal ?? 0.45;  // bare gunmetal zone: dark, no team paint
   shade[i] = s;
   metal[i] = painted ? chip * (1 - scorch) : 1;
-  accent[i] = painted && cfg.white?.(x, y, z) ? 0 : 1 - metal[i];
+  accent[i] = painted && (VC ? zoneTeam[i] < 0.5 : cfg.white?.(x, y, z)) ? 0 : 1 - metal[i];
   rough[i] = Math.min(1, 0.38 + (p.id - 0.5) * 0.1 + 0.18 * grime + 0.25 * groove + 0.35 * scorch - 0.15 * metal[i]);
   metalness[i] = 0.25 + 0.65 * metal[i];
+  if (cfg.satin && !painted) { rough[i] = Math.min(1, rough[i] + 0.27); metalness[i] = 0.55; }
 
   // perturb the normal by the gradient of the height field, projected onto the surface
   const eps = 0.004, k = 0.006;
-  const gx = (height(x + eps, y, z) - height(x - eps, y, z)) / (2 * eps);
-  const gy = (height(x, y + eps, z) - height(x, y - eps, z)) / (2 * eps);
-  const gz = (height(x, y, z + eps) - height(x, y, z - eps)) / (2 * eps);
+  let gx = (height(x + eps, y, z) - height(x - eps, y, z)) / (2 * eps);
+  let gy = (height(x, y + eps, z) - height(x, y - eps, z)) / (2 * eps);
+  let gz = (height(x, y, z + eps) - height(x, y, z - eps)) / (2 * eps);
+  if (VC) {
+    const hs = (relief(platePanel(ps + eps, pt)) - relief(platePanel(ps - eps, pt))) / (2 * eps);
+    const ht = (relief(platePanel(ps, pt + eps)) - relief(platePanel(ps, pt - eps))) / (2 * eps);
+    [gx, gy, gz] = [0, 1, 2].map((a) => hs * along[i * 8 + 2 + a] + ht * along[i * 8 + 5 + a]);
+  }
   const gn = gx * nx + gy * ny + gz * nz;
   let qx = nx - k * (gx - gn * nx), qy = ny - k * (gy - gn * ny), qz = nz - k * (gz - gn * nz);
   const ql = Math.hypot(qx, qy, qz); qx /= ql; qy /= ql; qz /= ql;
@@ -411,6 +477,7 @@ if (PREVIEW) {
     g.textures.push({ source: g.images.length - 1, sampler: 0 });
     parts.push(pad(img)); offset += pad(img).length;
   }
+  for (const mesh of g.meshes) for (const pr of mesh.primitives) delete pr.attributes.COLOR_0; // paint zones, not a colour
   const m = g.materials[hullMat];
   m.pbrMetallicRoughness = { baseColorFactor: [1, 1, 1, 1], baseColorTexture: { index: 0 }, metallicRoughnessTexture: { index: 1 }, metallicFactor: 1, roughnessFactor: 1 };
   const newBin = Buffer.concat(parts);
