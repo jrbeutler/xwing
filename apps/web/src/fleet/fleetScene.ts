@@ -1,4 +1,4 @@
-// Three.js view of a fleet battle: the table (6'×3' or smaller), capital ships on their bases with hull zones and shields,
+// Three.js view of a fleet battle: open space, capital ships with hull zones and shields, the tactical map,
 // arcs, the maneuver tool, and the animations for moves and shots. No rules: it draws what the engine says.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -9,16 +9,16 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  BASES, DEPLOY_ZONE, FLEET_SHIPS, RANGE, SPEED_SEGMENT, SQUADRON_RADIUS, YAW_CLICK, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
+  DEPLOY_ZONE, FLEET_SHIPS, RANGE, SPEED_SEGMENT, SQUADRON_RADIUS, YAW_CLICK, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
   shipHull,
 } from '@xw/fleet';
-import type { Pose, Vec2 } from '@xw/core';
+import { pointInPolygon, type Pose, type Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
 import type { RadialItem } from '../scene';
 import { ION, SHOT_TIMING, ShotFx } from '../shotFx';
 import type { ShotLook } from '@xw/engine';
-import { GHOST_BLUE, bakeBoardTexture, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
+import { GHOST_BLUE, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
 /** Set the table size before building a FleetScene (one battle at a time). */
@@ -28,13 +28,8 @@ export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** Laser colours by side, as in the squadron game: red for the first player, green for the second. */
 const LASER: Record<string, number> = { p1: 0xff4d4d, p2: 0x52ff7a };
 const SHIP_HEIGHT = 14;
-/**
- * How long a hull's model is drawn, in mm, from its story length. Like tabletop miniatures the models overhang their
- * bases (the rules still measure from the bases, drawn underneath). Sizes follow the story lengths, squeezed (power
- * 0.7) so they fit the table: a 150 m corvette is 142 mm (2× its base) and an 800 m dreadnought about 3.2 times
- * that, where the true ratio is 5.3.
- */
-export const modelLength = (d: FleetShipDef) => 142 * (d.lengthM / 150) ** 0.7;
+/** How long a hull's model is drawn: exactly the space the rules give it, so what you see is what collides. */
+export const modelLength = (d: FleetShipDef) => d.footprint.l;
 
 /** Register the fleet hulls' library models, sized to their bases. */
 let modelsReady: Promise<unknown> | null = null;
@@ -190,11 +185,30 @@ function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number,
 /** Whether the bases (plate, zone lines, outline) are drawn: off unless turned on; the shield bubbles show the zones. */
 export const basesShown = () => { try { return localStorage.getItem('xw-fleet-bases') === 'on'; } catch { return false; } };
 
+/** Distance from a point to a polygon's edge; 0 inside it. */
+function gapTo(p: Vec2, poly: Vec2[]) {
+  if (pointInPolygon(p, poly)) return 0;
+  return Math.min(...poly.map((a, i) => {
+    const b = poly[(i + 1) % poly.length], dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+  }));
+}
+/** Where a range ends at an angle off the bow, measured from the edge of the zone that fires that way, as the rules do. */
+function reachPoint(s: FleetShip, a: number, range: number, zone?: Zone): Vec2 {
+  const { arcs } = defOf(s), off = Math.abs(a);
+  const poly = zonePolygon(s, s.pose, zone ?? (off <= arcs.front ? 'front' : off >= Math.PI - arcs.rear ? 'rear' : a > 0 ? 'left' : 'right'));
+  const at = (d: number) => ({ x: s.pose.x + Math.cos(s.pose.h + a) * d, y: s.pose.y + Math.sin(s.pose.h + a) * d });
+  let lo = 0, hi = range + baseOf(s).l;
+  for (let k = 0; k < 16; k++) { const mid = (lo + hi) / 2; if (gapTo(at(mid), poly) < range + 0.01) lo = mid; else hi = mid; }
+  return at(lo);
+}
+
 export class FleetScene {
   renderer = new THREE.WebGLRenderer({ antialias: true });
   labels = new CSS2DRenderer();
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(42, 1, 10, 9000);
+  camera = new THREE.PerspectiveCamera(42, 1, 10, 30000);
   controls: OrbitControls;
   private composer: EffectComposer;
   private sky = buildSky();
@@ -223,6 +237,8 @@ export class FleetScene {
   onBoardHover: ((p: Vec2) => void) | null = null;
   private obstacleGroup = new THREE.Group();
   private zoneGroup = new THREE.Group();
+  private edgeGroup = new THREE.Group();
+  private tacGroup = new THREE.Group();
   /** A tap on empty table (board coordinates); when `boardFirst`, any tap goes here before ships. */
   onBoard: ((p: Vec2) => void) | null = null;
   boardFirst = false;
@@ -250,7 +266,7 @@ export class FleetScene {
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = 1.42;
     this.controls.minDistance = 120;
-    this.controls.maxDistance = 3200;
+    this.controls.maxDistance = 14000;
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.screenSpacePanning = false;
@@ -263,14 +279,15 @@ export class FleetScene {
     const rim = new THREE.DirectionalLight(0x6f8cff, 0.9);
     rim.position.set(600, 300, -700);
     this.scene.add(rim);
-    this.buildTable();
+    this.sky.scale.setScalar(4);
+    this.buildDust();
     for (let k = 0; k < 4; k++) {
       const l = new THREE.PointLight(0xffffff, 0, 900, 1.6);
       this.scene.add(l);
       this.flashes.push(l);
     }
     this.shotFx = new ShotFx(this.fx, (ms, fn) => this.frames(ms, fn), (at, c, p, ms) => this.flash(at, c, p, ms), 2.6);
-    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.overlay, this.rulerGroup, this.ghost, this.fx, this.chips);
+    this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.edgeGroup, this.tacGroup, this.overlay, this.rulerGroup, this.ghost, this.fx, this.chips);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
@@ -315,26 +332,28 @@ export class FleetScene {
     this.camera.updateProjectionMatrix();
   };
 
-  /** Follow the action (glide to each ship as it activates, film attacks) or keep the whole table in view. */
-  camMode: 'follow' | 'overview' = 'follow';
+  /** Follow the action (glide to each ship as it activates, film attacks) or stay on the tactical map. */
+  camMode: 'follow' | 'tactical' = 'follow';
 
-  /** The whole table in view from the near edge (player 1's side), at a low angle. */
+  /** Every unit still fighting in view: from straight above on the tactical map, otherwise at an angle. */
   overview(animate = false) {
     const aspect = this.camera.aspect || 1.6;
-    const fov = (this.camera.fov * Math.PI) / 180;
-    // Fit the table's width (and depth) with some margin.
-    const distW = (W * 0.6) / (Math.tan(fov / 2) * aspect);
-    const distH = (H * 0.5) / Math.tan(fov / 2);
-    // A wide screen keeps a panel on the right: shift the table left of it.
-    const wide = this.host.clientWidth > 900;
-    const d = Math.max(distW, distH) * (wide ? 1.1 : 1);
-    const shift = wide ? W * 0.11 : 0;
-    // Portrait phones keep a panel along the bottom: fit tighter (a pinch shows the rest) and aim low so the
-    // table sits above the panel.
-    const portrait = aspect < 1;
-    const dd = portrait ? d * 0.78 : d;
-    const target = new THREE.Vector3(shift, 0, portrait ? H * 0.42 : 60);
-    const pos = new THREE.Vector3(shift, dd * 0.7, dd * 0.72 + (portrait ? H * 0.42 - 60 : 0));
+    const tan = Math.tan((this.camera.fov * Math.PI) / 360);
+    const units: Unit[] = [...this.shipsForPick, ...this.squadronsForPick];
+    const xs = units.length ? units.map((u) => u.pose.x) : [W * 0.2, W * 0.8], ys = units.length ? units.map((u) => u.pose.y) : [H * 0.1, H * 0.9];
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const w = Math.max(900, x1 - x0 + 520), h = Math.max(800, y1 - y0 + 520);
+    // Panels cover the right of a wide screen and the bottom of a phone: fit into what's left and shift to match.
+    const wide = this.host.clientWidth > 900, portrait = aspect < 1;
+    const useW = wide ? 0.7 : 1, useH = portrait ? 0.38 : 0.74;
+    // The top bar covers a strip above and the log or panel the bottom: the middle of what's free, from the top.
+    const midH = (portrait ? 0.12 : 0.07) + useH / 2;
+    const top = this.camMode === 'tactical';
+    const d = Math.max(w / (2 * tan * aspect * useW), h / (2 * tan * useH) * (top ? 1 : 0.85));
+    const target = toV3((x0 + x1) / 2, (y0 + y1) / 2);
+    target.x += d * tan * aspect * (1 - useW);
+    target.z += d * tan * (1 - 2 * midH);
+    const pos = target.clone().add(top ? new THREE.Vector3(0, d, d * 0.001) : new THREE.Vector3(0, d * 0.78, d * 0.62));
     return animate ? this.glide(pos, target, 700) : (this.controls.target.copy(target), this.camera.position.copy(pos), this.controls.update(), Promise.resolve());
   }
 
@@ -400,19 +419,74 @@ export class FleetScene {
     });
   }
 
-  private buildTable() {
-    const map = bakeBoardTexture(this.renderer, 3, 1024, W / H);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0.1, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.6 }));
-    board.rotation.x = -Math.PI / 2;
-    this.scene.add(board);
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 50, 14, H + 50), new THREE.MeshStandardMaterial({ color: 0x0b111d, metalness: 0.6, roughness: 0.5 }));
-    slab.position.y = -10;
-    this.scene.add(slab);
-    this.scene.add(lineLoop([{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }], 0.6, 0x3d5a8a, 0.9));
-    // Deployment edges in the team colours.
-    for (const [y0, y1, c] of [[0, 4, TEAM.p1], [H - 4, H, TEAM.p2]] as const) {
-      this.scene.add(flatShape([{ x: 0, y: y0 }, { x: W, y: y0 }, { x: W, y: y1 }, { x: 0, y: y1 }], 0.5, new THREE.MeshBasicMaterial({ color: hot(c, 1.4) })));
+  /** Faint dust through the battle, so movement and depth read in open space. */
+  private buildDust() {
+    const n = 900, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) pos.set([(Math.random() - 0.5) * W * 1.8, -40 - Math.random() * 700, (Math.random() - 0.5) * H * 1.8], i * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x8fb0e0, size: 5, map: glowTexture(), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })));
+  }
+
+  /** The edge of the field of battle: unseen until a move comes near it (amber) or crosses it (red). */
+  showEdge(state: 'near' | 'out' | null) {
+    for (const c of [...this.edgeGroup.children]) { c.removeFromParent(); (c as THREE.Mesh).geometry?.dispose(); }
+    if (!state) return;
+    const color = state === 'out' ? 0xff5a5a : 0xffc24a;
+    const loop = [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }];
+    this.edgeGroup.add(lineLoop(loop, 1, color, 0.9));
+    const D = 60;
+    for (const [x0, y0, x1, y1] of [[-D, -D, W + D, 0], [-D, H, W + D, H + D], [-D, 0, 0, H], [W, 0, W + D, H]]) {
+      this.edgeGroup.add(flatShape([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], 0.5, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, depthWrite: false })));
     }
+  }
+
+  /**
+   * The tactical map's drawings: each ship's outline and heading, where each enemy could be after its next move, and
+   * range bands around the ship being planned. Null clears them.
+   */
+  showTactical(units: { ship: FleetShip; reach: Vec2[] | null; focus: boolean }[] | null) {
+    for (const c of [...this.tacGroup.children]) {
+      if (c instanceof CSS2DObject) c.element.remove();
+      else (c as THREE.Mesh).geometry?.dispose();
+      c.removeFromParent();
+    }
+    this.host.classList.toggle('tactical', !!units);
+    for (const { ship, reach, focus } of units ?? []) {
+      const color = TEAM[ship.owner] ?? 0xffffff;
+      this.tacGroup.add(lineLoop(shipPolygon(ship, ship.pose), 3, color, 1));
+      const { l } = baseOf(ship);
+      const at = (d: number) => toV3(ship.pose.x + Math.cos(ship.pose.h) * d, ship.pose.y + Math.sin(ship.pose.h) * d, 3);
+      this.tacGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([at(l / 2), at(l / 2 + 90)]), new THREE.LineBasicMaterial({ color })));
+      if (reach && reach.length >= 3) {
+        this.tacGroup.add(flatShape(reach, 0.8, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.12, depthWrite: false })));
+        this.tacGroup.add(lineLoop(reach, 1, color, 0.6));
+      }
+      if (!focus) continue;
+      const def = defOf(ship);
+      for (const [r, op, name] of [[RANGE.close, 0.75, 'close'], [RANGE.medium, 0.5, 'medium'], [RANGE.long, 0.35, 'long']] as const) {
+        const at = (a: number) => reachPoint(ship, a, r), p0 = at(0.35), tag = label('fl-range', name);
+        tag.position.copy(toV3(p0.x, p0.y, 1.2));
+        this.tacGroup.add(tag);
+        const ring = Array.from({ length: 120 }, (_, i) => at((i / 120) * Math.PI * 2 - Math.PI));
+        this.tacGroup.add(lineLoop(ring, 1.2, 0xcfe3ff, op));
+      }
+      for (const a of [def.arcs.front, -def.arcs.front, Math.PI - def.arcs.rear, def.arcs.rear - Math.PI]) {
+        const end = reachPoint(ship, a, RANGE.long);
+        this.tacGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([toV3(ship.pose.x, ship.pose.y, 1.2), toV3(end.x, end.y, 1.2)]),
+          new THREE.LineBasicMaterial({ color: 0xcfe3ff, transparent: true, opacity: 0.35 })));
+      }
+    }
+  }
+
+  /** A ship leaves the battle: it burns away along its heading and is gone. */
+  async retreat(id: string) {
+    const v = this.views.get(id);
+    if (!v) return;
+    v.root.userData.dying = true;
+    const p0 = v.root.position.clone(), h = v.root.rotation.y;
+    await this.frames(1300, (t) => { const d = t * t * t * 2600; v.root.position.set(p0.x + Math.cos(h) * d, p0.y, p0.z - Math.sin(h) * d); });
+    this.removeView(id);
   }
 
   // ---------------- ships ----------------
@@ -423,7 +497,8 @@ export class FleetScene {
     for (const s of ships) {
       let v = this.views.get(s.id);
       if (s.destroyed) {
-        if (v && !v.root.userData.dying) this.removeView(s.id);
+        // A retreating ship stays until `retreat` has flown it away.
+        if (v && !v.root.userData.dying && !s.retreated) this.removeView(s.id);
         continue;
       }
       if (!v) v = this.addView(s);
@@ -930,15 +1005,10 @@ export class FleetScene {
   /** A zone's arc fanned out to long range, banded close / medium / long. */
   showArc(s: FleetShip, zone: Zone) {
     const [a1, a2] = arcAngles(defOf(s), zone);
-    const { l } = baseOf(s);
     const bands: [number, number, number][] = [[0, RANGE.close, 0.16], [RANGE.close, RANGE.medium, 0.1], [RANGE.medium, RANGE.long, 0.06]];
     for (const [r0, r1, op] of bands) {
-      const geo = new THREE.RingGeometry(r0 + l / 3, r1 + l / 3, 48, 1, a1, a2 - a1);
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: TEAM[s.owner], transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide }));
-      m.rotation.x = -Math.PI / 2;
-      m.rotation.z = s.pose.h;
-      m.position.copy(toV3(s.pose.x, s.pose.y, 0.4));
-      this.overlay.add(m);
+      const edge = (r: number) => Array.from({ length: 49 }, (_, i) => reachPoint(s, a1 + ((a2 - a1) * i) / 48, r, zone));
+      this.overlay.add(flatShape([...edge(r1), ...edge(r0).reverse()], 0.4, new THREE.MeshBasicMaterial({ color: TEAM[s.owner], transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })));
     }
     this.highlightZone(s, zone, TEAM[s.owner], 0.45);
   }
@@ -973,20 +1043,19 @@ export class FleetScene {
   // ---------------- the maneuver tool ----------------
 
   /**
-   * The maneuver tool laid on the table from the ship's bow, as on the tabletop: one segment per point of speed,
+   * The planned course from the ship's middle: one segment per point of speed,
    * bent at each numbered joint by its clicks. Faint whiskers at each joint show how far it may bend (`limits`).
-   * Red when the move ends off the table or on another ship.
+   * Red when the move leaves the battle or ends on another ship.
    */
   showRuler(s: FleetShip, clicks: number[], limits: number[], bad = false) {
     this.clearRuler();
-    const { l } = BASES[defOf(s).size];
     // Amber, so it stands out against the blue ship models and the blue ghost.
     const col = bad ? 0xff5a5a : 0xffc24a;
     // Drawn over everything: ship models overhang their bases and would hide the tool.
     const strip = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
     const lineMat = (opacity: number) => new THREE.LineBasicMaterial({ color: col, transparent: true, opacity, depthTest: false, depthWrite: false });
     let h = s.pose.h;
-    let f = { x: s.pose.x + Math.cos(h) * l / 2, y: s.pose.y + Math.sin(h) * l / 2 };
+    let f = { x: s.pose.x, y: s.pose.y };
     const half = 9;
     clicks.forEach((c, j) => {
       // How far this joint may bend, either way, from the heading it comes in on.
@@ -1090,7 +1159,7 @@ export class FleetScene {
     }
     for (const s of this.shipsForPick) {
       const d = Math.hypot(s.pose.x - p.x, s.pose.y - p.y);
-      const reach = Math.max(this.views.get(s.id)?.reach ?? 0, BASES[defOf(s).size].l * 0.6, 30);
+      const reach = Math.max(baseOf(s).l * 0.6, 30);
       if (d < reach && d < bd + reach) { bd = d; best = s.id; }
     }
     return best;

@@ -4,7 +4,7 @@ import { gearBadge, gearChip, gearTag, hasGlyph } from '../src/fleet/gearIcons';
 import { chosenPoints, fitChoice, randomFleet, removeShip, type FleetChoice } from '../src/fleet/fleetChoice';
 
 const choice = (): FleetChoice => ({
-  versus: 'ai', budget: 250, table: '6x3', obstacles: true, deploy: true,
+  versus: 'ai', budget: 250, table: 'standard', obstacles: true, deploy: true,
   fleets: { p1: ['bastion', 'lancer', 'lancer'], p2: ['tyrant'] }, squadrons: { p1: [], p2: [] },
   upgrades: { p1: [['armor-belt'], [], ['flank-shields']], p2: [[]] }, commanders: { p1: { id: 'voss', ship: 1 }, p2: null },
 });

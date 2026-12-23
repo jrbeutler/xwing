@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASES, FACES, FLEET_SHIPS, MEAN_DAMAGE, SPEED_SEGMENT, TABLE, ZONES, apply, attackOptions, createFleetGame, fleetDecide,
-  legalManeuver, maneuverOptions, measure, resolveDefense, resolveManeuver, shipById, suggestDefense, targetPoint,
+  FACES, FLEET_SHIPS, MEAN_DAMAGE, SPEED_SEGMENT, TABLE, ZONES, apply, attackOptions, createFleetGame, fleetDecide,
+  legalManeuver, maneuverOptions, measure, pointsScored, resolveDefense, resolveManeuver, shipById, suggestDefense, targetPoint,
   toolPath, zonePolygon, viewFor, applyRepairs, suggestRepair, type AttackInProgress, type Command, type FleetShip, type FleetState,
 } from '../src';
 import { pointInPolygon } from '@xw/core';
@@ -41,11 +41,11 @@ function place(s: FleetState, id: string, x: number, y: number, h: number) {
 }
 
 describe('hull zones', () => {
-  it('the four zones split the base, and each targeting point is inside its zone', () => {
+  it('the four zones split the hull, and each targeting point is inside its zone', () => {
     for (const def of Object.values(FLEET_SHIPS)) {
       const ship = { typeId: def.id };
       const pose = { x: 500, y: 400, h: 0.7 };
-      const b = BASES[def.size];
+      const b = def.footprint;
       const total = ZONES.reduce((a, z) => a + area(zonePolygon(ship, pose, z)), 0);
       expect(total).toBeCloseTo(b.w * b.l, 3);
       for (const z of ZONES) expect(pointInPolygon(targetPoint(ship, pose, z), zonePolygon(ship, pose, z))).toBe(true);
@@ -70,12 +70,12 @@ describe('hull zones', () => {
   it('range bands set the dice: long red only, close every colour', () => {
     const s = game(['bastion'], ['tyrant']);
     const a = place(s, 'p1-0', 900, 200, Math.PI / 2);
-    const lg = { 'p2-0': 200 + 64.5 + 250 + 64.5 }; // front edges ~250 apart: long range
+    const lg = { 'p2-0': 200 + 159 + 450 + 178.5 }; // bows 450 apart: long range
     place(s, 'p2-0', 900, lg['p2-0'], -Math.PI / 2);
     let opt = attackOptions(s, a).find((o) => o.from === 'front' && o.zone === 'front')!;
     expect(opt.range).toBe('long');
     expect(opt.pool).toEqual({ red: 4 });
-    place(s, 'p2-0', 900, 200 + 129 + 60, -Math.PI / 2);
+    place(s, 'p2-0', 900, 200 + 159 + 100 + 178.5, -Math.PI / 2);
     opt = attackOptions(s, a).find((o) => o.from === 'front' && o.zone === 'front')!;
     expect(opt.range).toBe('close');
     expect(opt.pool).toEqual({ red: 4, blue: 2 });
@@ -84,8 +84,8 @@ describe('hull zones', () => {
   it('a third ship across the line of sight obstructs: one die fewer', () => {
     const s = game(['bastion', 'lancer'], ['tyrant']);
     const a = place(s, 'p1-0', 900, 200, Math.PI / 2);
-    place(s, 'p2-0', 900, 520, -Math.PI / 2);
-    place(s, 'p1-1', 900, 360, 0);
+    place(s, 'p2-0', 900, 937, -Math.PI / 2);
+    place(s, 'p1-1', 900, 559, 0);
     const opt = attackOptions(s, a).find((o) => o.from === 'front' && o.zone === 'front' && o.target === 'p2-0')!;
     expect(opt.obstructed).toBe(true);
     expect(opt.pool).toEqual({ red: 3 });
@@ -144,13 +144,15 @@ describe('movement', () => {
     expect(s.log.some((e) => e.type === 'collision')).toBe(true);
   });
 
-  it('a ship that ends off the table is destroyed', () => {
+  it('a ship that leaves the battle retreats: out of the fight, for half its points', () => {
     let s = game(['warden', 'warden'], ['marauder']);
     place(s, 'p1-0', 900, TABLE.h - 60, Math.PI / 2);
     s = activate(s, 'p1-0');
     if (s.pending?.kind === 'attack') s = apply(s, { type: 'endAttacks', player: 'p1' });
     s = apply(s, { type: 'maneuver', player: 'p1', speed: 2, clicks: [0, 0] });
-    expect(shipById(s, 'p1-0').destroyed).toBe(true);
+    expect(shipById(s, 'p1-0')).toMatchObject({ destroyed: true, retreated: true });
+    expect(s.log.some((e) => e.type === 'retreated')).toBe(true);
+    expect(pointsScored(shipById(s, 'p1-0'))).toBe(FLEET_SHIPS.warden.points / 2);
   });
 });
 
@@ -194,7 +196,7 @@ describe('defense tokens', () => {
   it('a spent ready token is exhausted, an exhausted one discarded, and a locked one cannot be spent', () => {
     let s = game(['bastion'], ['tyrant'], 3);
     place(s, 'p1-0', 900, 200, Math.PI / 2);
-    place(s, 'p2-0', 900, 200 + 129 + 60, -Math.PI / 2);
+    place(s, 'p2-0', 900, 200 + 159 + 100 + 178.5, -Math.PI / 2);
     shipById(s, 'p2-0').tokens = [{ kind: 'brace', state: 'exhausted' }, { kind: 'redirect', state: 'ready' }];
     s = activate(s, 'p1-0');
     s = apply(s, { type: 'attack', player: 'p1', from: 'front', target: 'p2-0', zone: 'front' });
@@ -216,12 +218,12 @@ describe('battles', () => {
     return s;
   };
 
-  it('AI against AI plays to a result within six rounds', () => {
+  it('AI against AI plays to a result within eight rounds', () => {
     const results: string[] = [];
     for (let seed = 1; seed <= 6; seed++) {
       const s = play(seed, ['bastion', 'lancer'], ['tyrant', 'cutter']);
       expect(s.phase).toBe('over');
-      expect(s.round).toBeLessThanOrEqual(6);
+      expect(s.round).toBeLessThanOrEqual(8);
       expect(s.result).not.toBeNull();
       results.push(`${s.result!.winner} ${JSON.stringify(s.result!.score)}`);
       // Ships attacked: somebody took damage.
@@ -305,7 +307,7 @@ describe('command dials', () => {
   it('Concentrate Fire: the dial adds a die of a colour in the pool, the token rerolls one', () => {
     let s = game(['bastion'], ['tyrant'], 3, 'concentrate');
     place(s, 'p1-0', 900, 200, Math.PI / 2);
-    place(s, 'p2-0', 900, 200 + 129 + 60, -Math.PI / 2);
+    place(s, 'p2-0', 900, 200 + 159 + 100 + 178.5, -Math.PI / 2);
     shipById(s, 'p1-0').commandTokens = ['concentrate'];
     s = apply(s, { type: 'activate', player: 'p1', shipId: 'p1-0' });
     expect(s.pending?.kind).toBe('attack'); // can't bank a second Concentrate: spent at once
@@ -566,10 +568,10 @@ describe('obstacles and deployment', () => {
   });
 
   it('an obstacle across the line of fire obstructs it', () => {
-    const block = [{ x: 860, y: 320 }, { x: 940, y: 320 }, { x: 940, y: 340 }, { x: 860, y: 340 }];
+    const block = [{ x: 860, y: 520 }, { x: 940, y: 520 }, { x: 940, y: 540 }, { x: 860, y: 540 }];
     const s = setDials(createFleetGame({ seed: 3, players, fleets: { p1: ['bastion'], p2: ['tyrant'] }, obstacles: [{ id: 'o0', kind: 'debris', polygon: block }] }));
     const b = place(s, 'p1-0', 900, 200, Math.PI / 2);
-    place(s, 'p2-0', 900, 470, -Math.PI / 2);
+    place(s, 'p2-0', 900, 937, -Math.PI / 2);
     const opt = attackOptions(s, b).find((o) => o.from === 'front' && o.zone === 'front')!;
     expect(opt.obstructed).toBe(true);
   });
@@ -580,7 +582,7 @@ describe('obstacles and deployment', () => {
     expect(s.phase).toBe('deploy');
     expect(s.pending).toEqual({ kind: 'deploy', player: 'p1', unitId: 'p1-0' });
     expect(() => apply(s, { type: 'deploy', player: 'p1', unitId: 'p1-0', x: 900, y: 600 })).toThrow(); // outside the zone
-    s = apply(s, { type: 'deploy', player: 'p1', unitId: 'p1-0', x: 500, y: 150, speed: 1 });
+    s = apply(s, { type: 'deploy', player: 'p1', unitId: 'p1-0', x: 500, y: 260, speed: 1 });
     expect(shipById(s, 'p1-0').speed).toBe(1);
     expect(s.pending).toMatchObject({ kind: 'deploy', player: 'p2', unitId: 'p2-0' });
     s = apply(s, fleetDecide(s));

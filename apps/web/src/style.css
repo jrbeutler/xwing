@@ -740,6 +740,9 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 /* labels on the table */
 .fl-anchor { pointer-events: none; }
 .fl-anchor .fl-label { transform: translateY(-34px); }
+/* From above, the name plate sits beside the ship, not on it. */
+.tactical .label { translate: calc(50% + 26px) 0; }
+.fl-range { font-size: 10px; color: #cfe3ff; opacity: .75; text-shadow: 0 0 4px #000, 0 0 4px #000; pointer-events: none; }
 .fl-label { font-size: 11px; padding: 2px 6px; border-radius: 5px; background: rgba(5, 8, 15, .78); border: 1px solid var(--line); white-space: nowrap; pointer-events: none; display: flex; gap: 6px; align-items: center; }
 .fl-label.p1 b { color: var(--p1); } .fl-label.p2 b { color: var(--p2); }
 .fl-label.active { border-color: var(--accent); box-shadow: 0 0 8px rgba(124, 240, 197, .4); }

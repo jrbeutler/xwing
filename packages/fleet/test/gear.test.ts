@@ -139,7 +139,7 @@ describe('commanders', () => {
     const flag = shipById(s, 'p1-0');
     expect(shipPoints(flag)).toBe(FLEET_SHIPS.warden.points + COMMANDERS.voss.points);
     expect(shipPoints(shipById(s, 'p1-1'))).toBe(FLEET_SHIPS.lancer.points);
-    // Fly the flagship off the table.
+    // Fly the flagship out of the battle: a retreat gives up half.
     s = play(s, (x) => x.pending?.kind === 'activate' && x.pending.player === 'p1');
     const f = shipById(s, 'p1-0');
     f.pose = { x: 900, y: 30, h: -Math.PI / 2 };
@@ -147,7 +147,7 @@ describe('commanders', () => {
     s = play(s, (x) => x.pending?.kind === 'maneuver');
     s = apply(s, { type: 'maneuver', player: 'p1', speed: f.speed, clicks: Array(f.speed).fill(0) });
     expect(shipById(s, 'p1-0').destroyed).toBe(true);
-    expect(pointsScored(shipById(s, 'p1-0'))).toBe(FLEET_SHIPS.warden.points + COMMANDERS.voss.points);
+    expect(pointsScored(shipById(s, 'p1-0'))).toBe(Math.floor((FLEET_SHIPS.warden.points + COMMANDERS.voss.points) / 2));
     expect(shipById(s, 'p1-1').commander).toBeNull();
     expect(nav(shipById(s, 'p1-1'), false).speed).toBe(0);
     expect(s.log.some((e) => e.type === 'commanderLost' && e.commander === 'voss')).toBe(true);

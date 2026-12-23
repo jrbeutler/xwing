@@ -1,42 +1,39 @@
 // Fleet content: the table, rulers, dice and hulls. Placeholder universe, like the squadron game's content;
 // lengths start from the physical rulers and are tuned in play (docs/FLEET.md, Scale and table).
-import type { BaseSize, DamageCardDef, DieColor, Face, FleetShipDef, RangeBand, SquadronDef } from './types';
+import type { DamageCardDef, DieColor, Face, FleetShipDef, RangeBand, SquadronDef } from './types';
 
-export const TABLE = { w: 1829, h: 914 };
-/** Table sizes a battle can use: the full 6'×3', or smaller tables for smaller fleets. */
+/**
+ * The field of battle: open space with an invisible edge. Not a tabletop: lengths are game units (1 unit is drawn as
+ * 1 mm), chosen so fleets start well apart and have rounds of approach before anyone is close.
+ */
 export const TABLE_SIZES = {
-  '6x3': { w: 1829, h: 914, label: "6' × 3'" },
-  '4x3': { w: 1219, h: 914, label: "4' × 3'" },
-  '3x3': { w: 914, h: 914, label: "3' × 3'" },
+  small: { w: 2400, h: 2000, label: 'Close quarters' },
+  standard: { w: 3200, h: 2600, label: 'Open space' },
+  large: { w: 4000, h: 2800, label: 'Deep space' },
 } as const;
 export type TableSize = keyof typeof TABLE_SIZES;
-/** Base footprints, width (across) × length (along the heading). */
-export const BASES: Record<BaseSize, { w: number; l: number }> = {
-  small: { w: 43, l: 71 },
-  medium: { w: 63, l: 102 },
-  large: { w: 77, l: 129 },
-};
+export const TABLE = { w: TABLE_SIZES.standard.w, h: TABLE_SIZES.standard.h };
 /** Upper edge of each range band, measured zone to zone. */
-export const RANGE: Record<RangeBand, number> = { close: 123, medium: 187, long: 305 };
+export const RANGE: Record<RangeBand, number> = { close: 246, medium: 374, long: 610 };
 export const RANGE_ORDER: readonly RangeBand[] = ['close', 'medium', 'long'];
-/** Squadron movement and engagement: distance bands 1-5, measured base edge to base edge. */
-export const DISTANCE = [0, 83, 122, 186, 236, 305];
-/** A squadron's round base. */
-export const SQUADRON_RADIUS = 17.5;
-/** How far a ship's Squadron order reaches (base to base): close to medium range. */
-export const COMMAND_REACH = 187;
+/** Squadron movement and engagement: distance bands 1-5, measured edge to edge. */
+export const DISTANCE = [0, 130, 195, 300, 380, 490];
+/** The space a squadron takes up. */
+export const SQUADRON_RADIUS = 24;
+/** How far a ship's Squadron order reaches (hull to squadron): close to medium range. */
+export const COMMAND_REACH = 374;
 /** Which dice roll at each range. */
 export const DICE_AT: Record<RangeBand, readonly DieColor[]> = {
   close: ['red', 'blue', 'black'], medium: ['red', 'blue'], long: ['red'],
 };
 /** Length of one speed segment of the maneuver tool, and one yaw click. */
-export const SPEED_SEGMENT = 70;
+export const SPEED_SEGMENT = 105;
 export const YAW_CLICK = Math.PI / 8;
 /** How far from its home edge a ship deploys (its centre), and the rounds in a battle. */
-export const DEPLOY_DEPTH = 150;
+export const DEPLOY_DEPTH = 260;
 /** Each player's deployment zone: this far in from their own edge (whole bases inside it). */
-export const DEPLOY_ZONE = 300;
-export const MAX_ROUNDS = 6;
+export const DEPLOY_ZONE = 520;
+export const MAX_ROUNDS = 8;
 
 export const FACES: Record<DieColor, readonly Face[]> = {
   red: ['blank', 'blank', 'hit', 'hit', 'crit', 'crit', 'acc', 'hit2'],
@@ -51,7 +48,7 @@ const deg = (d: number) => (d * Math.PI) / 180;
 export const FLEET_SHIPS: Record<string, FleetShipDef> = {
   // ---- Coalition: fast, shielded, long-range ----
   lancer: {
-    id: 'lancer', name: 'Lancer Corvette', role: 'Fast escort, guns on the sides', faction: 'coalition', size: 'small', lengthM: 150,
+    id: 'lancer', name: 'Lancer Corvette', role: 'Fast escort, guns on the sides', faction: 'coalition', size: 'small', footprint: { l: 142, w: 52 }, lengthM: 150,
     points: 42, hull: 5, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 2], [0, 1, 2], [0, 1, 1, 2]],
     zones: {
@@ -64,7 +61,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['evade', 'evade', 'redirect'], arcs: { front: deg(42), rear: deg(48) }, model: 'cruiser-1',
   },
   warden: {
-    id: 'warden', name: 'Warden Frigate', role: 'Steady line ship, strong broadsides', faction: 'coalition', size: 'medium', lengthM: 300,
+    id: 'warden', name: 'Warden Frigate', role: 'Steady line ship, strong broadsides', faction: 'coalition', size: 'medium', footprint: { l: 208, w: 76 }, lengthM: 300,
     points: 66, hull: 6, command: 2, squadron: 2, engineering: 4,
     speedChart: [[2], [1, 1], [0, 1, 1]],
     zones: {
@@ -77,7 +74,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['brace', 'redirect', 'evade'], arcs: { front: deg(48), rear: deg(46) }, model: 'cruiser-3',
   },
   bastion: {
-    id: 'bastion', name: 'Bastion Cruiser', role: 'Flagship, heavy shields and long guns', faction: 'coalition', size: 'large', lengthM: 650,
+    id: 'bastion', name: 'Bastion Cruiser', role: 'Flagship, heavy shields and long guns', faction: 'coalition', size: 'large', footprint: { l: 318, w: 118 }, lengthM: 650,
     points: 104, hull: 10, command: 3, squadron: 3, engineering: 6,
     speedChart: [[1], [0, 1], [0, 1, 1]],
     zones: {
@@ -91,20 +88,20 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
   },
   // ---- Syndicate: tough hulls, brawlers that want close range ----
   cutter: {
-    id: 'cutter', name: 'Cutter Raider', role: 'Fast brawler, hits hard up close', faction: 'syndicate', size: 'small', lengthM: 140,
-    points: 42, hull: 5, command: 1, squadron: 1, engineering: 2,
+    id: 'cutter', name: 'Cutter Raider', role: 'Fast brawler, hits hard up close', faction: 'syndicate', size: 'small', footprint: { l: 137, w: 62 }, lengthM: 140,
+    points: 42, hull: 6, command: 1, squadron: 1, engineering: 2,
     speedChart: [[2], [1, 1], [0, 1, 2], [0, 1, 1, 1]],
     zones: {
-      front: { shields: 2, dice: { blue: 1, black: 3 } },
-      left: { shields: 1, dice: { blue: 1, black: 2 } },
-      right: { shields: 1, dice: { blue: 1, black: 2 } },
+      front: { shields: 3, dice: { blue: 1, black: 3 } },
+      left: { shields: 2, dice: { blue: 1, black: 2 } },
+      right: { shields: 2, dice: { blue: 1, black: 2 } },
       rear: { shields: 1, dice: { black: 1 } },
     },
     antiSquadron: { blue: 1 },
     defense: ['evade', 'brace'], arcs: { front: deg(45), rear: deg(45) }, model: 'destroyer-1',
   },
   marauder: {
-    id: 'marauder', name: 'Marauder Gunship', role: 'Armoured gunship, a heavy bow', faction: 'syndicate', size: 'medium', lengthM: 280,
+    id: 'marauder', name: 'Marauder Gunship', role: 'Armoured gunship, a heavy bow', faction: 'syndicate', size: 'medium', footprint: { l: 200, w: 62 }, lengthM: 280,
     points: 58, hull: 7, command: 2, squadron: 1, engineering: 3,
     speedChart: [[2], [1, 1], [0, 1, 1]],
     zones: {
@@ -117,7 +114,7 @@ export const FLEET_SHIPS: Record<string, FleetShipDef> = {
     defense: ['brace', 'redirect'], arcs: { front: deg(50), rear: deg(45) }, model: 'destroyer-2',
   },
   tyrant: {
-    id: 'tyrant', name: 'Tyrant Dreadnought', role: 'Flagship, a wall of guns at the bow', faction: 'syndicate', size: 'large', lengthM: 800,
+    id: 'tyrant', name: 'Tyrant Dreadnought', role: 'Flagship, a wall of guns at the bow', faction: 'syndicate', size: 'large', footprint: { l: 357, w: 110 }, lengthM: 800,
     points: 112, hull: 10, command: 3, squadron: 2, engineering: 4,
     speedChart: [[1], [0, 1], [0, 1, 1]],
     zones: {

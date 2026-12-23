@@ -1,4 +1,4 @@
-// Fleet engine types. Units are millimetres and radians on a 1829 × 914 mm table, with the same conventions
+// Fleet engine types. Units are millimetres and radians on the battlefield (3200 × 2600 by default), with the same conventions
 // as the squadron engine (docs/DESIGN.md, Coordinate conventions): origin bottom-left, +y towards player 2,
 // forward = (cos h, sin h).
 import type { Polygon, Pose } from '@xw/core';
@@ -34,6 +34,8 @@ export interface FleetShipDef {
   role: string;
   faction: Faction;
   size: BaseSize;
+  /** The space the hull takes up, length by width: the model is drawn to it, and collisions and ranges use it. */
+  footprint: { l: number; w: number };
   /** Story length in metres: the hull's true size, shared with the squadron game. Models are drawn from it. */
   lengthM: number;
   points: number;
@@ -174,6 +176,8 @@ export interface FleetShip {
   flagship: boolean;
   activated: boolean;
   destroyed: boolean;
+  /** Left the field of battle: out of the fight (`destroyed` is set too), but it only gives up half its points. */
+  retreated?: boolean;
 }
 
 /**
@@ -289,6 +293,7 @@ export type FleetEvent =
       shields: Partial<Record<Zone, number>>;
       hull: number;
     }
+  | { type: 'retreated'; shipId: string }
   | { type: 'moved'; shipId: string; speed: number; clicks: number[]; path: Pose[]; final: Pose; shortened: number; offTable: boolean }
   | { type: 'collision'; shipId: string; other: string }
   | { type: 'destroyed'; shipId: string }
@@ -298,7 +303,7 @@ export interface Table { w: number; h: number }
 
 export interface FleetState {
   rng: number;
-  /** The table, in mm (6'×3' by default). */
+  /** The battlefield, in mm. */
   table: Table;
   round: number;
   maxRounds: number;
@@ -348,7 +353,7 @@ export interface FleetSetup {
   commanders?: Record<PlayerId, { id: string; ship: number } | null>;
   /** Each player's squadrons, by type id; placed just ahead of their ships. */
   squadrons?: Record<PlayerId, string[]>;
-  /** The table, in mm (default 6'×3'). */
+  /** The battlefield, in mm (standard size by default). */
   table?: Table;
   /** Obstacles: true for a random set (from the seed), or a given list. Default none. */
   obstacles?: boolean | FleetObstacle[];

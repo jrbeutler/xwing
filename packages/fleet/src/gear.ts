@@ -1,7 +1,7 @@
 // Fleet gear: ship upgrades and commanders, as data. What each one does is a list of effects (FleetEffect in
 // types.ts), read in one place (effects.ts); the rules never check for an upgrade or commander by id.
 import type { Faction, FleetCommanderDef, FleetUpgradeDef, FleetUpgradeSlot } from './types';
-import { FLEET_SHIPS } from './content';
+import { COMMAND_REACH, FLEET_SHIPS, RANGE } from './content';
 
 export const UPGRADE_SLOTS: readonly FleetUpgradeSlot[] = ['officer', 'gunnery', 'weapon', 'hangar', 'systems'];
 
@@ -41,7 +41,7 @@ const upgrades: FleetUpgradeDef[] = [
   { id: 'hangar-crews', name: 'Hangar Crews', slot: 'hangar', points: 4, text: 'Carrying out a Squadron order sends one more squadron. Tokens still send one.',
     effects: [{ kind: 'stat', stat: 'squadron', delta: 1 }] },
   { id: 'relay-antennas', name: 'Relay Antennas', slot: 'hangar', points: 3, text: 'Squadron orders reach as far as long-range guns.',
-    effects: [{ kind: 'stat', stat: 'reach', delta: 118 }] },
+    effects: [{ kind: 'stat', stat: 'reach', delta: RANGE.long - COMMAND_REACH }] },
   { id: 'strike-coordinator', name: 'Strike Coordinator', slot: 'hangar', points: 5, text: 'Squadrons this ship orders into action attack with one more gun.',
     effects: [{ kind: 'squadronDice', add: { blue: 1 } }] },
   // ---- systems ----

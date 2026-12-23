@@ -180,8 +180,8 @@ export function resolveSquadronDefense(q: FleetSquadron, atk: AttackInProgress, 
 
 /** Where a player's squadrons start: a row just ahead of their ships. */
 export function squadronDeployPoses(count: number, home: 'near' | 'far', table: Table = TABLE): Pose[] {
-  const gap = Math.min(60, (table.w - 80) / Math.max(1, count));
-  const y = DEPLOY_DEPTH + 120;
+  const gap = Math.min(110, (table.w - 80) / Math.max(1, count));
+  const y = DEPLOY_DEPTH + 215;
   return Array.from({ length: count }, (_, i) => {
     const x = table.w / 2 + (i - (count - 1) / 2) * gap;
     return home === 'near' ? { x, y, h: Math.PI / 2 } : { x: table.w - x, y: table.h - y, h: -Math.PI / 2 };

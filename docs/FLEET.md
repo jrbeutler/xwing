@@ -25,6 +25,8 @@ Decisions so far:
 
 ## Scale and table
 
+> The tabletop sizes below were the starting point. **As built: open space** replaces them.
+
 | | Value |
 |---|---|
 | Table | 1829 × 914 mm (6'×3'), the long edges are the players' home edges |
@@ -545,6 +547,24 @@ so it gets a scale factor in content.
 - **Client**: slots and commander in the fleet builder (`fleetChoice.ts` holds the saved setup), random fleets with
   gear, chips on the ship card and in the orders and move panels, gear named in odds and the log, and banners.
   Icons are in `gearIcons.ts`. The Fleet Academy has no gear.
+
+## As built: open space
+
+At tabletop scale the fleets were about 100 mm apart by the end of round 2, with models up to 460 mm long: too
+cramped to read or plan. This is a video game, so the battle no longer keeps tabletop measurements.
+
+- **Battlefield** (`TABLE_SIZES`): Close quarters 2400×2000, Open space 3200×2600 (default), Deep space 4000×2800.
+  Battles last 8 rounds.
+- **Ranges** doubled (close 246, medium 374, long 610); a point of speed is 105 (was 70).
+- **Hull footprints** (`FleetShipDef.footprint`) replace the bases: rules, collisions and models share one size.
+  The largest ships are drawn smaller. Ships move about their middle.
+- **Retreat**: a ship whose middle leaves the field is out of the battle, for half its points. A commander aboard is lost.
+- **AI**: each ship closes to the range where its guns do best (`preferredRange`) and avoids crowding other hulls.
+- **View**: no board, only space. The edge shows only when a planned move ends near it or beyond it.
+- **Tactical map** (top bar): straight down, with hull outlines, everywhere each enemy could end its next move,
+  and the chosen ship's ranges and arcs, measured from its hull zones as the rules do.
+- **Balance**: the Cutter has hull 6 and one more shield at the front and sides, for the longer approach.
+  AI battles are close to even overall, but single matchups and field sizes still lean either way.
 
 ## Fleet Academy (the tutorial)
 

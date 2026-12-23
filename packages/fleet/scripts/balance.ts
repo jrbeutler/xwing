@@ -1,11 +1,11 @@
 // Fleet balance by simulation: AI against AI across faction matchups (each one from both seats), reporting
 // how often each hull is destroyed, how many points it gives away on average, and wins by faction.
 //
-//   npx vite-node packages/fleet/scripts/balance.ts -- [games per matchup] [6x3|4x3|3x3]
+//   npx vite-node packages/fleet/scripts/balance.ts -- [games per matchup] [small|standard|large]
 import { apply, createFleetGame, defOf, fleetDecide, pointsScored, TABLE_SIZES, type TableSize } from '../src/index';
 
 const games = Number(process.argv.slice(2).find((a) => /^\d+$/.test(a)) ?? 12);
-const size = (process.argv.slice(2).find((a) => a in TABLE_SIZES) ?? '6x3') as TableSize;
+const size = (process.argv.slice(2).find((a) => a in TABLE_SIZES) ?? 'standard') as TableSize;
 const table = { w: TABLE_SIZES[size].w, h: TABLE_SIZES[size].h };
 const players = [{ id: 'p1', name: 'A', faction: 'coalition' as const }, { id: 'p2', name: 'B', faction: 'syndicate' as const }];
 const matchups = [['bastion,lancer', 'tyrant,cutter'], ['warden,lancer,lancer', 'marauder,cutter,cutter'], ['bastion,warden', 'tyrant,marauder']];
@@ -33,5 +33,5 @@ for (const [t, k] of Object.entries(stats)) {
   console.log(`${t.padEnd(9)} ${String(defOf({ typeId: t }).points).padStart(4)} pts  destroyed ${(k.dead / k.n * 100).toFixed(0).padStart(3)}%  gives away ${(k.given / k.n).toFixed(1)}`);
 }
 console.log(wins);
-console.log('ships lost off the table', offTable, 'collisions', collisions);
+console.log('ships retreated', offTable, 'collisions', collisions);
 console.log(cmds);

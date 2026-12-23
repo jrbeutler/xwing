@@ -28,7 +28,7 @@ export const shipById = (s: FleetState, id: string) => {
 
 /** Where a player's ships start: spread along their home edge, facing the enemy. */
 export function deployPoses(count: number, home: 'near' | 'far', table: Table = TABLE) {
-  const gap = Math.min(340, table.w / (count + 0.5));
+  const gap = Math.min(560, table.w / (count + 0.5));
   return Array.from({ length: count }, (_, i) => {
     const x = table.w / 2 + (i - (count - 1) / 2) * gap;
     return home === 'near' ? { x, y: DEPLOY_DEPTH, h: Math.PI / 2 } : { x: table.w - x, y: table.h - DEPLOY_DEPTH, h: -Math.PI / 2 };
@@ -231,7 +231,7 @@ type Pose = FleetShip['pose'];
 
 /**
  * Where a maneuver ends. If the ship would overlap another, the tool is shortened a speed at a time (same
- * clicks) until it doesn't; the ship it first overlapped is reported. A ship that ends off the table is lost.
+ * clicks) until it doesn't; the ship it first overlapped is reported. A ship that ends outside the field retreats.
  */
 export function resolveManeuver(s: FleetState, ship: FleetShip, clicks: number[]): Movement {
   const others = liveShips(s).filter((o) => o.id !== ship.id);
@@ -250,6 +250,18 @@ function destroy(s: FleetState, ship: FleetShip | FleetSquadron) {
   if (ship.destroyed) return;
   ship.destroyed = true;
   s.log.push({ type: 'destroyed', shipId: ship.id });
+  loseCommander(s, ship);
+}
+
+/** A ship leaves the field of battle: it's out of the fight, with its commander if it's the flagship. */
+function retreat(s: FleetState, ship: FleetShip) {
+  if (ship.destroyed) return;
+  ship.destroyed = ship.retreated = true;
+  s.log.push({ type: 'retreated', shipId: ship.id });
+  loseCommander(s, ship);
+}
+
+function loseCommander(s: FleetState, ship: FleetShip | FleetSquadron) {
   // The flagship takes its commander with it: the rest of the fleet fights on without them.
   if ('shields' in ship && ship.flagship && ship.commander) {
     for (const o of s.ships) if (o.owner === ship.owner && o.id !== ship.id) o.commander = null;
@@ -268,6 +280,7 @@ function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number, c
 /** Points a ship gives its enemy: all of them destroyed, half (rounded down) once it has lost half its hull. Squadrons: only destroyed. */
 export function pointsScored(sh: FleetShip | FleetSquadron): number {
   if (!('shields' in sh)) return sh.destroyed ? sqDefOf(sh).points : 0;
+  if (sh.retreated) return Math.floor(shipPoints(sh) / 2);
   if (sh.destroyed) return shipPoints(sh);
   return sh.damage * 2 >= shipHull(sh) ? Math.floor(shipPoints(sh) / 2) : 0;
 }
@@ -712,7 +725,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
         damageHull(s, ship, 1);
         damageHull(s, other, 1);
       }
-      if (mv.offTable) destroy(s, ship);
+      if (mv.offTable) retreat(s, ship);
       else {
         for (const m of displaceSquadrons(s, ship)) s.log.push({ type: 'squadronMoved', squadronId: m.id, from: m.from, to: m.to });
         if (!ship.destroyed) obstacleEffects(s, ship);
