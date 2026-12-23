@@ -53,6 +53,11 @@ import wardenDetail from './assets/warden/warden_hull_detail.png?url';
 import wardenAccent from './assets/warden/warden_hull_accent.png?url';
 import wardenOrm from './assets/warden/warden_hull_orm.png?url';
 import wardenNormal from './assets/warden/warden_hull_normal.png?url';
+import bastionUrl from './assets/bastion/bastion.bin?url';
+import bastionDetail from './assets/bastion/bastion_hull_detail.png?url';
+import bastionAccent from './assets/bastion/bastion_hull_accent.png?url';
+import bastionOrm from './assets/bastion/bastion_hull_orm.png?url';
+import bastionNormal from './assets/bastion/bastion_hull_normal.png?url';
 import marauderUrl from './assets/marauder/marauder.bin?url';
 import marauderDetail from './assets/marauder/marauder_hull_detail.png?url';
 import marauderAccent from './assets/marauder/marauder_hull_accent.png?url';
@@ -448,8 +453,16 @@ const loadWarden = () => loadScultaShip(null, 'fleet-warden',
 const loadMarauder = () => loadScultaShip(null, 'fleet-marauder',
   { model: marauderUrl, detail: marauderDetail, accent: marauderAccent, orm: marauderOrm, normal: marauderNormal }, enginesAcross([-0.095, 0.095]));
 
+/**
+ * The Bastion Cruiser (fleet battles): the Coalition's flagship, a star fort. A spearhead bow with the siege guns, a slim
+ * keep through a great launch ring (the fighter bay: open wells spanned by energy fields), a citadel and spires. Made like
+ * the Lancer (bastion_hull.py, bastion_kit.sculta, and the Lancer's and Warden's kits); baked 318 units long.
+ */
+const loadBastion = () => loadScultaShip(null, 'fleet-bastion',
+  { model: bastionUrl, detail: bastionDetail, accent: bastionAccent, orm: bastionOrm, normal: bastionNormal }, enginesAcross([-0.065, 0.065]));
+
 /** Fleet hulls with a model of their own, by fleet ship id; the rest use the library. */
-const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden, marauder: loadMarauder };
+const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden, marauder: loadMarauder, bastion: loadBastion };
 /** Register a fleet hull's model as `fleet-<id>`: its own, or (without one, or if it fails to load) the library's. */
 export async function loadFleetModel(id: string, libraryId: string, length: number) {
   try { if (fleetModels[id]) return await fleetModels[id](); } catch (e) { console.warn(`the ${id}'s model failed to load; using the library's`, e); }

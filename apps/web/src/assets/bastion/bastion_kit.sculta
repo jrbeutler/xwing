@@ -1,0 +1,33 @@
+# Bastion Cruiser: the parts of its mechanical kit that the Lancer's and Warden's kits don't have (siege turret, shield
+# projector). Original model, built with Sculta (https://github.com/wrong-nebula/sculta). bastion_hull.py
+# loads this together with ../lancer/lancer_kit.sculta and ../warden/warden_kit.sculta and seats the parts on the hull.
+#
+# Each item is modelled at its own origin: +X forward (the way it fires or flies), Z up off the surface it sits on, at the
+# Lancer's scale (1 unit is about 6.5 mm on the table). Parts are named <item>__<material>, the game's material names.
+units("m")
+smooth(30)
+
+# ── siege: the long guns, a stepped, faceted citadel turret with two very long barrels
+def sh(d=0) = loft([
+    (0.00, [(-1.10-d,-0.55), (-0.75,-0.90-d), (0.40,-0.92-d), (0.95+d,-0.58), (0.95+d,0.58), (0.40,0.92+d), (-0.75,0.90+d), (-1.10-d,0.55)]),
+    (0.26, [(-1.18-d,-0.58), (-0.80,-0.96-d), (0.38,-0.98-d), (1.02+d,-0.60), (1.02+d,0.60), (0.38,0.98+d), (-0.80,0.96+d), (-1.18-d,0.58)]),
+    (0.56, [(-1.02-d,-0.46), (-0.70,-0.76-d), (0.12,-0.74-d), (0.52+d,-0.48), (0.52+d,0.48), (0.12,0.74+d), (-0.70,0.76+d), (-1.02-d,0.46)]),
+    (0.70+d, [(-0.84,-0.32), (-0.62,-0.52), (-0.14,-0.48), (0.08,-0.32), (0.08,0.32), (-0.14,0.48), (-0.62,0.52), (-0.84,0.32)])])
+siege__hull_trim = sh() | cut(box(1.1, 0.24, 0.28, at=[(0.92, 0.30, 0.32), (0.92, -0.30, 0.32)])) | smooth(12)
+siege__team = sh(0.012) | intersect(box(0.16, 4, 4, at=(-0.46, 0, 0))) | smooth(12)
+siege__darksteel = cyl(0.94, 0.20, segs=24, at=(-0.06, 0, -0.06)) | add(box(0.30, 0.80, 0.26, at=(-1.08, 0, 0.26)) | bevel(vertical, 0.05))
+  | add(box(0.14, 1.62, 0.10, at=(-0.52, 0, 0.74))) | add(box(0.40, 0.12, 0.12, at=[(-0.30, 0.28, 0.72), (-0.30, -0.28, 0.72)]))
+siege__gunmetal = cyl(0.118, 1.10, axis=x, segs=12, at=[(1.20, 0.30, 0.32), (1.20, -0.30, 0.32)])
+  | add(cyl(0.074, 2.70, axis=x, segs=10, at=[(2.70, 0.30, 0.32), (2.70, -0.30, 0.32)]))
+  | add(cyl(0.112, 0.34, axis=x, segs=12, at=[(4.02, 0.30, 0.32), (4.02, -0.30, 0.32)]))
+siege__steel = cyl(0.134, 0.07, axis=x, segs=12, at=[(1.30 + 0.17*(i%3), 0.30 - 0.60*floor(i/3), 0.32) for i in range(6)])
+  | add(cyl(0.094, 0.07, axis=x, segs=10, at=[(2.3, 0.30, 0.32), (2.3, -0.30, 0.32), (3.1, 0.30, 0.32), (3.1, -0.30, 0.32)]))
+siege__conduit = box(0.90, 0.030, 0.030, at=[(2.70, 0.30, 0.410), (2.70, -0.30, 0.410)])
+siege__laser = cyl(0.064, 0.02, axis=x, segs=8, at=[(4.195, 0.30, 0.32), (4.195, -0.30, 0.32)])
+siege__lens = sphere(0.055, segs=6, rings=4, at=[(-0.46, 0.80, 0.75), (-0.46, -0.80, 0.75)])
+
+# ── aegis: shield projector, a glowing dome caged in ribs on a stepped base
+aegis__darksteel = cyl(0.98, 0.18, segs=24, at=(0, 0, 0.02)) | add(cyl(0.80, 0.16, segs=24, at=(0, 0, 0.16)))
+aegis__conduit = sphere(0.62, segs=14, rings=8, at=(0, 0, 0.20)) | cut(box(3, 3, 2, at=(0, 0, -0.84)))
+aegis__steel = union([arc_tube(center=(0, 0, 0.20), rx=0.68, rz=0.68, start=-90, end=90, r=0.045, segs=10) | rot(0, 0, 60*i) for i in range(3)]) | cut(box(3, 3, 2, at=(0, 0, -0.84)))
+aegis__hull_trim = pipe(0.92, 0.74, 0.12, segs=24) | move(0, 0, 0.22) | add(cyl(0.16, 0.10, segs=12, at=(0, 0, 0.90)))
