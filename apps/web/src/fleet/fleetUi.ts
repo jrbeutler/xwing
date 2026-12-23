@@ -1,7 +1,7 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
 import {
-  ADJACENT, BASES, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
+  COMMANDERS, FLEET_UPGRADES, baseEngineering, commandersOf, fleetEffects, maxShields, shipHull, shipPoints, slotsOf, tokenLimit, upgradesFor, ADJACENT, BASES, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   maneuverOptions, legalManeuver, MAX_CLICKS, SPEED_SEGMENT, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
@@ -12,6 +12,8 @@ import { ask } from '../dialog';
 import { ICONS } from '../icons';
 import type { RadialItem } from '../scene';
 import { handoff, hideHandoff } from '../handoff';
+import { SIDE_FACTION, chosenPoints, loadChoice, randomFleet, removeShip, saveChoice, type FleetChoice } from './fleetChoice';
+import { SLOT_NAME, gearBadge, gearChip, gearIcon, gearName, gearTag } from './gearIcons';
 import { LESSONS, academyDone, markLesson, type CoachOn, type Lesson } from './academy';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -71,7 +73,6 @@ const KEYWORD_HELP: Record<Keyword, string> = {
   heavy: 'Heavy: doesn\'t tie up enemy squadrons.',
 };
 const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicate: 'Syndicate' };
-const KEY = 'xw-fleet-setup';
 
 /**
  * Each die as a weapon, drawn with the squadron game's effects: red dice are turbolasers, blue dice ion cannons,
@@ -126,61 +127,6 @@ function wireHelp(root: HTMLElement, scene: FleetScene) {
   });
 }
 
-interface FleetChoice {
-  versus: 'ai' | 'human'; budget: number; table: TableSize;
-  fleets: Record<'p1' | 'p2', string[]>; squadrons: Record<'p1' | 'p2', string[]>;
-  /** Asteroids, debris and a station on the table; players place their own units before the battle. */
-  obstacles: boolean; deploy: boolean;
-}
-
-function loadChoice(): FleetChoice {
-  try {
-    const c = JSON.parse(localStorage.getItem(KEY) ?? '') as FleetChoice;
-    if (c && c.fleets?.p1 && c.fleets?.p2) {
-      c.fleets.p1 = c.fleets.p1.filter((t) => FLEET_SHIPS[t]);
-      c.fleets.p2 = c.fleets.p2.filter((t) => FLEET_SHIPS[t]);
-      if (!TABLE_SIZES[c.table]) c.table = '6x3';
-      c.squadrons = { p1: (c.squadrons?.p1 ?? []).filter((t) => SQUADRONS[t]), p2: (c.squadrons?.p2 ?? []).filter((t) => SQUADRONS[t]) };
-      c.obstacles ??= true;
-      c.deploy ??= true;
-      return c;
-    }
-  } catch { /* none saved */ }
-  return { versus: 'ai', budget: 250, table: '6x3', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq'] }, obstacles: true, deploy: true };
-}
-const saveChoice = (c: FleetChoice) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } };
-const fleetPoints = (types: string[], sq: string[] = []) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0) + sq.reduce((a, t) => a + SQUADRONS[t].points, 0);
-
-/** A random fleet for a faction within a budget: two or three ships, the biggest first. */
-/** A random fleet within a budget: two or three ships (biggest first), and squadrons with about a quarter of the points. */
-export function randomFleet(faction: Faction, budget: number): { ships: string[]; squadrons: string[] } {
-  const hulls = shipsOf(faction), wings = squadronsOf(faction);
-  const shipBudget = Math.round(budget * 0.75);
-  let ships: string[] = [hulls[0].id];
-  for (let tries = 0; tries < 40; tries++) {
-    const out: string[] = [];
-    let left = shipBudget;
-    for (let i = 0; i < 4; i++) {
-      const fit = hulls.filter((h) => h.points <= left);
-      if (!fit.length) break;
-      const h = fit[Math.floor(Math.random() * fit.length)];
-      out.push(h.id);
-      left -= h.points;
-    }
-    if (out.length >= 2 && left < 45) { ships = out.sort((x, y) => FLEET_SHIPS[y].points - FLEET_SHIPS[x].points); break; }
-  }
-  const squadrons: string[] = [];
-  let left = budget - fleetPoints(ships);
-  for (let i = 0; i < 8; i++) {
-    const fit = wings.filter((w) => w.points <= left);
-    if (!fit.length) break;
-    const w = fit[Math.floor(Math.random() * fit.length)];
-    squadrons.push(w.id);
-    left -= w.points;
-  }
-  return { ships, squadrons };
-}
-
 /** Guns by reach: long-range turbolasers fire at any range, medium batteries at medium or close, close-range guns only up close. */
 const GUN_NAME: Record<DieColor, string> = { red: 'long', blue: 'medium', black: 'close' };
 const gunsHtml = (p: DicePool) => (['red', 'blue', 'black'] as DieColor[]).filter((c) => p[c])
@@ -199,9 +145,33 @@ export function openFleet(back: () => void) {
   root.className = 'menu-screen';
   document.body.appendChild(root);
 
+  /** The open gear list, by its key ("p1:0:officer", "p1:commander"), so a redraw keeps it open. */
+  let openPick: string | null = null;
+  /** A slot: what's in it, or a list of what fits. */
+  const slotPick = (key: string, label: string, current: string | null, options: { id: string; name: string; points: number; text: string }[], room: number) => {
+    const now = current ? options.find((o) => o.id === current) : undefined;
+    const left = room + (now?.points ?? 0);
+    return `<details class="upick fl-pickslot" data-pick="${key}" ${openPick === key ? 'open' : ''}>
+      <summary class="slot pick${now ? ' filled' : ''}">${now ? `${gearBadge(now.id)} ${esc(now.name)} <em>${now.points}</em>` : `+ ${label}`}</summary>
+      <ul>${now ? `<li><button class="upick-opt" data-fit="${key}:"><span><b>None</b><small>Take ${esc(now.name)} off</small></span></button></li>` : ''}
+      ${options.map((o) => `<li><button class="upick-opt${o.points > left ? ' dear' : ''}${o === now ? ' on' : ''}" data-fit="${key}:${o.id}" ${o.points > left ? 'disabled' : ''}>
+        ${gearBadge(o.id)}<span><b>${esc(o.name)}</b> <em>${o.points}</em><small>${esc(o.text)}</small></span></button></li>`).join('')}</ul></details>`;
+  };
+  /** The commander, and each ship with its upgrade slots. */
+  const gearHtml = (pid: 'p1' | 'p2', faction: Faction, room: number) => {
+    const list = choice.fleets[pid], lead = choice.commanders[pid];
+    if (!list.length) return '';
+    const names = list.map((t, i) => { const n = FLEET_SHIPS[t].name; return list.filter((x) => x === t).length > 1 ? `${n} ${list.slice(0, i + 1).filter((x) => x === t).length}` : n; });
+    return `<div class="fl-group">Commander and upgrades <small>the commander helps every ship until the flagship is lost</small></div>
+      <div class="fl-fit"><div class="fl-fit-name"><b>Commander</b>${lead && list.length > 1 ? `<label class="hint">aboard <select data-flag="${pid}">${names.map((n, i) => `<option value="${i}" ${i === lead.ship ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}</div>
+        <div class="fl-fit-slots">${slotPick(`${pid}:commander`, 'Commander', lead?.id ?? null, commandersOf(faction), room)}</div></div>
+      ${list.map((t, i) => `<div class="fl-fit"><div class="fl-fit-name"><b>${esc(names[i])}</b>${lead?.ship === i ? '<small class="fl-flag">★ flagship</small>' : ''}</div>
+        <div class="fl-fit-slots">${slotsOf(t).map((slot) => slotPick(`${pid}:${i}:${slot}`, SLOT_NAME[slot], choice.upgrades[pid][i].find((u) => FLEET_UPGRADES[u].slot === slot) ?? null, upgradesFor(t).filter((u) => u.slot === slot), room)).join('')}</div></div>`).join('')}`;
+  };
+
   const side = (pid: 'p1' | 'p2', faction: Faction) => {
     const list = choice.fleets[pid], wings = choice.squadrons[pid];
-    const pts = fleetPoints(list, wings);
+    const pts = chosenPoints(choice, pid);
     const who = pid === 'p1' ? (choice.versus === 'ai' ? 'You' : 'Player 1') : (choice.versus === 'ai' ? 'AI' : 'Player 2');
     const counter = (kind: 'ship' | 'sq', id: string, n: number, cost: number) => `<div class="fl-count">
       <button class="opt mini" data-side="${pid}" data-kind="${kind}" data-del="${id}" ${n ? '' : 'disabled'} aria-label="Remove">−</button><span>${n}</span>
@@ -224,12 +194,13 @@ export function openFleet(back: () => void) {
       <h3><span class="${pid}c">${FACTION_NAME[faction]}</span> · ${who} <span class="fl-total ${pts > choice.budget ? 'over' : ''}">${pts} / ${choice.budget}</span></h3>
       <div class="fl-group">Ships</div>${rows}
       <div class="fl-group">Squadrons <small>fighter groups: tie up enemy squadrons, bombers hurt ships</small></div>${sqRows}
+      ${gearHtml(pid, faction, choice.budget - pts)}
       <button class="opt mini" data-random="${pid}">Random fleet</button>
     </div>`;
   };
 
   const draw = () => {
-    const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && fleetPoints(choice.fleets[p], choice.squadrons[p]) <= choice.budget);
+    const ok = (['p1', 'p2'] as const).every((p) => choice.fleets[p].length && chosenPoints(choice, p) <= choice.budget);
     root.innerHTML = `<div class="menu-inner fl-setup">
       <h1 class="menu-title">Fleet battle</h1>
       <button class="menu-choice primary fl-academy-btn" id="fl-academy"><b>${academyDone().length ? `Fleet Academy · ${academyDone().length} of ${LESSONS.length} lessons done` : 'New to fleet battles? Start the Fleet Academy'}</b>
@@ -252,17 +223,45 @@ export function openFleet(back: () => void) {
     root.querySelector<HTMLInputElement>('#fl-dep')!.onchange = (e) => { choice.deploy = (e.target as HTMLInputElement).checked; };
     root.querySelector<HTMLSelectElement>('#fl-table')!.onchange = (e) => { choice.table = (e.target as HTMLSelectElement).value as TableSize; draw(); };
     const listOf = (b: HTMLButtonElement) => (b.dataset.kind === 'sq' ? choice.squadrons : choice.fleets)[b.dataset.side as 'p1'];
-    root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => { listOf(b).push(b.dataset.add!); draw(); });
-    root.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => b.onclick = () => {
-      const l = listOf(b);
-      l.splice(l.lastIndexOf(b.dataset.del!), 1);
+    root.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) => b.onclick = () => {
+      listOf(b).push(b.dataset.add!);
+      if (b.dataset.kind === 'ship') choice.upgrades[b.dataset.side as 'p1'].push([]);
       draw();
     });
+    root.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((b) => b.onclick = () => {
+      const l = listOf(b), i = l.lastIndexOf(b.dataset.del!);
+      if (b.dataset.kind === 'ship') removeShip(choice, b.dataset.side as 'p1', i); else l.splice(i, 1);
+      openPick = null;
+      draw();
+    });
+    root.querySelectorAll<HTMLDetailsElement>('[data-pick]').forEach((d) => d.ontoggle = () => {
+      if (d.open) {
+        openPick = d.dataset.pick!;
+        root.querySelectorAll<HTMLDetailsElement>('[data-pick][open]').forEach((o) => { if (o !== d) o.open = false; });
+      } else if (openPick === d.dataset.pick) openPick = null;
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => b.onclick = () => {
+      const parts = b.dataset.fit!.split(':'), pid = parts[0] as 'p1' | 'p2', id = parts[parts.length - 1];
+      if (parts[1] === 'commander') {
+        // Aboard the most valuable ship unless you've picked one.
+        const list = choice.fleets[pid], big = list.reduce((m, t, i) => (FLEET_SHIPS[t].points > FLEET_SHIPS[list[m]].points ? i : m), 0);
+        choice.commanders[pid] = id ? { id, ship: choice.commanders[pid]?.ship ?? big } : null;
+      } else {
+        const i = Number(parts[1]);
+        choice.upgrades[pid][i] = [...choice.upgrades[pid][i].filter((u) => FLEET_UPGRADES[u].slot !== parts[2]), ...(id ? [id] : [])];
+      }
+      openPick = null;
+      draw();
+    });
+    root.querySelectorAll<HTMLSelectElement>('[data-flag]').forEach((sel) => sel.onchange = () => { choice.commanders[sel.dataset.flag as 'p1']!.ship = Number(sel.value); draw(); });
     root.querySelectorAll<HTMLButtonElement>('[data-random]').forEach((b) => b.onclick = () => {
       const pid = b.dataset.random as 'p1' | 'p2';
-      const r = randomFleet(pid === 'p1' ? 'coalition' : 'syndicate', choice.budget);
+      const r = randomFleet(SIDE_FACTION[pid], choice.budget);
       choice.fleets[pid] = r.ships;
       choice.squadrons[pid] = r.squadrons;
+      choice.upgrades[pid] = r.upgrades;
+      choice.commanders[pid] = r.commander;
+      openPick = null;
       draw();
     });
     root.querySelector<HTMLButtonElement>('#fl-back')!.onclick = () => { root.remove(); back(); };
@@ -324,6 +323,7 @@ function openBriefing(lesson: Lesson, back: () => void) {
     const choice: FleetChoice = {
       versus: 'ai', budget: 999, table, fleets: lesson.setup.fleets as FleetChoice['fleets'],
       squadrons: { p1: lesson.setup.squadrons?.p1 ?? [], p2: lesson.setup.squadrons?.p2 ?? [] },
+      upgrades: { p1: [], p2: [] }, commanders: { p1: null, p2: null },
       obstacles: !!lesson.setup.obstacles, deploy: !!lesson.setup.deploy,
     };
     void startBattle(choice, () => openAcademy(back), lesson);
@@ -420,7 +420,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     const seed = (Math.random() * 2 ** 31) | 0;
     state = lesson
       ? createFleetGame({ seed, players, ...lesson.setup })
-      : createFleetGame({ seed, players, fleets: choice.fleets, squadrons: choice.squadrons, table: { w: table.w, h: table.h }, obstacles: choice.obstacles, deploy: choice.deploy });
+      : createFleetGame({ seed, players, fleets: choice.fleets, squadrons: choice.squadrons, upgrades: choice.upgrades, commanders: choice.commanders, table: { w: table.w, h: table.h }, obstacles: choice.obstacles, deploy: choice.deploy });
     if (lesson?.place) for (const [id, pose] of Object.entries(lesson.place)) { const u = unitById(id); if (u) u.pose = { ...pose }; }
     if (lesson?.speeds) for (const [id, v] of Object.entries(lesson.speeds)) { const u = state.ships.find((x) => x.id === id); if (u) u.speed = v; }
     coached.clear();
@@ -530,7 +530,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         if (scene.camMode === 'follow' && e.from) await scene.frameAttack(a, d);
         await scene.animateShots(a, e.from, d, e.zone, e.dice.map((x) => shotLook(a, d, x.color)), e.dice.map((x) => x.face === 'blank'));
         const how = e.from ? `fires its ${ZONE_NAME[e.from]} guns at` : 'attacks';
-        log(`${shipName(e.attacker)} ${how} ${aimName(e.defender, e.zone)} (${e.from ? `${e.range} range` : 'close'}${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.`);
+        log(`${shipName(e.attacker)} ${how} ${aimName(e.defender, e.zone)} (${e.from ? `${e.range} range` : 'close'}${e.obstructed ? ', obstructed' : ''}${e.concentrate ? ', Concentrate Fire' : ''}): ${volley(e.dice)}.${e.gear?.length ? ` ${e.gear.map(gearTag).join(' ')}` : ''}${e.refired ? ` (${e.refired} missed shot${e.refired > 1 ? 's' : ''} fired again)` : ''}`);
         break;
       }
       case 'squadronPhase':
@@ -643,6 +643,19 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
         break;
       case 'commandToken':
         if (e.command === 'navigate') log(`${shipName(e.shipId)} spends its Navigate token.`);
+        break;
+      case 'gear': {
+        const did = e.did === 'shield' ? `recovers ${e.n} on its ${ZONE_NAME[e.zone!]} shields` : e.did === 'token' ? `gets a ${COMMAND_INFO[e.command!].name} token` : 'keeps the critical hit\'s damage card face down';
+        log(`${gearTag(e.source)}: ${shipName(e.shipId)} ${did}.`);
+        syncScene();
+        // A ship's own gear gets a banner; a commander's round-start help for the whole fleet stays in the log.
+        if (!COMMANDERS[e.source]) { banner(`${gearIcon(e.source, 22)} ${esc(gearName(e.source)).toUpperCase()}`, 'cmd', 1100); await pause(500); }
+        break;
+      }
+      case 'commanderLost':
+        log(`<b>${gearTag(e.commander)} is lost with the flagship.</b> The rest of the fleet fights on without them.`, true);
+        banner(`${gearIcon(e.commander, 22)} COMMANDER LOST`, 'destroyed', 1600);
+        await pause(700);
         break;
       case 'over':
         break;
@@ -901,39 +914,42 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     draw();
   }
 
+  /** What the odds need to know about a shot; `refires` and `gear` come from upgrades and commanders. */
+  type ShotOdds = { pool: DicePool; target: string; zone: Zone | null; refires?: number; gear?: string[] };
   /** A shot's headline number: the chance to break through the shields facing it (hull damage), or to destroy a squadron. */
-  function throughPct(o: { pool: DicePool; target: string; zone: Zone | null }) {
+  function throughPct(o: ShotOdds) {
     const shields = o.zone ? (unitById(o.target) as FleetShip).shields[o.zone] : 0;
-    return Math.round(damageOdds(o.pool, o.zone ? shields : (sqDefOf(unitById(o.target) as FleetSquadron).hull - unitById(o.target).damage) - 1).through * 100);
+    return Math.round(damageOdds(o.pool, o.zone ? shields : (sqDefOf(unitById(o.target) as FleetSquadron).hull - unitById(o.target).damage) - 1, undefined, o.refires).through * 100);
   }
   /** The best of a zone's options against one target (its zones can differ). */
-  function bestFor<T extends { pool: DicePool; target: string; zone: Zone | null }>(list: T[], target: string): T {
+  function bestFor<T extends ShotOdds>(list: T[], target: string): T {
     return list.filter((o) => o.target === target).reduce((b, o) => (throughPct(o) > throughPct(b) ? o : b));
   }
   /** The odds line on a target's name plate. */
-  function oddsShort(o: { pool: DicePool; target: string; zone: Zone | null }) {
+  function oddsShort(o: ShotOdds) {
     const shields = o.zone ? (unitById(o.target) as FleetShip).shields[o.zone] : 0;
     return `<b>${throughPct(o)}%</b> ${o.zone ? (shields ? 'through' : 'hull') : 'kill'}`;
   }
 
   /** "4 guns · likely 2–4 damage · 70% to break through 3 shields". */
-  function oddsText(o: { pool: DicePool; target: string; zone: Zone | null }, extraGun = false, weakCrits = false) {
+  function oddsText(o: ShotOdds, extraGun = false, weakCrits = false) {
+    const gear = o.gear?.length ? ` · ${o.gear.map(gearTag).join(' ')}` : '';
     const pool = { ...o.pool };
     const add = extraGun ? concentrateColor(pool) : undefined;
     if (add) pool[add] = (pool[add] ?? 0) + 1;
     if (!o.zone) {
       const q = unitById(o.target) as FleetSquadron;
       const left = sqDefOf(q).hull - q.damage;
-      const odds = damageOdds(pool, left - 1);
+      const odds = damageOdds(pool, left - 1, undefined, o.refires);
       const r = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
-      return `${gunsHtml(pool)} guns · likely ${r} damage · ${Math.round(odds.through * 100)}% to destroy it (${left} hull left)`;
+      return `${gunsHtml(pool)} guns · likely ${r} damage · ${Math.round(odds.through * 100)}% to destroy it (${left} hull left)${gear}`;
     }
     const shields = shipById(state, o.target).shields[o.zone];
     // A squadron without Bomber: critical hits don't hurt ships, so they're left out of the odds.
-    const odds = damageOdds(pool, shields, weakCrits ? faceDamage({ weakCrits }) : undefined);
+    const odds = damageOdds(pool, shields, weakCrits ? faceDamage({ weakCrits }) : undefined, o.refires);
     const pct = Math.round(odds.through * 100);
     const range = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
-    return `${gunsHtml(pool)} guns · likely ${range} damage · ${pct}% to ${shields ? `break through ${shields} shield${shields > 1 ? 's' : ''}` : 'hit the hull'}`;
+    return `${gunsHtml(pool)} guns · likely ${range} damage · ${pct}% to ${shields ? `break through ${shields} shield${shields > 1 ? 's' : ''}` : 'hit the hull'}${gear}`;
   }
 
   function attackHeader() {
@@ -995,7 +1011,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
           atk.locked.includes(i) ? 'blocked by a lock-on' : t.kind === 'evade' && atk.range === 'close' ? 'no use at close range' : '')).join('')}</div>
         ${evade ? `<p class="hint">Evade ${atk.range === 'long' ? 'dodges the heaviest hit' : 'makes the heaviest hit re-aim (it may still land)'}.</p>` : ''}
         ${redirect && dz && ds ? `<div class="fl-row">Redirect to: ${ADJACENT[dz].map((z) => `<button class="opt mini ${redirect.zone === z ? 'confirm' : ''}" data-z="${z}">${ZONE_NAME[z]} (${ds[z]})</button>`).join('')}</div>` : ''}
-        <p class="fl-preview">Damage: ${preview}${r.crit ? ', and the first damage card lands <b class="fl-hulldmg">face up</b> (a critical hit)' : ''}${evade && atk.range === 'medium' ? ' <small>(if the re-aimed shot misses)</small>' : ''}</p>
+        <p class="fl-preview">Damage: ${preview}${r.crit ? ', and the first damage card lands <b class="fl-hulldmg">face up</b> (a critical hit)' : ''}${r.containedBy ? ` · ${gearTag(r.containedBy)} keeps the critical hit face down` : ''}${evade && atk.range === 'medium' ? ' <small>(if the re-aimed shot misses)</small>' : ''}</p>
         <div class="fl-row"><button class="opt mini" id="fl-best">Best defense</button><button class="go" id="fl-ok">Take it</button></div>`;
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-token').forEach((b) => b.onclick = () => {
         if (b.classList.contains('off')) return;
@@ -1075,13 +1091,16 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       scene.showRuler(ship, clicks, lim, bad);
       scene.showGhost(ship, mv.final, mv.path, bad);
       const n = nav();
+      // Gear that changes this move, with or without a Navigate order.
+      const dialNow = state.active?.dial === 'navigate';
+      const byGear = fleetEffects(ship, 'navigate').filter((x) => x.effect.when === 'always' || dialNow).map((x) => x.source);
       const isSug = useToken === sug.useToken && speed === sug.speed && clicks.join() === sug.clicks.join();
       const notes = [
         mv.offTable ? '<b class="fl-warn">Ends off the table: the ship is lost.</b>' : '',
         mv.collided ? `<b class="fl-warn">Runs into ${shipName(mv.collided)}: stops ${mv.shortened} short, and both ships take 1 damage.</b>` : '',
       ].filter(Boolean).join('<br>');
       const speedHelp = n.speed
-        ? `Navigate lets this ship change speed by ${n.speed === 1 ? '1' : 'up to 2'} now. The new speed stays for the next rounds. Top speed ${shipTopSpeed(ship)}.`
+        ? `${byGear.length ? byGear.map((g) => esc(gearName(g))).join(' and ') : 'Navigate'} lets this ship change speed by ${n.speed === 1 ? '1' : `up to ${n.speed}`} now. The new speed stays for the next rounds. Top speed ${shipTopSpeed(ship)}.`
         : 'Ships keep their speed. Only a Navigate order (or a Navigate token) changes it, so plan turns ahead.';
       const jointHelp = 'Each joint of the ruler bends a few clicks left or right. How far depends on the ship and its speed: faster ships bend less. The faint lines on the table show the joint\'s range. Bending early makes a wide sweep; bending late a short hook; left then right slides sideways.';
       const turns = speed ? quickTurns() : [];
@@ -1094,8 +1113,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
           <button class="opt mini" id="fl-slow" ${speed > minSpeed() ? '' : 'disabled'} aria-label="Slower">−</button>
           <span class="fl-speed-now" data-tip="Speed" data-help="${esc(speedHelp)}">Speed <b>${speed}</b>${speed !== ship.speed ? ` <small>(was ${ship.speed})</small>` : ''}</span>
           <button class="opt mini" id="fl-fast" ${speed < maxSpeed() ? '' : 'disabled'} aria-label="Faster">+</button>
-          <small class="hint">Navigate: speed can change</small>
+          <small class="hint">${dialNow || useToken ? 'Navigate: speed can change' : 'speed can change'}</small>
         </div>` : ''}
+        ${byGear.length ? `<div class="fl-gearrow">${byGear.map((g) => gearChip(g)).join('')}</div>` : ''}
         ${tokenHeld ? `<label class="fl-row fl-check"><input type="checkbox" id="fl-navtok" ${useToken ? 'checked' : ''}> ${cmdChip('navigate')} Spend the Navigate token: change speed by 1</label>` : ''}
         ${speed ? `<div class="fl-joints" style="--n:${speed}">${clicks.map((c, j) => `
           <div class="fl-jointctl">
@@ -1174,6 +1194,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       decisionEl.innerHTML = `<h2>${seatTag(pid)}Orders for <span class="${sh.owner}c">${esc(sh.name)}</span>
           ${ships.length > 1 ? `<small class="fl-of">ship ${k + 1} of ${ships.length}</small>` : ''}</h2>
         <p class="hint">${intro} When the ship activates, that round's order is revealed: carry it out then, or save it as a token for a later turn.</p>
+        ${gearRow(sh)}
         ${have ? `<div class="fl-already">${sh.dials.map((d, i) => `<span>Round ${state.round + i}: ${d === 'hidden' ? '?' : `${cmdChip(d)} ${COMMAND_INFO[d].name}`}</span>`).join('')}</div>` : ''}
         ${picks[sh.id].map((c, i) => `<div class="fl-order"><div class="fl-order-round">Round ${first + i}</div>
           <div class="fl-cmdrow ${cmdList.length === 4 ? 'four' : ''}">${cmdList.map((x) => `<button class="fl-cmdbtn ${x} ${x === c ? 'on' : ''}" data-i="${i}" data-c="${x}">
@@ -1207,7 +1228,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       : '';
     decisionEl.innerHTML = `<h2>${seatTag(ship.owner)}<span class="${ship.owner}c">${esc(ship.name)}</span>'s order: ${cmdChip(c)} ${info.name}</h2>
       <button class="choice${sug?.bank ? '' : ' rec'}" id="fl-spend"><b>Carry it out now</b><span>${info.dial[0].toUpperCase()}${info.dial.slice(1)}, this turn.</span></button>
-      <button class="choice${sug?.bank ? ' rec' : ''}" id="fl-bank" ${bankable ? '' : 'disabled'}><b>Save it as a token</b><span>Keep it to ${info.token} on a later turn.${bankable ? '' : ` <i>It can't: it already holds a ${info.name} token, or as many tokens as it can (${defOf(ship).command}).</i>`}</span></button>
+      <button class="choice${sug?.bank ? ' rec' : ''}" id="fl-bank" ${bankable ? '' : 'disabled'}><b>Save it as a token</b><span>Keep it to ${info.token} on a later turn.${bankable ? '' : ` <i>It can't: it already holds a ${info.name} token, or as many tokens as it can (${tokenLimit(ship)}).</i>`}</span></button>
       ${why ? `<p class="hint">Suggested: ${why}</p>` : ''}`;
     const spend = () => act({ type: 'reveal', player: ship.owner, bank: false });
     const bank = () => act({ type: 'reveal', player: ship.owner, bank: true });
@@ -1235,7 +1256,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       const left = budget - spent();
       const choices: { r: RepairAction; label: string }[] = [];
       if (c.damage > 0) choices.push({ r: { kind: 'hull' }, label: 'Repair 1 hull' });
-      for (const z of ZONES) if (c.shields[z] < def.zones[z].shields) {
+      for (const z of ZONES) if (c.shields[z] < maxShields(ship, z)) {
         choices.push({ r: { kind: 'recover', zone: z }, label: `Recover a ${ZONE_NAME[z]} shield` });
         for (const f of ADJACENT[z]) if (c.shields[f] > 0) choices.push({ r: { kind: 'move', from: f, to: z }, label: `Move a shield ${ZONE_NAME[f]} → ${ZONE_NAME[z]}` });
       }
@@ -1425,9 +1446,14 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   }
 
   // ---- ship card ----
+  /** The commander aboard or leading, and the ship's upgrades, as chips. */
+  function gearRow(s: FleetShip) {
+    if (!s.commander && !s.upgrades.length) return '';
+    return `<div class="fl-gearrow">${s.commander ? `${gearChip(s.commander)}${s.flagship ? '<small class="fl-flag">★ flagship</small>' : ''}` : ''}${s.upgrades.map((u) => gearChip(u.id, u.uses)).join('')}</div>`;
+  }
   function shipSummary(s: FleetShip) {
     const def = defOf(s);
-    return `hull ${def.hull - s.damage}/${def.hull} · speed ${s.speed} · shields ${ZONES.map((z) => s.shields[z]).join('/')}`;
+    return `hull ${shipHull(s) - s.damage}/${shipHull(s)} · speed ${s.speed} · shields ${ZONES.map((z) => s.shields[z]).join('/')}`;
   }
   function showCard() {
     const id = cardShip ?? state.active?.shipId ?? null;
@@ -1453,9 +1479,10 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       <span class="hint">Tokens</span>${s.commandTokens.map((c) => cmdChip(c, ' token')).join('') || '<small class="hint">none</small>'}</div>`;
     cardEl.innerHTML = `<div class="fl-shipcard ${s.destroyed ? 'gone' : ''}">
       <h3><span class="${s.owner}c">${esc(s.name)}</span>${s.destroyed ? ' · destroyed' : s.activated ? ' · done this round' : ''}</h3>
-      <small class="hint">${esc(def.role)} · ${def.points} pts · command ${def.command}, engineering ${def.engineering}</small>
-      <div class="fl-zones">${zone('front')}${zone('left')}<div class="fl-zc">Hull<br><b>${def.hull - s.damage}/${def.hull}</b><br>Speed ${s.speed}</div>${zone('right')}${zone('rear')}</div>
+      <small class="hint">${esc(def.role)} · ${shipPoints(s)} pts · command ${def.command}, engineering ${baseEngineering(s)}</small>
+      <div class="fl-zones">${zone('front')}${zone('left')}<div class="fl-zc">Hull<br><b>${shipHull(s) - s.damage}/${shipHull(s)}</b><br>Speed ${s.speed}</div>${zone('right')}${zone('rear')}</div>
       ${stack}
+      ${gearRow(s)}
       ${s.cards.length ? `<div class="fl-cards">${s.cards.filter((c) => c.faceUp).map((c) => `<div class="fl-dcard"><b>${DAMAGE_CARDS[c.id].name}</b>${c.zone ? ` <small>(${ZONE_NAME[c.zone]})</small>` : ''}<small>${DAMAGE_CARDS[c.id].text}</small></div>`).join('')}
         ${s.cards.some((c) => !c.faceUp) ? `<small class="hint">${s.cards.filter((c) => !c.faceUp).length} more damage card${s.cards.filter((c) => !c.faceUp).length > 1 ? 's' : ''} face down (just damage)</small>` : ''}</div>` : ''}
       <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" data-tip="${TOKEN_NAME[t.kind]}" data-help="${tokenHelp(t.kind)}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>

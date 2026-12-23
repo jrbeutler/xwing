@@ -1,6 +1,7 @@
 // Command dials and tokens: what each command allows, repair, and the suggestions the AI and the client share.
 import { FACE_DAMAGE } from './content';
 import { ADJACENT, arcAngles, defOf } from './geometry';
+import { gearNavigate, maxShields, shipHull, tokenLimit } from './effects';
 import { discardCard, engineeringOf, faceUp } from './damage';
 import type { Command, Die, FleetShip, FleetState, RepairAction, Zone } from './types';
 import { COMMANDS, ZONES } from './types';
@@ -9,18 +10,19 @@ import { COMMANDS, ZONES } from './types';
 export const dialsNeeded = (s: FleetShip) => Math.max(0, defOf(s).command - s.dials.length);
 
 /** Whether a revealed dial can be banked as a token (no duplicate, room under the command value). */
-export const canBank = (s: FleetShip, c: Command) => !faceUp(s, 'comms') && !s.commandTokens.includes(c) && s.commandTokens.length < defOf(s).command;
+export const canBank = (s: FleetShip, c: Command) => !faceUp(s, 'comms') && !s.commandTokens.includes(c) && s.commandTokens.length < tokenLimit(s);
 
 export const hasToken = (s: FleetShip, c: Command) => s.commandTokens.includes(c);
 
 /**
  * What Navigate allows this maneuver: a speed change of up to 1 per source (the dial spent this activation, a
- * token spent now), and the dial's extra yaw click at one joint.
+ * token spent now), the dial's extra yaw click at one joint, and what gear adds.
  */
 export function navigateAllowance(st: Pick<FleetState, 'active'>, ship: FleetShip, useToken: boolean) {
   const dial = st.active?.shipId === ship.id && st.active.dial === 'navigate';
   const token = useToken && hasToken(ship, 'navigate');
-  return { speed: (dial ? 1 : 0) + (token ? 1 : 0), yaw: dial };
+  const gear = gearNavigate(ship, dial);
+  return { speed: (dial ? 1 : 0) + (token ? 1 : 0) + gear.speed, yaw: dial || gear.yaw };
 }
 
 // ---------------- repair ----------------
@@ -34,18 +36,17 @@ export const repairTokenPoints = (s: FleetShip) => Math.ceil(engineeringOf(s) / 
 
 /** Apply repairs in order to a ship (mutates); throws if one isn't possible. */
 export function applyRepairs(ship: FleetShip, actions: RepairAction[]) {
-  const def = defOf(ship);
   for (const r of actions) {
     if (r.kind === 'hull') {
       if (ship.damage <= 0) throw new Error('no hull damage to repair');
       discardCard(ship);
     } else if (r.kind === 'recover') {
-      if (ship.shields[r.zone] >= def.zones[r.zone].shields) throw new Error(`${r.zone} shields are full`);
+      if (ship.shields[r.zone] >= maxShields(ship, r.zone)) throw new Error(`${r.zone} shields are full`);
       ship.shields[r.zone]++;
     } else {
       if (!ADJACENT[r.from].includes(r.to)) throw new Error('shields move to an adjacent zone');
       if (ship.shields[r.from] <= 0) throw new Error(`no ${r.from} shields to move`);
-      if (ship.shields[r.to] >= def.zones[r.to].shields) throw new Error(`${r.to} shields are full`);
+      if (ship.shields[r.to] >= maxShields(ship, r.to)) throw new Error(`${r.to} shields are full`);
       ship.shields[r.from]--;
       ship.shields[r.to]++;
     }
@@ -69,15 +70,14 @@ function exposure(st: FleetState, ship: FleetShip): Record<Zone, number> {
 
 /** A good use of `points` engineering points: hull first when it's cheap enough, else shields where the enemy is. */
 export function suggestRepair(st: FleetState, ship: FleetShip, points: number): RepairAction[] {
-  const def = defOf(ship);
   const sim = structuredClone(ship);
   const exp = exposure(st, ship);
   const out: RepairAction[] = [];
-  const missing = (z: Zone) => def.zones[z].shields - sim.shields[z];
+  const missing = (z: Zone) => maxShields(ship, z) - sim.shields[z];
   for (let guard = 0; guard < 12 && points > 0; guard++) {
     const needy = ZONES.filter((z) => missing(z) > 0).sort((a, b) => exp[b] * missing(b) - exp[a] * missing(a));
     const totalMissing = ZONES.reduce((a, z) => a + missing(z), 0);
-    if (sim.damage > 0 && points >= 3 && (totalMissing <= 2 || sim.damage * 2 >= def.hull - 1)) {
+    if (sim.damage > 0 && points >= 3 && (totalMissing <= 2 || sim.damage * 2 >= shipHull(ship) - 1)) {
       out.push({ kind: 'hull' }); sim.damage--; points -= 3; continue;
     }
     if (needy.length && points >= 2) {

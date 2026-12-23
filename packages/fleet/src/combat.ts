@@ -2,7 +2,8 @@
 // suggestions (best defense, best locks) that the AI and the client's prompts share.
 import { roll } from '@xw/core';
 import { FACES, FACE_DAMAGE, MAX_ROUNDS } from './content';
-import { ADJACENT, defOf, measure, poolAt, poolSize } from './geometry';
+import { ADJACENT, defOf, measure, poolSize } from './geometry';
+import { fleetEffects, shipHull, shipShot } from './effects';
 import { zoneDice } from './damage';
 import { measureShipToSquadron, resolveSquadronDefense, sqDefOf } from './squadrons';
 import type { AttackInProgress, DefenseKind, DicePool, Die, DieColor, Face, FleetShip, FleetSquadron, FleetState, RangeBand, Spend, Zone } from './types';
@@ -11,7 +12,7 @@ import { ZONES } from './types';
 /** Who can be attacked: a ship (by hull zone) or a squadron. */
 export type Defender = FleetShip | FleetSquadron;
 export const isShip = (d: Defender): d is FleetShip => 'shields' in d;
-const hullOf = (d: Defender) => (isShip(d) ? defOf(d).hull : sqDefOf(d).hull);
+const hullOf = (d: Defender) => (isShip(d) ? shipHull(d) : sqDefOf(d).hull);
 
 export interface AttackOption {
   from: Zone;
@@ -20,8 +21,12 @@ export interface AttackOption {
   zone: Zone | null;
   range: RangeBand;
   obstructed: boolean;
-  /** The dice that will roll (range and obstruction applied). */
+  /** The dice that will roll (range, gear and obstruction applied). */
   pool: DicePool;
+  /** Missed shots its gear fires again. */
+  refires: number;
+  /** Upgrades and commanders that change this attack. */
+  gear: string[];
 }
 
 /** Average damage of one die of each colour. */
@@ -30,27 +35,38 @@ export const MEAN_DAMAGE: Record<DieColor, number> = {
   blue: FACES.blue.reduce((a, f) => a + FACE_DAMAGE[f], 0) / 8,
   black: FACES.black.reduce((a, f) => a + FACE_DAMAGE[f], 0) / 8,
 };
-export const expectedDamage = (p: DicePool) => (p.red ?? 0) * MEAN_DAMAGE.red + (p.blue ?? 0) * MEAN_DAMAGE.blue + (p.black ?? 0) * MEAN_DAMAGE.black;
+const plainDamage = (p: DicePool) => (p.red ?? 0) * MEAN_DAMAGE.red + (p.blue ?? 0) * MEAN_DAMAGE.blue + (p.black ?? 0) * MEAN_DAMAGE.black;
 
-/** The chance of each total damage (index = damage) from a pool, before defense tokens. */
-export function damageDistribution(p: DicePool, dmg: (f: Face) => number = (f) => FACE_DAMAGE[f]): number[] {
-  let dist = [1];
+/** Average damage of a pool, with up to `refires` missed shots fired again. */
+export const expectedDamage = (p: DicePool, refires = 0) =>
+  refires ? damageDistribution(p, undefined, refires).reduce((a, x, d) => a + x * d, 0) : plainDamage(p);
+
+/** The chance of each total damage (index = damage) from a pool, before defense tokens; the first `refires` blanks are rolled again. */
+export function damageDistribution(p: DicePool, dmg: (f: Face) => number = (f) => FACE_DAMAGE[f], refires = 0): number[] {
+  // dist[used][damage]: `used` = blanks rolled again so far.
+  let dist: number[][] = [[1]];
   for (const c of ['red', 'blue', 'black'] as DieColor[]) {
-    for (let n = 0; n < (p[c] ?? 0); n++) {
-      const next: number[] = [];
-      for (let d = 0; d < dist.length; d++) for (const f of FACES[c]) {
-        const t = d + dmg(f);
-        next[t] = (next[t] ?? 0) + dist[d] / FACES[c].length;
-      }
-      dist = Array.from(next, (x) => x ?? 0);
+    const n = FACES[c].length;
+    for (let k = 0; k < (p[c] ?? 0); k++) {
+      const next: number[][] = [];
+      const add = (used: number, t: number, x: number) => { const row = (next[used] ??= []); row[t] = (row[t] ?? 0) + x; };
+      dist.forEach((row, used) => row.forEach((x, d) => {
+        for (const f of FACES[c]) {
+          if (f === 'blank' && used < refires) for (const g of FACES[c]) add(used + 1, d + dmg(g), x / n / n);
+          else add(used, d + dmg(f), x / n);
+        }
+      }));
+      dist = Array.from(next, (row) => Array.from(row ?? [], (x) => x ?? 0));
     }
   }
-  return dist;
+  const out: number[] = Array(Math.max(...dist.map((r) => r.length))).fill(0);
+  for (const row of dist) row.forEach((x, d) => { out[d] += x; });
+  return out;
 }
 
 /** A plain summary of a pool's damage: a likely range (20th to 80th percentile) and the chance of more than `shields`. */
-export function damageOdds(p: DicePool, shields: number, dmg?: (f: Face) => number) {
-  const dist = damageDistribution(p, dmg);
+export function damageOdds(p: DicePool, shields: number, dmg?: (f: Face) => number, refires = 0) {
+  const dist = damageDistribution(p, dmg, refires);
   let acc = 0, low = 0, high = 0;
   for (let d = 0; d < dist.length; d++) {
     const before = acc;
@@ -60,13 +76,6 @@ export function damageOdds(p: DicePool, shields: number, dmg?: (f: Face) => numb
   }
   const through = dist.slice(shields + 1).reduce((a, x) => a + x, 0);
   return { low, high, through };
-}
-
-/** Obstruction removes one die: the least valuable (red, then blue, then black). */
-export function obstruct(p: DicePool): DicePool {
-  const out = { ...p };
-  for (const c of ['red', 'blue', 'black'] as DieColor[]) if (out[c]) { out[c]!--; if (!out[c]) delete out[c]; break; }
-  return out;
 }
 
 /** Every attack `ship` can still make this activation (zones not yet fired), against every enemy zone. */
@@ -82,10 +91,9 @@ export function attackOptions(s: FleetState, ship: FleetShip, fired: Zone[] = s.
       for (const zone of ZONES) {
         const m = measure(ship, ship.pose, from, t, t.pose, zone, s.ships, false, s.obstacles ?? []);
         if (!m) continue;
-        let pool = poolAt(guns, m.range);
-        if (m.obstructed) pool = obstruct(pool);
-        if (!poolSize(pool)) continue;
-        out.push({ from, target: t.id, zone, range: m.range, obstructed: m.obstructed, pool });
+        const shot = shipShot(ship, guns, m.range, 'ship', m.obstructed);
+        if (!poolSize(shot.pool)) continue;
+        out.push({ from, target: t.id, zone, range: m.range, obstructed: m.obstructed, ...shot });
       }
     }
   }
@@ -96,10 +104,9 @@ export function attackOptions(s: FleetState, ship: FleetShip, fired: Zone[] = s.
       if (q.destroyed || q.owner === ship.owner) continue;
       const m = measureShipToSquadron(s, ship, from, q);
       if (!m) continue;
-      let pool = poolAt(def.antiSquadron, m.range);
-      if (m.obstructed) pool = obstruct(pool);
-      if (!poolSize(pool)) continue;
-      out.push({ from, target: q.id, zone: null, range: m.range, obstructed: m.obstructed, pool });
+      const shot = shipShot(ship, def.antiSquadron, m.range, 'squadron', m.obstructed);
+      if (!poolSize(shot.pool)) continue;
+      out.push({ from, target: q.id, zone: null, range: m.range, obstructed: m.obstructed, ...shot });
     }
   }
   return out;
@@ -109,6 +116,17 @@ export function rollPool(s: { rng: number }, p: DicePool): Die[] {
   const dice: Die[] = [];
   for (const color of ['red', 'blue', 'black'] as DieColor[]) for (const face of roll(s, FACES[color], p[color] ?? 0)) dice.push({ color, face });
   return dice;
+}
+
+/** Roll up to `n` blanks again, once each (mutates `dice`); returns how many were. */
+export function refireBlanks(s: { rng: number }, dice: Die[], n: number): number {
+  let done = 0;
+  for (let i = 0; i < dice.length && done < n; i++) {
+    if (dice[i].face !== 'blank') continue;
+    dice[i] = { ...dice[i], face: roll(s, FACES[dice[i].color], 1)[0] };
+    done++;
+  }
+  return done;
 }
 
 export const accuracies = (dice: Die[]) => dice.filter((d) => d.face === 'acc').length;
@@ -132,6 +150,8 @@ export interface DefenseResult {
   hull: number;
   /** A ship will take its first damage card face up (a critical hit got through, not contained). */
   crit?: boolean;
+  /** Gear that kept that card face down instead. */
+  containedBy?: string;
 }
 
 /** Throws if a set of spends is not legal for this attack. */
@@ -195,7 +215,9 @@ export function resolveDefense(def: Defender, atk: AttackInProgress, spend: Spen
   const n = Math.min(left, def.shields[zone]);
   if (n) shields[zone] = (shields[zone] ?? 0) + n;
   left -= n;
-  return { dice, spent, total, shields, hull: left, crit: left > 0 && critFace && !contained };
+  const crit = left > 0 && critFace && !contained;
+  const doors = crit ? fleetEffects(def, 'contain')[0] : undefined;
+  return { dice, spent, total, shields, hull: left, crit: crit && !doors, ...(doors ? { containedBy: doors.source } : {}) };
 }
 
 // ---------------- suggestions ----------------

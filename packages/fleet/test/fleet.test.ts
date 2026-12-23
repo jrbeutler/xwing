@@ -157,7 +157,7 @@ describe('movement', () => {
 describe('defense tokens', () => {
   const ship = (tokens: FleetShip['tokens']): FleetShip => ({
     id: 'd', typeId: 'warden', owner: 'p2', name: 'D', pose: { x: 0, y: 0, h: 0 }, speed: 2, damage: 0,
-    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, dials: [], commandTokens: [], cards: [], activated: false, destroyed: false,
+    shields: { front: 3, left: 2, right: 2, rear: 1 }, tokens, dials: [], commandTokens: [], cards: [], upgrades: [], commander: null, flagship: false, activated: false, destroyed: false,
   });
   const atk = (range: AttackInProgress['range'], faces: AttackInProgress['dice']): AttackInProgress =>
     ({ attacker: 'a', from: 'front', defender: 'd', zone: 'front', range, obstructed: false, dice: faces, locked: [] });

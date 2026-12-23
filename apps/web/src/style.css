@@ -237,6 +237,7 @@ html.compact .label .crits .crit-tag { font-size: 10px; padding: 1px 4px; }
 .upick-opt em { font-style: normal; color: #ffd166; }
 .upick-opt small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 .upick-opt.dear b, .upick-opt.dear em { color: #ff9a9a; }
+.upick-opt > .ub { display: inline-grid; place-items: center; }
 .upick-opt .ub-sm { width: 26px; height: 26px; }
 .picker { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
 .pick-group h3 { font-size: 13px; margin: 0 0 6px; } .pick-group h3 .hint { font-weight: 400; }
@@ -706,6 +707,10 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-jrow { display: flex; align-items: center; gap: 4px; width: 100%; justify-content: space-between; }
 .fl-jrow .opt.mini { min-width: 36px; min-height: 40px; padding: 0 6px; text-align: center; font-size: 15px; }
 .fl-jrow b { font-size: 13px; white-space: nowrap; }
+/* three or four joints: too narrow for the bend between its arrows, so it goes above them */
+.fl-joints:is([style*="--n:3"], [style*="--n:4"]) .fl-jrow { flex-wrap: wrap; }
+.fl-joints:is([style*="--n:3"], [style*="--n:4"]) .fl-jrow b { order: -1; flex-basis: 100%; text-align: center; }
+.fl-joints[style*="--n:4"] .fl-jrow .opt.mini { min-width: 32px; }
 .fl-pips { display: flex; gap: 3px; }
 .fl-pips i { width: 7px; height: 7px; border-radius: 50%; background: #24324f; }
 .fl-pips i.nav { background: #3a3220; }
@@ -1010,3 +1015,22 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 .loot-names { font-size: 10px; color: var(--muted); line-height: 1.15; overflow-wrap: anywhere; margin-top: 2px; }
 .goal .done-cue { color: var(--c, var(--accent)); font-weight: 700; }
+
+/* fleet: upgrades and commanders */
+.fl-fit { border-top: 1px solid var(--line); padding: 8px 0; }
+.fl-fit-name { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin-bottom: 6px; font-size: 13px; }
+.fl-fit-name select { max-width: 180px; }
+.fl-flag { color: var(--slot-talent); font-size: 12px; font-weight: 600; }
+.fl-fit-slots { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-pickslot > summary.slot.pick { font-size: 12px; padding: 4px 8px; }
+.fl-pickslot > summary.slot.pick.filled { color: var(--text); border-style: solid; }
+.fl-pickslot > summary em { font-style: normal; color: #ffd166; }
+.fl-pickslot .upick-opt.on { border-color: var(--accent); }
+.fl-pickslot .upick-opt:disabled { opacity: .5; cursor: default; }
+.fl-gearrow { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 6px 0; }
+.fl-gear { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: help; -webkit-user-select: none; user-select: none; }
+.fl-gear .ub-sm { width: 20px; height: 20px; } .fl-gear .ub-sm .ui-ic { width: 14px; height: 14px; }
+.fl-gear small, .fl-gear.spent { color: var(--muted); }
+.fl-geartag { display: inline-flex; align-items: center; gap: 3px; vertical-align: bottom; white-space: nowrap; }
+.fl-banner .ui-ic { display: inline-block; vertical-align: -5px; margin-right: 4px; }
+@media (max-width: 720px) { .fl-pickslot > summary.slot.pick { min-height: 40px; display: inline-flex; align-items: center; gap: 4px; } }

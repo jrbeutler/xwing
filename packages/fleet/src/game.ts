@@ -3,8 +3,10 @@
 // what input is needed and from whom, and `log` is what clients animate.
 import { nextInt } from '@xw/core';
 import { DEPLOY_DEPTH, FACES, FLEET_SHIPS, MAX_ROUNDS, TABLE, topSpeed } from './content';
-import { accuracies, attackOptions, checkSpends, resolveDefense, rollPool, spendableTokens } from './combat';
+import { accuracies, attackOptions, checkSpends, resolveDefense, refireBlanks, rollPool, spendableTokens } from './combat';
 import { applyRepairs, canBank, dialsNeeded, hasToken, navigateAllowance, repairCost, repairPoints, repairTokenPoints } from './commands';
+import { fleetEffects, maxShields, shipHull, shipPoints, spendUse, squadronValue } from './effects';
+import { COMMANDERS, FLEET_UPGRADES, refitProblem } from './gear';
 import { defOf, onTable, shipsOverlap, toolPath } from './geometry';
 import {
   commandableSquadrons, displaceSquadrons, engagedBy, hasKeyword, headingTo, isEngaged, legalSquadronMove, liveSquadrons,
@@ -40,19 +42,30 @@ export function createFleetGame(setup: FleetSetup): FleetState {
   setup.players.forEach((p, pi) => {
     const types = setup.fleets[p.id] ?? [];
     const poses = deployPoses(types.length, pi === 0 ? 'near' : 'far', table);
+    const lead = setup.commanders?.[p.id] ?? null;
+    if (lead && COMMANDERS[lead.id]?.faction !== p.faction) throw new Error(`${lead.id} can't command this fleet`);
+    if (lead && !types[lead.ship]) throw new Error('the commander needs a flagship');
     types.forEach((typeId, i) => {
       const def = FLEET_SHIPS[typeId];
       if (!def) throw new Error(`no fleet ship ${typeId}`);
       const same = types.filter((t) => t === typeId).length;
       const n = types.slice(0, i + 1).filter((t) => t === typeId).length;
-      ships.push({
+      const fitted = setup.upgrades?.[p.id]?.[i] ?? [];
+      const problem = refitProblem(typeId, fitted);
+      if (problem) throw new Error(problem);
+      const ship: FleetShip = {
         id: `${p.id}-${i}`, typeId, owner: p.id, name: same > 1 ? `${def.name} ${n}` : def.name,
         pose: poses[i], speed: Math.min(setup.speed ?? 2, topSpeed(def)), damage: 0,
-        shields: Object.fromEntries(ZONES.map((z) => [z, def.zones[z].shields])) as Record<Zone, number>,
+        shields: { front: 0, left: 0, right: 0, rear: 0 },
         tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })),
         dials: [], commandTokens: [], cards: [],
+        upgrades: fitted.map((id) => ({ id, ...(FLEET_UPGRADES[id].uses ? { uses: FLEET_UPGRADES[id].uses } : {}) })),
+        commander: lead?.id ?? null, flagship: lead?.ship === i,
         activated: false, destroyed: false,
-      });
+      };
+      for (const z of ZONES) ship.shields[z] = maxShields(ship, z);
+      for (const e of fleetEffects(ship, 'startToken')) if (canBank(ship, e.effect.command)) ship.commandTokens.push(e.effect.command);
+      ships.push(ship);
     });
   });
   const squadrons: FleetSquadron[] = [];
@@ -119,16 +132,40 @@ function obstacleEffects(s: FleetState, ship: FleetShip) {
       if (absorbed < 2) damageHull(s, ship, 2 - absorbed);
     } else if (ship.damage > 0) discardCard(ship);
     else {
-      const def = defOf(ship);
-      const zone = ZONES.reduce((a, z) => (def.zones[z].shields - ship.shields[z] > def.zones[a].shields - ship.shields[a] ? z : a), 'front' as Zone);
-      if (ship.shields[zone] < def.zones[zone].shields) ship.shields[zone]++;
+      const zone = neediestZone(ship);
+      if (ship.shields[zone] < maxShields(ship, zone)) ship.shields[zone]++;
     }
+  }
+}
+
+/** The zone that has lost the most shields. */
+const neediestZone = (ship: FleetShip) =>
+  ZONES.reduce((a, z) => (maxShields(ship, z) - ship.shields[z] > maxShields(ship, a) - ship.shields[a] ? z : a), 'front' as Zone);
+
+/** Gear that acts by itself: `on` says when, `zone` the hull zone it's about (else the neediest). */
+function runTriggers(s: FleetState, ship: FleetShip, on: 'round' | 'zoneDown', at?: Zone) {
+  for (const a of fleetEffects(ship, 'trigger')) {
+    if (a.effect.on !== on) continue;
+    const op = a.effect.do;
+    if (op.op === 'shield') {
+      const zone = at ?? neediestZone(ship);
+      const n = Math.min(op.n, maxShields(ship, zone) - ship.shields[zone]);
+      if (n <= 0) continue;
+      ship.shields[zone] += n;
+      s.log.push({ type: 'gear', shipId: ship.id, source: a.source, did: 'shield', zone, n });
+    } else {
+      if (!canBank(ship, op.command)) continue;
+      ship.commandTokens.push(op.command);
+      s.log.push({ type: 'gear', shipId: ship.id, source: a.source, did: 'token', command: op.command });
+    }
+    spendUse(a);
   }
 }
 
 /** The command phase: every player with ships sets dials (simultaneously, hidden). */
 function commandPhase(s: FleetState) {
   s.phase = 'command';
+  for (const sh of liveShips(s)) runTriggers(s, sh, 'round');
   const players = s.players.map((p) => p.id).filter((id) => liveShips(s, id).some((sh) => dialsNeeded(sh) > 0));
   if (players.length) s.pending = { kind: 'commands', players };
   else shipPhase(s);
@@ -213,22 +250,26 @@ function destroy(s: FleetState, ship: FleetShip | FleetSquadron) {
   if (ship.destroyed) return;
   ship.destroyed = true;
   s.log.push({ type: 'destroyed', shipId: ship.id });
+  // The flagship takes its commander with it: the rest of the fleet fights on without them.
+  if ('shields' in ship && ship.flagship && ship.commander) {
+    for (const o of s.ships) if (o.owner === ship.owner && o.id !== ship.id) o.commander = null;
+    s.log.push({ type: 'commanderLost', player: ship.owner, commander: ship.commander });
+  }
 }
 
 /** Hull damage: squadrons just count it; ships take damage cards (the first face up after a critical hit). */
 function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number, crit = false, zone?: Zone) {
   if ('shields' in ship) dealCards(s, ship, n, crit, zone);
   else ship.damage += n;
-  const hull = 'shields' in ship ? defOf(ship).hull : sqDefOf(ship).hull;
+  const hull = 'shields' in ship ? shipHull(ship) : sqDefOf(ship).hull;
   if (ship.damage >= hull) destroy(s, ship);
 }
 
 /** Points a ship gives its enemy: all of them destroyed, half (rounded down) once it has lost half its hull. Squadrons: only destroyed. */
 export function pointsScored(sh: FleetShip | FleetSquadron): number {
   if (!('shields' in sh)) return sh.destroyed ? sqDefOf(sh).points : 0;
-  const def = defOf(sh);
-  if (sh.destroyed) return def.points;
-  return sh.damage * 2 >= def.hull ? Math.floor(def.points / 2) : 0;
+  if (sh.destroyed) return shipPoints(sh);
+  return sh.damage * 2 >= shipHull(sh) ? Math.floor(shipPoints(sh) / 2) : 0;
 }
 
 /** Fleet points scored by each player (house rule: badly damaged ships count half). */
@@ -327,7 +368,7 @@ function afterReveal(s: FleetState) {
 /** The Squadron order (dial or token): activate nearby squadrons before the ship fires. */
 function afterRepair(s: FleetState) {
   const ship = shipById(s, s.active!.shipId);
-  const left = s.active!.dial === 'squadron' ? defOf(ship).squadron : 0;
+  const left = s.active!.dial === 'squadron' ? squadronValue(ship) : 0;
   const token = hasToken(ship, 'squadron');
   if ((left || token) && commandableSquadrons(s, ship).length) {
     s.squadronOrder = { shipId: ship.id, left, token };
@@ -436,7 +477,16 @@ function dealDamage(s: FleetState, spend: Parameters<typeof resolveDefense>[2]) 
   }
   if ('shields' in def) for (const z of ZONES) def.shields[z] -= r.shields[z] ?? 0;
   s.log.push({ type: 'damage', attacker: atk.attacker, defender: def.id, zone: atk.zone, spent: r.spent, dice: r.dice, total: r.total, shields: r.shields, hull: r.hull });
+  if ('shields' in def && r.containedBy) {
+    const doors = fleetEffects(def, 'contain').find((a) => a.source === r.containedBy);
+    if (doors) spendUse(doors);
+    s.log.push({ type: 'gear', shipId: def.id, source: r.containedBy, did: 'contain' });
+  }
   if (r.hull) damageHull(s, def, r.hull, !!r.crit, atk.zone ?? undefined);
+  if ('shields' in def && !def.destroyed && atk.zone) {
+    // Any zone this attack emptied, including one that took redirected damage; the attacked zone first.
+    for (const z of [atk.zone, ...ZONES.filter((x) => x !== atk.zone)]) if (r.shields[z] && def.shields[z] === 0) runTriggers(s, def, 'zoneDown', z);
+  }
   s.attack = null;
   if (gameOver(s)) return finish(s);
   if (atk.from === null) {
@@ -557,8 +607,9 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
         s.active!.concentrateDial = true;
       }
       const dice = rollPool(s, pool);
+      const refired = refireBlanks(s, dice, opt.refires);
       s.attack = { attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice, locked: [] };
-      s.log.push({ type: 'attack', attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice, ...(cmd.concentrate ? { concentrate: cmd.concentrate } : {}) });
+      s.log.push({ type: 'attack', attacker: ship.id, from: opt.from, defender: opt.target, zone: opt.zone, range: opt.range, obstructed: opt.obstructed, dice, ...(cmd.concentrate ? { concentrate: cmd.concentrate } : {}), ...(opt.gear.length ? { gear: opt.gear } : {}), ...(refired ? { refired } : {}) });
       afterRoll(s);
       break;
     }
@@ -613,7 +664,7 @@ export function apply(state: FleetState, cmd: FleetCommand): FleetState {
       }
       const weakCrits = opt.zone !== null && !hasKeyword(q, 'bomber');
       s.attack = { attacker: q.id, from: null, defender: opt.target, zone: opt.zone, range: 'close', obstructed: opt.obstructed, dice, locked: [], ...(weakCrits ? { weakCrits } : {}) };
-      s.log.push({ type: 'attack', attacker: q.id, from: null, defender: opt.target, zone: opt.zone, range: 'close', obstructed: opt.obstructed, dice });
+      s.log.push({ type: 'attack', attacker: q.id, from: null, defender: opt.target, zone: opt.zone, range: 'close', obstructed: opt.obstructed, dice, ...(opt.gear.length ? { gear: opt.gear } : {}) });
       locksStep(s);
       break;
     }

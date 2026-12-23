@@ -1,6 +1,6 @@
 # Fleet battles: plan
 
-Status: steps 0–3 and the first half of step 4 (damage cards, obstacles, deployment) are built (see **As
+Status: steps 0–3 and most of step 4 (damage cards, obstacles, deployment, upgrades and commanders) are built (see **As
 built**): a playable fleet battle with command dials, squadrons, damage cards, obstacles and deployment on the
 start menu, against the AI or a friend on the same device. The fleet layer is a **new engine** (`packages/fleet`) for capital-ship
 battles with Armada-style rules. It ships first as a **stand-alone mode** (Fleet battle on the start menu) to prove
@@ -525,6 +525,27 @@ so it gets a scale factor in content.
     stops.
   - **Log**: lines for fires and obstacle effects.
 
+## As built (step 4): upgrades and commanders
+
+- **Data**: `packages/fleet/src/gear.ts` has 17 upgrades in five slots (officer, gun crew, weapon, hangar, systems)
+  and three commanders a side. Each hull has its own slots, one upgrade per slot.
+- **Effects**: gear only lists effects (stats, shields, extra guns, missed shots fired again, Navigate, tokens,
+  triggers). `effects.ts` is the only place that reads them; no rule checks for an item by id.
+- **Commanders**: aboard a flagship you choose. They help every ship in the fleet until the flagship is lost, and
+  their points and its upgrades' count with their ship. They never change hull or shields, which would be messy to
+  lose mid-battle.
+- **Orders and tokens**: Veteran Helm, Hangar Crews and Okoro's extra squadron work on a carried-out order, not a token.
+- **Missed shots fired again** happen automatically and are part of the odds shown.
+- **AI**: it uses gear through the same helpers. It needs a clearly better move (`NAVIGATE_MARGIN`) before it spends
+  a Navigate token or gear's extra speed; without that, simulation showed it was worse off for having them.
+- **Balance**: `scripts/gear.ts` measures one item at a time: the change in points margin with and without it.
+  Fleets with 50 points of random gear, no squadrons, 600 AI battles: Coalition 381, Syndicate 204, 15 draws. The
+  same battles without gear: 272, 162, 166 draws.
+  - **Still open**: Admiral Voss is strong for the AI even at 28 points; Veteran Helm and Signals Officer do little for it.
+- **Client**: slots and commander in the fleet builder (`fleetChoice.ts` holds the saved setup), random fleets with
+  gear, chips on the ship card and in the orders and move panels, gear named in odds and the log, and banners.
+  Icons are in `gearIcons.ts`. The Fleet Academy has no gear.
+
 ## Fleet Academy (the tutorial)
 
 The fleet battle's flight school (`apps/web/src/fleet/academy.ts`), reached from the top of the Fleet battle
@@ -576,7 +597,7 @@ screen. It has six lessons, one idea each:
    step 3), the repair panel, and the AI planning dials.
 3. **Squadrons** (built, Counter left for later): tokens, engagement, the Squadron phase and command, Scatter, the first keywords, and the AI
    for them.
-4. **Depth** (4a damage cards and 4b obstacles and deployment built):
+4. **Depth** (4a damage cards, 4b obstacles and deployment, and upgrades and commanders built):
    - damage cards;
    - upgrades and commanders through effects as data;
    - a fleet builder with points;

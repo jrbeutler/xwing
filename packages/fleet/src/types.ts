@@ -108,6 +108,48 @@ export interface DamageCardDef {
   count: number;
 }
 
+/** What an upgrade slot holds. */
+export type FleetUpgradeSlot = 'officer' | 'gunnery' | 'weapon' | 'hangar' | 'systems';
+/** When a shot effect applies (everything given must hold). */
+export interface ShotCondition { range?: RangeBand[]; against?: 'ship' | 'squadron' }
+
+/** What gear does, as data. Read only in effects.ts. */
+export type FleetEffect =
+  | { kind: 'stat'; stat: 'hull' | 'squadron' | 'engineering' | 'tokens' | 'reach'; delta: number }
+  | { kind: 'shields'; zones: Zone[]; delta: number }
+  /** More dice in the ship's attacks (only colours that roll at the range). */
+  | { kind: 'dice'; add: DicePool; if?: ShotCondition }
+  /** Blanks in the ship's attacks are rerolled once, automatically. */
+  | { kind: 'refire'; shots: number; if?: ShotCondition }
+  | { kind: 'ignoreObstruction' }
+  /** More dice for squadrons the ship orders into action. */
+  | { kind: 'squadronDice'; add: DicePool }
+  /** Speed change or an extra click at one joint: on every move, or only when a Navigate dial is spent. */
+  | { kind: 'navigate'; when: 'always' | 'dial'; speed?: number; yaw?: boolean }
+  | { kind: 'startToken'; command: Command }
+  /** A critical hit that gets through deals its card face down. */
+  | { kind: 'contain' }
+  /** Something that happens by itself: at the start of a round, or when an attack takes a zone's last shield. */
+  | { kind: 'trigger'; on: 'round' | 'zoneDown'; do: { op: 'shield'; n: number } | { op: 'token'; command: Command } };
+
+export interface FleetUpgradeDef {
+  id: string;
+  name: string;
+  slot: FleetUpgradeSlot;
+  points: number;
+  /** What it does, in plain words. */
+  text: string;
+  /** How often its effects can happen in a battle (no limit when absent). */
+  uses?: number;
+  effects: FleetEffect[];
+}
+
+/** A fleet's commander, aboard its flagship: the effects cover every ship in the fleet. */
+export interface FleetCommanderDef { id: string; name: string; faction: Faction; points: number; text: string; effects: FleetEffect[] }
+
+/** An upgrade on a ship; `uses` left when it's limited. */
+export interface FittedUpgrade { id: string; uses?: number }
+
 export interface FleetShip {
   id: string;
   typeId: string;
@@ -125,6 +167,11 @@ export interface FleetShip {
   dials: CommandDial[];
   /** Command tokens banked from dials (at most one of each, at most the command value). */
   commandTokens: Command[];
+  upgrades: FittedUpgrade[];
+  /** The fleet's commander, on every ship they lead; cleared when the flagship is lost. */
+  commander: string | null;
+  /** The commander is aboard this ship. */
+  flagship: boolean;
   activated: boolean;
   destroyed: boolean;
 }
@@ -216,7 +263,11 @@ export type FleetEvent =
   | { type: 'repair'; shipId: string; actions: RepairAction[]; points: number; token: boolean }
   | { type: 'reroll'; shipId: string; die: number; from: Face; to: Face }
   | { type: 'commandToken'; shipId: string; command: Command }
-  | { type: 'attack'; attacker: string; from: Zone | null; defender: string; zone: Zone | null; range: RangeBand; obstructed: boolean; dice: Die[]; concentrate?: DieColor }
+  | { type: 'attack'; attacker: string; from: Zone | null; defender: string; zone: Zone | null; range: RangeBand; obstructed: boolean; dice: Die[]; concentrate?: DieColor; gear?: string[]; refired?: number }
+  /** Gear did something by itself: gave shields or a token, or kept a critical hit's card face down. */
+  | { type: 'gear'; shipId: string; source: string; did: 'shield' | 'token' | 'contain'; zone?: Zone; n?: number; command?: Command }
+  /** The flagship is lost, and its commander's effects with it. */
+  | { type: 'commanderLost'; player: PlayerId; commander: string }
   | { type: 'squadronPhase' }
   | { type: 'squadronActivate'; squadronId: string; commandedBy?: string }
   | { type: 'squadronMoved'; squadronId: string; from: Pose; to: Pose }
@@ -291,6 +342,10 @@ export interface FleetSetup {
   players: FleetPlayer[];
   /** Each player's ships, by type id; placed along their home edge. */
   fleets: Record<PlayerId, string[]>;
+  /** Upgrade ids per ship, in the order of `fleets`. */
+  upgrades?: Record<PlayerId, string[][]>;
+  /** Each player's commander, and which of their ships (index in `fleets`) is the flagship. */
+  commanders?: Record<PlayerId, { id: string; ship: number } | null>;
   /** Each player's squadrons, by type id; placed just ahead of their ships. */
   squadrons?: Record<PlayerId, string[]>;
   /** The table, in mm (default 6'×3'). */

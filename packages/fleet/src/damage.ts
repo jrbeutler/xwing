@@ -1,6 +1,7 @@
 // Damage cards: the deck, dealing cards to ships, what face-up cards do, and the helpers the rules read them through.
 import { nextInt } from '@xw/core';
 import { DAMAGE_CARDS, topSpeed } from './content';
+import { baseEngineering } from './effects';
 import { defOf } from './geometry';
 import type { DicePool, DieColor, FleetShip, FleetState, Zone } from './types';
 import { ZONES } from './types';
@@ -27,7 +28,7 @@ export const faceUp = (ship: Pick<FleetShip, 'cards'>, id: string) => ship.cards
 export const shipTopSpeed = (ship: FleetShip) => Math.max(1, topSpeed(defOf(ship)) - (faceUp(ship, 'engines') ? 1 : 0));
 
 /** Engineering after damage (Damaged Repair Bay: halved, rounded down). */
-export const engineeringOf = (ship: FleetShip) => (faceUp(ship, 'repairBay') ? Math.floor(defOf(ship).engineering / 2) : defOf(ship).engineering);
+export const engineeringOf = (ship: FleetShip) => (faceUp(ship, 'repairBay') ? Math.floor(baseEngineering(ship) / 2) : baseEngineering(ship));
 
 /** A zone's guns after damage (Damaged Battery: one fewer, the least valuable). */
 export function zoneDice(ship: FleetShip, zone: Zone): DicePool {
