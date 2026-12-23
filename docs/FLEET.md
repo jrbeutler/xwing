@@ -568,7 +568,7 @@ cramped to read or plan. This is a video game, so the battle no longer keeps tab
 
 ## As built: original capital ship models
 
-Every hull but the Tyrant has an original model; it still uses the library.
+Every hull has an original model. The library models are only a fallback, for one that fails to load.
 
 - **Lancer** (Coalition: bright, smooth, flush plates, blue light): a drooped lance prow over an open jaw with the spinal
   gun, a wasp-waisted body, two blade-tipped sponsons that carry the broadside turrets and swell into engine nacelles, a
@@ -584,9 +584,13 @@ Every hull but the Tyrant has an original model; it still uses the library.
 - **Bastion** (Coalition flagship): a star fort. A barbed spearhead of a bow with the long siege guns, a slim keep running
   through a great launch ring, arrowhead gun platforms round the ring, a two-tier citadel with spires, shield projector
   domes. It shares the Lancer's and Warden's kits and scale.
+- **Tyrant** (Syndicate flagship): an armoured leviathan. A great horned head with three tiers of cannon in its toothed jaws, a
+  broad body under two lapped shells, a heavy stern with five engines, the bridge off-centre on the head.
+  It shares the Cutter's and Marauder's kits and scale.
 - **Bays**: the Warden and every flagship has a bay fighters can really fly through, sized for the squadron fighters as
   fleet battles draw them (about 11 mm long and wide). No model fighters are parked in them: they never match the real ones.
-  The Bastion's bay is its launch ring: the two wells between ring and keep are open top to bottom under an energy field. The Warden's is about 23 mm wide and 13 mm high under the bridge: in at the stern,
+  The Bastion's bay is its launch ring: the two wells between ring and keep are open top to bottom under an energy field.
+  The Tyrant's is the lit slot between its shells and its lower hull: straight through from side to side, in three openings. The Warden's is about 23 mm wide and 13 mm high under the bridge: in at the stern,
   out at the bow. Nothing flies through it in the game yet.
 - **The guns follow the rules**: the big mounts are where each hull's dice are.
 - **Source**: `apps/web/src/assets/<ship>/`: `<ship>_hull.py` (Blender: hull, armour plates, fittings) and
@@ -594,7 +598,7 @@ Every hull but the Tyrant has an original model; it still uses the library.
   they share are in `apps/web/scripts/ship_sculpt.py`.
 - **Loading**: `loadFleetModel` (`shipAsset.ts`) uses a hull's own model if it has one (`fleetModels`), else the library's.
 - **Weight**: with textures, the Lancer is about 54k triangles and 3.4 MB, the Cutter 37k and 2.8 MB,
-  the Warden 72k and 3.9 MB, the Marauder 41k and 3.0 MB, the Bastion 100k and 5.2 MB. Not yet tried on a
+  the Warden 72k and 3.9 MB, the Marauder 41k and 3.0 MB, the Bastion 100k and 5.2 MB, the Tyrant 78k and 4.7 MB. Not yet tried on a
   phone.
 
 ## Fleet Academy (the tutorial)
