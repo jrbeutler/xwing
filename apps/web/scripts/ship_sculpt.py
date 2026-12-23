@@ -109,7 +109,7 @@ def shell(skin, mat, nu, per_v=3, side=1, caps=True):
             ring = [skin.at(u, v, side) for v in vs]; c = np.mean(ring, axis=0)
             if isinstance(skin, Keeled): c[1] = ring[0][1]
             k = len(ring)
-            emit(mat, ring + [c], [((i, i+1, k) if not fl else (i+1, i, k)) for i in range(k-1)])
+            emit(mat, ring + [c], [((i, i+1, k) if fl else (i+1, i, k)) for i in range(k-1)])
 
 def plate(skin, u0, u1, v0, v1, side=1, rake=0.0, lift=0.045, base=0.0, bev=0.018, cut=(0, 0), col=TEAM, mat='hull', step=0.95, scale=0.0):
     """An armour plate lying on the skin: raked ends, clipped corners, a chamfered rim, curved with the hull.

@@ -48,6 +48,11 @@ import lancerDetail from './assets/lancer/lancer_hull_detail.png?url';
 import lancerAccent from './assets/lancer/lancer_hull_accent.png?url';
 import lancerOrm from './assets/lancer/lancer_hull_orm.png?url';
 import lancerNormal from './assets/lancer/lancer_hull_normal.png?url';
+import wardenUrl from './assets/warden/warden.bin?url';
+import wardenDetail from './assets/warden/warden_hull_detail.png?url';
+import wardenAccent from './assets/warden/warden_hull_accent.png?url';
+import wardenOrm from './assets/warden/warden_hull_orm.png?url';
+import wardenNormal from './assets/warden/warden_hull_normal.png?url';
 import cutterUrl from './assets/cutter/cutter.bin?url';
 import cutterDetail from './assets/cutter/cutter_hull_detail.png?url';
 import cutterAccent from './assets/cutter/cutter_hull_accent.png?url';
@@ -385,23 +390,25 @@ const loadMedic = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'm
 
 /**
  * Exhausts at a ship's nozzle glow discs, however many abreast: the discs are split where they cross `cuts` (fractions of
- * the beam from the centre line, port (glTF -Z) to starboard).
+ * the beam from the centre line, port (glTF -Z) to starboard), and into an upper and a lower row if `stacked`.
  */
-const enginesAcross = (...cuts: number[]) => (outer: THREE.Group, box: THREE.Box3): Engine[] => {
-  const discs = Array.from({ length: cuts.length + 1 }, () => new THREE.Box3());
-  const beam = box.max.z - box.min.z, v = new THREE.Vector3();
+const enginesAcross = (cuts: number[], stacked = false) => (outer: THREE.Group, box: THREE.Box3): Engine[] => {
+  const discs = Array.from({ length: (cuts.length + 1) * 2 }, () => new THREE.Box3());
+  const beam = box.max.z - box.min.z, v = new THREE.Vector3(), all = new THREE.Box3();
   outer.updateMatrixWorld(true);
+  for (const m of outer.children) if (m.userData.material === 'glow') all.expandByObject(m);
+  const midY = (all.min.y + all.max.y) / 2;
   for (const m of outer.children) {
     if (m.userData.material !== 'glow' || !(m instanceof THREE.Mesh)) continue;
     const pos = m.geometry.getAttribute('position');
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-      discs[cuts.filter((c) => v.z > c * beam).length].expandByPoint(v);
+      discs[cuts.filter((c) => v.z > c * beam).length * 2 + (stacked && v.y > midY ? 1 : 0)].expandByPoint(v);
     }
   }
   return discs.filter((d) => !d.isEmpty()).map((d) => {
-    const c = d.getCenter(new THREE.Vector3());
-    return { x: box.min.x + (box.max.x - box.min.x) * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
+    const c = d.getCenter(new THREE.Vector3()), r = (d.max.y - d.min.y) * 0.5;
+    return { x: d.min.x - r * 1.15, y: c.y, z: c.z, r }; // at the lip of its own nozzle: they needn't end in a line
   });
 };
 
@@ -411,17 +418,25 @@ const enginesAcross = (...cuts: number[]) => (outer: THREE.Group, box: THREE.Box
  * and a pair on the stern.
  */
 const loadLancer = () => loadScultaShip(null, 'fleet-lancer',
-  { model: lancerUrl, detail: lancerDetail, accent: lancerAccent, orm: lancerOrm, normal: lancerNormal }, enginesAcross(-0.23, 0, 0.23));
+  { model: lancerUrl, detail: lancerDetail, accent: lancerAccent, orm: lancerOrm, normal: lancerNormal }, enginesAcross([-0.23, 0, 0.23]));
 
 /**
  * The Cutter Raider (fleet battles): a stag beetle of a ship, two hooked claws round a maw of cannon. Made like the Lancer
  * (cutter_hull.py, cutter_kit.sculta); baked 137 units long. One big engine between two small ones.
  */
 const loadCutter = () => loadScultaShip(null, 'fleet-cutter',
-  { model: cutterUrl, detail: cutterDetail, accent: cutterAccent, orm: cutterOrm, normal: cutterNormal }, enginesAcross(-0.15, 0.15));
+  { model: cutterUrl, detail: cutterDetail, accent: cutterAccent, orm: cutterOrm, normal: cutterNormal }, enginesAcross([-0.15, 0.15]));
+
+/**
+ * The Warden Frigate (fleet battles): a gatehouse, two axe-bowed hulls with an open flight deck between them and the
+ * bridge arched over it. Made like the Lancer (warden_hull.py, warden_kit.sculta, and the Lancer's kit); baked 208 units
+ * long. Two engines, one above the other, at the stern of each hull.
+ */
+const loadWarden = () => loadScultaShip(null, 'fleet-warden',
+  { model: wardenUrl, detail: wardenDetail, accent: wardenAccent, orm: wardenOrm, normal: wardenNormal }, enginesAcross([0], true));
 
 /** Fleet hulls with a model of their own, by fleet ship id; the rest use the library. */
-const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter };
+const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden };
 /** Register a fleet hull's model as `fleet-<id>`: its own, or (without one, or if it fails to load) the library's. */
 export async function loadFleetModel(id: string, libraryId: string, length: number) {
   try { if (fleetModels[id]) return await fleetModels[id](); } catch (e) { console.warn(`the ${id}'s model failed to load; using the library's`, e); }

@@ -1,0 +1,38 @@
+# Warden Frigate: the parts of its mechanical kit that the Lancer's kit doesn't have (heavy turret, gallery cannon, ion
+# cannon). Original model, built with Sculta (https://github.com/wrong-nebula/sculta). warden_hull.py loads this together
+# with ../lancer/lancer_kit.sculta (engines, light turrets, sensors) and seats the parts on the hull.
+#
+# Each item is modelled at its own origin: +X forward (the way it fires), Z up off the surface it sits on, at the Lancer's
+# scale (1 unit is about 6.5 mm on the table). Parts are named <item>__<material>, the game's material names.
+units("m")
+smooth(30)
+
+# ── big: the main battery, a wide, low triple turret with raked cheeks and a rangefinder bar
+def bh(d=0) = loft([
+    (0.02, [(-0.62-d,-0.34), (-0.40,-0.56-d), (0.20,-0.58-d), (0.52+d,-0.40), (0.52+d,0.40), (0.20,0.58+d), (-0.40,0.56+d), (-0.62-d,0.34)]),
+    (0.16, [(-0.68-d,-0.36), (-0.42,-0.60-d), (0.18,-0.62-d), (0.56+d,-0.42), (0.56+d,0.42), (0.18,0.62+d), (-0.42,0.60+d), (-0.68-d,0.36)]),
+    (0.33, [(-0.60-d,-0.30), (-0.38,-0.48-d), (0.02,-0.48-d), (0.26+d,-0.34), (0.26+d,0.34), (0.02,0.48+d), (-0.38,0.48+d), (-0.60-d,0.30)]),
+    (0.42+d, [(-0.48,-0.20), (-0.34,-0.32), (-0.10,-0.30), (0.02,-0.20), (0.02,0.20), (-0.10,0.30), (-0.34,0.32), (-0.48,0.20)])])
+big__hull_trim = bh() | cut(box(0.7, 0.13, 0.16, at=[(0.52, 0.25, 0.20), (0.52, 0, 0.20), (0.52, -0.25, 0.20)])) | smooth(12)
+big__team = bh(0.010) | intersect(box(0.10, 3, 3, at=(-0.26, 0, 0))) | smooth(12)
+big__darksteel = cyl(0.56, 0.14, segs=20, at=(-0.04, 0, -0.04)) | add(box(0.20, 0.44, 0.14, at=(-0.62, 0, 0.17)) | bevel(vertical, 0.03))
+  | add(box(0.10, 0.96, 0.07, at=(-0.30, 0, 0.44)))
+big__gunmetal = cyl(0.062, 0.42, axis=x, segs=9, at=[(0.50, 0.25, 0.20), (0.50, 0, 0.20), (0.50, -0.25, 0.20)])
+  | add(cyl(0.040, 1.20, axis=x, segs=8, at=[(1.16, 0.25, 0.20), (1.24, 0, 0.20), (1.16, -0.25, 0.20)]))
+  | add(cyl(0.060, 0.18, axis=x, segs=9, at=[(1.74, 0.25, 0.20), (1.82, 0, 0.20), (1.74, -0.25, 0.20)]))
+  | add(cyl(0.052, 0.05, axis=x, segs=8, at=[(0.84, 0.25, 0.20), (0.84, 0, 0.20), (0.84, -0.25, 0.20), (0.98, 0.25, 0.20), (0.98, 0, 0.20), (0.98, -0.25, 0.20)]))
+big__laser = cyl(0.030, 0.02, axis=x, segs=6, at=[(1.835, 0.25, 0.20), (1.915, 0, 0.20), (1.835, -0.25, 0.20)])
+big__lens = sphere(0.035, segs=6, rings=4, at=[(-0.26, 0.47, 0.45), (-0.26, -0.47, 0.45)])
+
+# ── culv: gallery cannon, a ball mount in a collar with one barrel (Z is the way it fires, straight out of the hull)
+culv__darksteel = pipe(0.24, 0.17, 0.12, segs=14) | add(union([box(0.06, 0.06, 0.15, at=(0.225, 0, 0)) | rot(0, 0, 60*i) for i in range(6)]))
+culv__steel = sphere(0.165, segs=12, rings=6)
+culv__gunmetal = cyl(0.055, 0.60, segs=8, at=(0, 0, 0.38)) | add(cyl(0.078, 0.14, segs=9, at=(0, 0, 0.66)))
+culv__laser = cyl(0.042, 0.02, segs=6, at=(0, 0, 0.735))
+
+# ── ion: ion cannon, a coiled barrel ending in a split tip, on a faired mount
+ion__hull_trim = loft([(0, [(-0.42,-0.14), (-0.20,-0.24), (0.16,-0.22), (0.34,-0.10), (0.34,0.10), (0.16,0.22), (-0.20,0.24), (-0.42,0.14)]), (0.26, [(-0.34,-0.08), (-0.18,-0.15), (0.06,-0.14), (0.18,-0.07), (0.18,0.07), (0.06,0.14), (-0.18,0.15), (-0.34,0.08)])]) | smooth(12)
+ion__darksteel = cyl(0.27, 0.08, segs=16, at=(-0.02, 0, -0.01))
+ion__gunmetal = cyl(0.062, 0.80, axis=x, segs=10, at=(0.52, 0, 0.20)) | add(box(0.40, 0.026, 0.07, at=[(1.08, 0.066, 0.20), (1.08, -0.066, 0.20)]))
+ion__copper = cyl(0.092, 0.04, axis=x, segs=12, at=[(0.36 + 0.11*i, 0, 0.20) for i in range(5)])
+ion__conduit = cyl(0.080, 0.03, axis=x, segs=10, at=[(0.415 + 0.11*i, 0, 0.20) for i in range(4)]) | add(sphere(0.045, segs=8, rings=5, at=(1.06, 0, 0.20)))
