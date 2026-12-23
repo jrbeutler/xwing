@@ -971,6 +971,9 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 /* Upgrade and ship icons (upgradeIcons.ts). Badges: a slot-colored tile, dashed until earned, solid once earned. */
 .ui-ic { display: block; flex: none; }
 .ui-ic .f { fill: none; }
+/* In battle: a small icon in running text, beside a weapon's or device's name. */
+.wpn > .ui-ic, #banner .who > .ui-ic, .gs-meta > .ui-ic, .gs-alt > .ui-ic, .opt > .ui-ic { display: inline-block; vertical-align: -3px; margin-right: 4px; }
+.card-gear { display: flex; flex-wrap: wrap; margin: 0 0 8px; font-size: 12px; }
 .ub { --c: var(--muted); flex: none; display: inline-grid; place-items: center; vertical-align: middle; color: var(--c);
   background: color-mix(in srgb, var(--c) 10%, transparent); border: 1.5px dashed color-mix(in srgb, var(--c) 45%, transparent); }
 .ub-md { width: 40px; height: 40px; border-radius: 10px; }

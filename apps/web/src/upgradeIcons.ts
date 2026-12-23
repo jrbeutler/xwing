@@ -151,11 +151,12 @@ export function glyphFor(item: string): { kind: 'item' | 'slot' | 'initials'; bo
 export const initials = (name: string) =>
   name.split(/[\s\-_:]+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join('') || '?';
 
-/** An item's icon: its SVG glyph at `size` px, or its initials. Decorative (the caller supplies the name). */
-export function itemIcon(item: string, size = 24): string {
+/** An item's icon: its SVG glyph at `size` px, or its initials. Decorative (the caller supplies the name). `tint`: in its slot's color. */
+export function itemIcon(item: string, size = 24, tint = false): string {
+  const style = tint ? ` style="color:var(${itemInfo(item).colorVar})"` : '';
   const g = glyphFor(item);
-  if (g.kind === 'initials') return `<span class="ub-fb" aria-hidden="true">${esc(initials(itemInfo(item).name))}</span>`;
-  return `<svg class="ui-ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${g.body.replaceAll('class="f"', 'class="f" stroke="none"')}</svg>`;
+  if (g.kind === 'initials') return `<span class="ub-fb"${style} aria-hidden="true">${esc(initials(itemInfo(item).name))}</span>`;
+  return `<svg class="ui-ic"${style} viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${g.body.replaceAll('class="f"', 'class="f" stroke="none"')}</svg>`;
 }
 
 export interface BadgeOpts {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SHIP_TYPES, UPGRADES } from '@xw/engine';
-import { badge, glyphFor, grantItems, initials, itemInfo, lootGrid, lootTile, pips } from '../src/upgradeIcons';
+import { badge, glyphFor, grantItems, initials, itemIcon, itemInfo, lootGrid, lootTile, pips } from '../src/upgradeIcons';
 
 describe('upgrade icons', () => {
   it('has its own glyph for every upgrade and every hull', () => {
@@ -34,6 +34,11 @@ describe('upgrade icons', () => {
     expect(b).not.toContain('<b>');
     expect(badge('hull-plating')).toContain('title="Hull Plating · Modification"');
     expect(lootTile('hull-plating', { count: 2, earned: true })).toContain('>Hull Plating<');
+  });
+
+  it('tints an icon with its slot color only when asked', () => {
+    expect(itemIcon('proton-torpedoes', 16, true)).toContain('style="color:var(--slot-ord)"');
+    expect(itemIcon('proton-torpedoes')).not.toContain('style=');
   });
 
   it('collapses a grant into items with counts, ships first', () => {
