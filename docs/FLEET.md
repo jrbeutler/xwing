@@ -591,7 +591,13 @@ Every hull has an original model. The library models are only a fallback, for on
   fleet battles draw them (about 11 mm long and wide). No model fighters are parked in them: they never match the real ones.
   The Bastion's bay is its launch ring: the two wells between ring and keep are open top to bottom under an energy field.
   The Tyrant's is the lit slot between its shells and its lower hull: straight through from side to side, in three openings. The Warden's is about 23 mm wide and 13 mm high under the bridge: in at the stern,
-  out at the bow. Nothing flies through it in the game yet.
+  out at the bow.
+- **Launching**: squadrons fly out of the nearest friendly carrier's bay to where the rules put them, at the start of the battle or
+  as each is placed. It's only for show: no rules, and a fleet without a bay just starts on the table. The Warden's leave over
+  the bow in single file, the Bastion's rise through a well's energy field, the Tyrant's go three abreast out of the side.
+  The opening launch is filmed from beside the first player's carrier (not on the tactical map), can be skipped, and is left
+  out for players who ask for reduced motion. The lanes are in `apps/web/src/fleet/launch.ts`, measured on the models: if a
+  bay changes, they must too. The flying is `launchSquadron` in `fleetScene.ts`.
 - **The guns follow the rules**: the big mounts are where each hull's dice are.
 - **Source**: `apps/web/src/assets/<ship>/`: `<ship>_hull.py` (Blender: hull, armour plates, fittings) and
   `<ship>_kit.sculta` (guns, engines, sensors). Rebuild commands are at the top of each `_hull.py`. The sculpting tools

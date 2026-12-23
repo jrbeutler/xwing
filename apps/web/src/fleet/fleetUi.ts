@@ -1,5 +1,6 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
+import { carrierFor } from './launch';
 import {
   COMMANDERS, FLEET_UPGRADES, baseEngineering, commandersOf, fleetEffects, maxShields, shipHull, shipPoints, slotsOf, tokenLimit, upgradesFor, ADJACENT, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
   gearNavigate, maneuverOptions, shipPolygon, legalManeuver, MAX_CLICKS, SPEED_SEGMENT, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
@@ -414,6 +415,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   let busy = false;
   let alive = true;
   let cardShip: string | null = null;
+  /** Squadrons on the table by the rules but still to be shown launching from their carrier. */
+  let aboard = new Set<string>();
   /** Whose dials the card may show: vs the AI always yours; with two players only while that player sets them. */
   let viewer: PlayerId | null = choice.versus === 'ai' ? 'p1' : null;
   const pendingPlayer = () => { const p = state.pending; return !p ? null : p.kind === 'commands' ? p.players[0] : p.player; };
@@ -434,6 +437,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     scene.clearMove();
     logEl.innerHTML = '';
     scene.setObstacles(state.obstacles);
+    // Squadrons with a carrier start the battle in its bay and launch (placing them by hand, as each is placed).
+    aboard = new Set(state.undeployed.length ? [] : state.squadrons.filter((q) => carrierFor(q, state.ships)).map((q) => q.id));
     syncScene();
     scene.overview();
     void step();
@@ -519,18 +524,38 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   };
 
   const syncScene = () => {
-    const hidden = new Set(state.undeployed);
+    const hidden = new Set([...state.undeployed, ...aboard]);
     scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated, hidden });
     scene.syncSquadrons(state.squadrons, { active: state.activeSquadron?.id ?? null, activated: (q) => q.activated, hidden });
     drawTactical();
   };
+
+  /** The battle opens: every carrier launches its squadrons, watched from beside the first player's (or the only) one. */
+  async function openingLaunch() {
+    const wings = state.squadrons.filter((q) => aboard.has(q.id)).map((q) => ({ q, ship: carrierFor(q, state.ships)! }));
+    if (!wings.length) return;
+    for (const ship of new Set(wings.map((w) => w.ship))) log(`${shipName(ship.id)} launches ${wings.filter((w) => w.ship === ship).map((w) => shipName(w.q.id)).join(', ')}.`);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { aboard.clear(); syncScene(); return; }
+    const lead = wings.find((w) => w.q.owner === state.players[0].id) ?? wings[0];
+    const film = scene.camMode === 'follow';
+    if (film) scene.viewLaunch(lead.ship, wings.filter((w) => w.ship === lead.ship).map((w) => w.q));
+    hud();
+    banner('LAUNCHING SQUADRONS', 'round');
+    decisionEl.innerHTML = '<div class="fl-row"><button class="opt mini" id="fl-skip">Skip launch</button></div>';
+    decisionEl.querySelector<HTMLButtonElement>('#fl-skip')!.onclick = () => void scene.finishLaunch();
+    aboard.clear();
+    await Promise.all(wings.map((w) => scene.launchSquadron(w.q, w.ship, Math.min(2, Math.max(1, wings.filter((x) => x.ship === w.ship).length / 2.5)))));
+    if (!alive) return;
+    decisionEl.innerHTML = '';
+    if (film && scene.camMode === 'follow') await scene.overview(true);
+  }
 
   // ---- presenting events ----
   async function present(e: FleetEvent) {
     switch (e.type) {
       case 'round':
         if (e.round > 1) { banner(`Round ${e.round}`, 'round'); log(`<b>Round ${e.round}</b>`, true); await pause(700); }
-        else { log('<b>Round 1</b>', true); coach('start'); }
+        else { log('<b>Round 1</b>', true); await openingLaunch(); coach('start'); }
         if (e.round === 2) coach('round2');
         if (e.round === state.maxRounds && e.round > 1) coach('lastRound');
         break;
@@ -573,7 +598,10 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       case 'deployed': {
         const u = unitById(e.unitId);
         log(`${shipName(e.unitId)} deploys${e.speed !== undefined ? ` at speed ${e.speed}` : ''}.`);
-        void u;
+        const carrier = isShipUnit(u) ? null : carrierFor(u, state.ships, state.undeployed);
+        aboard.delete(e.unitId);
+        // It launches while the next unit is being placed.
+        if (carrier) void scene.launchSquadron(u as FleetSquadron, carrier);
         syncScene();
         break;
       }
@@ -693,6 +721,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   async function step() {
     if (busy || !alive) return;
     busy = true;
+    // Squadrons placed several at once stay out of sight until each one's own launch.
+    for (const e of state.log.slice(shown)) if (e.type === 'deployed' && isSq(e.unitId) && carrierFor(unitById(e.unitId), state.ships, state.undeployed)) aboard.add(e.unitId);
     while (shown < state.log.length && alive) await present(state.log[shown++]);
     busy = false;
     if (!alive) return;

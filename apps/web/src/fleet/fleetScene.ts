@@ -18,6 +18,7 @@ import { loadFleetModel } from '../shipAsset';
 import type { RadialItem } from '../scene';
 import { ION, SHOT_TIMING, ShotFx } from '../shotFx';
 import type { ShotLook } from '@xw/engine';
+import { lanesOf, pastBow } from './launch';
 import { GHOST_BLUE, buildAsteroid, buildDebris, buildShip, buildSky, glowTexture, hologram, hot } from '../visuals';
 
 let W: number = TABLE.w, H: number = TABLE.h;
@@ -28,6 +29,8 @@ export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** Laser colours by side, as in the squadron game: red for the first player, green for the second. */
 const LASER: Record<string, number> = { p1: 0xff4d4d, p2: 0x52ff7a };
 const SHIP_HEIGHT = 14;
+/** Glows in a launching fighter's trail. */
+const TRAIL = 20;
 /** How long a hull's model is drawn: exactly the space the rules give it, so what you see is what collides. */
 export const modelLength = (d: FleetShipDef) => d.footprint.l;
 
@@ -803,6 +806,8 @@ export class FleetScene {
       if (q.destroyed) continue;
       if (!v) v = this.addSquadronView(q);
       this.setVisible(v, !opts.hidden?.has(q.id));
+      // Still flying out of a carrier: its name plate waits until it's in place.
+      if (this.launches.has(q.id)) v.label.visible = false;
       if (!v.root.userData.moving) this.placeView(v, q.pose);
       const def = sqDefOf(q);
       const left = def.hull - q.damage;
@@ -863,6 +868,7 @@ export class FleetScene {
   async animateSquadronMove(id: string, from: Pose, to: Pose) {
     const v = this.views.get(id);
     if (!v) return;
+    await this.finishLaunch(id);
     v.root.userData.moving = true;
     const d = Math.hypot(to.x - from.x, to.y - from.y);
     const h = d > 1 ? Math.atan2(to.y - from.y, to.x - from.x) : to.h;
@@ -874,6 +880,150 @@ export class FleetScene {
       this.placeView(v, { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, h: from.h + dh * Math.min(1, t * 3) });
     });
     v.root.userData.moving = false;
+  }
+
+  // ---------------- launching from a carrier ----------------
+
+  /** The carrier's side a squadron leaves by: the one it's bound for; dead ahead, by turns (starboard first). */
+  private launchSide(carrier: ShipView, q: FleetSquadron, turn: number): 1 | -1 {
+    carrier.root.updateWorldMatrix(true, false);
+    const across = carrier.root.worldToLocal(toV3(q.pose.x, q.pose.y)).z;
+    return Math.abs(across) > 30 ? (across > 0 ? 1 : -1) : turn % 2 ? -1 : 1;
+  }
+  private launches = new Map<string, { skip: boolean; done: Promise<void> }>();
+  /** How many squadrons are queued at each bay, so they leave one after another. */
+  private bayQueue = new Map<string, number>();
+
+  /** Put launching squadrons straight in their places (all of them, or one). Resolves once they're there. */
+  async finishLaunch(id?: string) {
+    const list = id ? [this.launches.get(id)] : [...this.launches.values()];
+    for (const l of list) if (l) l.skip = true;
+    await Promise.all(list.map((l) => l?.done));
+  }
+
+  /** Fly a squadron's fighters out of a carrier's bay to its place on the table (`pace` above 1: quicker, for a big wing). */
+  launchSquadron(q: FleetSquadron, carrier: FleetShip, pace = 1): Promise<void> {
+    const v = this.views.get(q.id), c = this.views.get(carrier.id);
+    if (!v || !c || this.launches.has(q.id)) return Promise.resolve();
+    const run = { skip: matchMedia('(prefers-reduced-motion: reduce)').matches, done: Promise.resolve() };
+    this.launches.set(q.id, run);
+    run.done = this.flyOut(q, carrier, v, c, run, pace).finally(() => this.launches.delete(q.id));
+    return run.done;
+  }
+
+  private async flyOut(q: FleetSquadron, carrier: FleetShip, v: ShipView, c: ShipView, run: { skip: boolean }, pace: number) {
+    this.setVisible(v, true);
+    this.placeView(v, q.pose);
+    v.label.visible = false;
+    v.base.scale.setScalar(0.001);
+    v.root.updateWorldMatrix(true, false);
+    const turn = this.bayQueue.get(carrier.id) ?? 0;
+    this.bayQueue.set(carrier.id, turn + 1);
+    const side = this.launchSide(c, q, turn), lanes = lanesOf(carrier.typeId, side);
+    const spot = c.root.worldToLocal(toV3(q.pose.x, q.pose.y)), bow = pastBow(carrier.typeId, side, spot.x, spot.z);
+    const single = lanes.every((l) => l.gate[0] === lanes[0].gate[0]);
+    // Everything is worked out in the squadron's own space, where its fighters live.
+    const toLocal = (p: readonly [number, number, number]) => v.root.worldToLocal(c.root.localToWorld(new THREE.Vector3(p[0], p[1] + c.lift, p[2]))).setY(p[1] + c.lift - v.lift);
+    const relH = carrier.pose.h - q.pose.h;
+    const color = hot(TEAM[q.owner] ?? 0xffffff, 2.4);
+    const fighters = v.model.children.slice(0, 3).map((f, i) => {
+      const home = f.position.clone(), scale = f.scale.x, lane = lanes[i];
+      const pts = lane.path.map(toLocal);
+      const out = pts[pts.length - 1], far = out.distanceTo(home);
+      const approach = home.clone().add(new THREE.Vector3(-Math.min(45, far * 0.35), 4, 0));
+      // A long flight climbs a little on the way, clear of the ships it passes.
+      if (bow) pts.push(toLocal(bow));
+      else if (far > 160) pts.push(out.clone().lerp(approach, 0.5).setY(Math.max(out.y, 16) + Math.min(34, far * 0.08)));
+      if (!bow) pts.push(approach);
+      pts.push(home);
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      const len = curve.getLength();
+      const trail = Array.from({ length: TRAIL }, (_, k) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+        sp.scale.setScalar(5.5 - k * 0.2);
+        sp.raycast = () => {};
+        v.root.add(sp);
+        return sp;
+      });
+      f.visible = false;
+      return { f, home, scale, curve, len, trail, nose: lane.nose + relH, gate: lane.gate, gateY: toLocal(lane.gate), crossed: false, yaw: lane.nose + relH, bank: 0,
+        start: turn * (single ? 1950 : 1300) + i * (single ? 650 : 130), ms: 1500 + len * 4.2 };
+    });
+    const total = Math.max(...fighters.map((x) => x.start + x.ms));
+    const at = new THREE.Vector3(), tan = new THREE.Vector3();
+    let clock = 0, last = performance.now();
+    while (!run.skip && this.running && this.views.get(q.id) === v && clock < total) {
+      await new Promise(requestAnimationFrame);
+      const now = performance.now(), dt = Math.min(100, now - last) * this.speed * pace;
+      last = now;
+      clock += dt;
+      const bob = c.model.position.y - c.lift - (v.model.position.y - v.lift);
+      for (const x of fighters) {
+        const t = THREE.MathUtils.clamp((clock - x.start) / x.ms, 0, 1);
+        if (!t) continue;
+        x.f.visible = true;
+        // Eases off the deck, races away, and slows into formation.
+        const e = t ** 1.3, u = e * e * (3 - 2 * e);
+        x.curve.getPointAt(u, at);
+        x.curve.getTangentAt(Math.min(0.999, u), tan);
+        x.f.position.copy(at).y += bob * (1 - u);
+        x.f.scale.setScalar(x.scale * Math.min(1, 0.3 + t * 7));
+        // Nose along the flight path, but level while it rises out of a bay; it settles facing the squadron's way.
+        const flat = Math.hypot(tan.x, tan.z);
+        const want = flat > 0.35 ? Math.atan2(-tan.z, tan.x) : u < 0.5 ? x.nose : 0;
+        const turnBy = Math.atan2(Math.sin(want - x.yaw), Math.cos(want - x.yaw)) * (1 - Math.exp(-dt / 90));
+        x.yaw += turnBy;
+        const settle = THREE.MathUtils.smoothstep(t, 0.86, 1);
+        const yaw = x.yaw + Math.atan2(Math.sin(-x.yaw), Math.cos(-x.yaw)) * settle;
+        x.bank += (THREE.MathUtils.clamp(-(turnBy / Math.max(1, dt)) * 260, -0.9, 0.9) - x.bank) * (1 - Math.exp(-dt / 140));
+        x.f.rotation.set(x.bank * (1 - settle), yaw, flat > 0.35 ? Math.atan2(tan.y, flat) * 0.8 * (1 - settle) : 0, 'YZX');
+        const burn = Math.sin(Math.PI * Math.min(1, t * 1.02)) ** 0.6;
+        x.trail.forEach((sp, k) => {
+          const back = u - (7 + k * 1.7) / x.len;
+          sp.material.opacity = back > 0 ? burn * 0.34 * (1 - k / TRAIL) : 0;
+          if (back > 0) { x.curve.getPointAt(back, sp.position); sp.position.y += v.model.position.y + bob * (1 - back); }
+        });
+        if (!x.crossed && at.distanceTo(x.gateY) < 14) { x.crossed = true; void this.gateFlash(c, x.gate, TEAM[q.owner] ?? 0xffffff); }
+      }
+      // The base lights up under them as they arrive.
+      v.base.scale.setScalar(Math.max(0.001, THREE.MathUtils.smoothstep(clock, total - 550, total - 50)));
+    }
+    this.bayQueue.set(carrier.id, Math.max(0, (this.bayQueue.get(carrier.id) ?? 1) - 1));
+    for (const x of fighters) {
+      x.f.visible = true;
+      x.f.position.copy(x.home);
+      x.f.rotation.set(0, 0, 0, 'XYZ');
+      x.f.scale.setScalar(x.scale);
+      for (const sp of x.trail) { sp.removeFromParent(); sp.material.dispose(); }
+    }
+    v.base.scale.setScalar(1);
+    v.label.visible = v.root.visible;
+  }
+
+  /** The bay's mouth or energy field lights up as a fighter goes through. */
+  private async gateFlash(c: ShipView, gate: readonly [number, number, number], color: number) {
+    const sp = this.shotFx.glow(this.shotFx.local(c.root.localToWorld(new THREE.Vector3(gate[0], gate[1] + c.lift, gate[2]))), hot(color, 1.6), 10, 0.8);
+    await this.frames(420, (t) => { sp.scale.setScalar(6 + t * 9); sp.material.opacity = 0.8 * (1 - t) ** 2; });
+    this.shotFx.drop(sp);
+  }
+
+  /** Cut to a carrier from off the side its first squadron leaves by, low enough to see into the bay, with room for where its squadrons go. */
+  viewLaunch(carrier: FleetShip, squadrons: FleetSquadron[]) {
+    const v = this.views.get(carrier.id);
+    if (!v) return;
+    this.glideId++;
+    const p = toV3(carrier.pose.x, carrier.pose.y);
+    const box = new THREE.Box3().setFromCenterAndSize(p, new THREE.Vector3(v.reach * 2, 0, v.reach * 2));
+    // The nearest two: a far-off one would shrink the ship to a speck.
+    const off = (q: FleetSquadron) => Math.hypot(q.pose.x - carrier.pose.x, q.pose.y - carrier.pose.y);
+    for (const q of [...squadrons].sort((a, b) => off(a) - off(b)).slice(0, 2)) box.expandByPoint(toV3(q.pose.x, q.pose.y));
+    const size = box.getSize(new THREE.Vector3()), target = box.getCenter(new THREE.Vector3()).lerp(p, 0.35).setY(v.mid * 0.6);
+    const aspect = this.camera.aspect || 1.6;
+    const d = Math.max(360, (Math.max(size.x, size.z) * 0.6) / (Math.tan((this.camera.fov * Math.PI) / 360) * Math.min(aspect, 1.5)));
+    const h = carrier.pose.h, ahead = new THREE.Vector3(Math.cos(h), 0, -Math.sin(h)), right = new THREE.Vector3(-ahead.z, 0, ahead.x);
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).addScaledVector(right, d * 0.8 * (squadrons[0] ? this.launchSide(v, squadrons[0], 0) : 1)).addScaledVector(ahead, d * 0.3).setY(d * 0.42);
+    this.controls.update();
   }
 
   /** Where a squadron can move: a disc of its reach, and a ghost base at the chosen spot. */
