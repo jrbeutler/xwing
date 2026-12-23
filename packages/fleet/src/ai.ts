@@ -1,7 +1,7 @@
 // The fleet AI: picks which ship to activate, its attacks and its maneuver by scoring, and defends with the
 // shared suggestion. Deterministic (no randomness of its own).
 import { fwd } from '@xw/core';
-import { DISTANCE, SPEED_SEGMENT, topSpeed } from './content';
+import { DISTANCE, RANGE, SPEED_SEGMENT, topSpeed } from './content';
 import { attackOptions, expectedDamage, faceDamage, suggestDefense, suggestLocks, type AttackOption, type Defender } from './combat';
 import {
   commandableSquadrons, hasKeyword, isEngaged, legalSquadronMove, liveSquadrons, moveReach, sqDefOf, squadronAttackOptions,
@@ -13,7 +13,7 @@ import { nearestDeploySpot, obstaclesUnder } from './obstacles';
 import { shipTopSpeed } from './damage';
 import { FACES } from './content';
 import { canBank, hasToken, navigateAllowance, repairPoints, suggestRepair, suggestReroll, dialsNeeded } from './commands';
-import { defOf, measure, onTable, toolPath, zonePolygon } from './geometry';
+import { defOf, measure, onTable, toolPath, zonePolygon, shipPolygon } from './geometry';
 import { liveShips, maneuverOptions, resolveManeuver, shipById, type Nav } from './game';
 import type { Command, DicePool, DieColor, FleetCommand, FleetShip, FleetSquadron, FleetState, RangeBand, Table, Zone } from './types';
 import { ZONES } from './types';
@@ -68,6 +68,22 @@ function bestShot(a: FleetShip, pose: FleetShip['pose'], b: FleetShip, from: Zon
 export let AI_CAUTION = 0.35;
 export const setCaution = (v: number) => { AI_CAUTION = v; };
 
+/** Hulls nearer than this feel crowded: hard to see, and a turn away from a collision. */
+const HULL_ROOM = 110;
+/**
+ * The hull-to-hull distance a ship wants from an enemy: inside the range band where its best guns out-damage the
+ * enemy's by the most (long for the Bastion, close for brawlers). Ties go to the longer range.
+ */
+export function preferredRange(ship: FleetShip, enemy: FleetShip): number {
+  const best = (a: FleetShip, r: RangeBand) => Math.max(...ZONES.map((z) => shotDamage(a, z, r)));
+  let band: RangeBand = 'long', top = -Infinity;
+  for (const r of ['long', 'medium', 'close'] as const) {
+    const v = best(ship, r) - best(enemy, r) * 0.6;
+    if (v > top + 0.01) { top = v; band = r; }
+  }
+  return { long: (RANGE.medium + RANGE.long) / 2, medium: (RANGE.close + RANGE.medium) / 2, close: RANGE.close * 0.7 }[band];
+}
+
 /** How good it is for `ship` to end at `pose` with `speed`: guns on targets, weak zones away from enemy guns, room to move. */
 export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'], speed: number, navs: Nav[] = futureNavs(s, ship)): number {
   const enemies = liveShips(s).filter((e) => e.owner !== ship.owner);
@@ -93,12 +109,17 @@ export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'
   const ahead = { x: pose.x + fwd(pose.h).x * SPEED_SEGMENT * Math.max(1, speed) * 2, y: pose.y + fwd(pose.h).y * SPEED_SEGMENT * Math.max(1, speed) * 2 };
   const margin = Math.min(ahead.x, s.table.w - ahead.x, ahead.y, s.table.h - ahead.y);
   const edge = margin < 0 ? margin / 40 : 0;
-  // With nothing in reach, close the distance to the nearest enemy.
-  const nearest = Math.min(...enemies.map((e) => Math.hypot(e.pose.x - pose.x, e.pose.y - pose.y)));
-  const approach = -nearest / (offense > 0 ? 900 : 300);
+  // Close to the range that suits its guns against the nearest enemy, and no closer; and keep clear of every hull.
+  const poly = shipPolygon(ship, pose);
+  const gaps = enemies.map((e) => ({ e, d: polygonDistance(poly, shipPolygon(e, e.pose)).d }));
+  const near = gaps.reduce((a, b) => (b.d < a.d ? b : a), gaps[0] ?? { e: ship, d: 0 });
+  const want = gaps.length ? preferredRange(ship, near.e) : 0;
+  const approach = near.d > want ? -(near.d - want) / (offense > 0 ? 500 : 250) : -(want - near.d) / 120;
+  const crowd = -[...gaps.map((g) => g.d), ...liveShips(s, ship.owner).filter((o) => o.id !== ship.id).map((o) => polygonDistance(poly, shipPolygon(o, o.pose)).d)]
+    .reduce((a, d) => a + Math.max(0, 1 - d / HULL_ROOM), 0) * 2.5;
   // The next move must be able to stay on the table.
   const next = staysOnTable(at, pose, navs, s.table);
-  return offense - threat * AI_CAUTION + edge + approach + (next ? 0 : -50);
+  return offense - threat * AI_CAUTION + edge + approach + crowd + (next ? 0 : -50);
 }
 
 /**
@@ -107,7 +128,7 @@ export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'
  */
 export function staysOnTable(ship: FleetShip, pose: FleetShip['pose'], navs: Nav[], table: Table): boolean {
   if (!navs.length) return true;
-  const reach = SPEED_SEGMENT * (topSpeed(defOf(ship)) + 1) * navs.length + 80;
+  const reach = SPEED_SEGMENT * (topSpeed(defOf(ship)) + 1) * navs.length + 20;
   if (Math.min(pose.x, table.w - pose.x, pose.y, table.h - pose.y) > reach) return true;
   for (const m of maneuverOptions({ ...ship, pose }, navs[0])) {
     const end = toolPath(ship, pose, m.clicks).final;
@@ -177,15 +198,15 @@ export function chooseDial(s: FleetState, ship: FleetShip, ahead: number, planne
   const tip = { x: ship.pose.x + f.x * travel, y: ship.pose.y + f.y * travel };
   const margin = Math.min(tip.x, s.table.w - tip.x, tip.y, s.table.h - tip.y);
   const navSoon = planned.slice(-2).includes('navigate');
-  if (margin < 120 && !navSoon) return 'navigate';
+  if (margin < 200 && !navSoon) return 'navigate';
   const missing = ZONES.reduce((a, z) => a + maxShields(ship, z) - ship.shields[z], 0);
   if ((missing >= 3 || ship.damage >= 2) && !planned.slice(-1).includes('repair')) return 'repair';
   const enemies = liveShips(s).filter((e) => e.owner !== ship.owner);
   const nearest = Math.min(...enemies.map((e) => Math.hypot(e.pose.x - ship.pose.x, e.pose.y - ship.pose.y)));
   // A Squadron order when it has squadrons close by and the enemy is getting near.
   const wing = liveSquadrons(s, ship.owner).filter((q) => Math.hypot(q.pose.x - ship.pose.x, q.pose.y - ship.pose.y) < commandReach(ship) + 120).length;
-  if (wing >= Math.min(2, defOf(ship).squadron) && ahead <= 1 && nearest < 800 && planned.slice(-1)[0] !== 'squadron') return 'squadron';
-  if (nearest < 420 + SPEED_SEGMENT * 3 * (ahead + 1)) return planned.slice(-1)[0] === 'concentrate' && ahead > 0 && margin < 300 ? 'navigate' : 'concentrate';
+  if (wing >= Math.min(2, defOf(ship).squadron) && ahead <= 1 && nearest < 1300 && planned.slice(-1)[0] !== 'squadron') return 'squadron';
+  if (nearest < 850 + SPEED_SEGMENT * 3 * (ahead + 1)) return planned.slice(-1)[0] === 'concentrate' && ahead > 0 && margin < 450 ? 'navigate' : 'concentrate';
   return 'navigate';
 }
 
@@ -254,7 +275,7 @@ function squadronSpotValue(s: FleetState, q: FleetSquadron, p: { x: number; y: n
   // Bombers don't want to be tied up by enemy fighters.
   const engagers = enemySq.filter((e) => !hasKeyword(e, 'heavy') && squadronGap(e.pose, p) <= DISTANCE[1]).length;
   const danger = bomber ? engagers * 1.5 : 0;
-  return best * 2 - danger - (Number.isFinite(nearest) ? nearest / 150 : 0);
+  return best * 2 - danger - (Number.isFinite(nearest) ? nearest / 240 : 0);
 }
 
 /** Where to move a squadron: the best-scoring legal spot in reach (or null to stay). */
@@ -361,7 +382,7 @@ export function fleetDecide(s: FleetState): FleetCommand {
     }
     case 'squadronCommand': {
       const ship = shipById(s, p.shipId);
-      const list = commandableSquadrons(s, ship).filter((q) => liveShips(s).some((e) => e.owner !== q.owner && Math.hypot(e.pose.x - q.pose.x, e.pose.y - q.pose.y) < 700)
+      const list = commandableSquadrons(s, ship).filter((q) => liveShips(s).some((e) => e.owner !== q.owner && Math.hypot(e.pose.x - q.pose.x, e.pose.y - q.pose.y) < RANGE.long * 2)
         || liveSquadrons(s).some((e) => e.owner !== q.owner && squadronGap(e.pose, q.pose) < DISTANCE[5] + DISTANCE[1]));
       const q = pickSquadron(s, list);
       return { type: 'commandSquadron', player: p.player, squadronId: q ? q.id : null };

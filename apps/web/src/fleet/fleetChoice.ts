@@ -9,7 +9,7 @@ export interface FleetChoice {
   fleets: Record<'p1' | 'p2', string[]>; squadrons: Record<'p1' | 'p2', string[]>;
   /** Upgrade ids per ship, in the order of `fleets`; the commander and which ship is their flagship. */
   upgrades: Record<'p1' | 'p2', string[][]>; commanders: Record<'p1' | 'p2', { id: string; ship: number } | null>;
-  /** Asteroids, debris and a station on the table; players place their own units before the battle. */
+  /** Asteroids, debris and a station in the battle; players place their own units before the battle. */
   obstacles: boolean; deploy: boolean;
 }
 
@@ -46,7 +46,7 @@ export function loadChoice(): FleetChoice {
         const lead = c.commanders?.[p];
         if (lead) { if (lead.ship === i) lead.ship = 0; else if (lead.ship > i) lead.ship--; }
       }
-      if (!TABLE_SIZES[c.table]) c.table = '6x3';
+      if (!TABLE_SIZES[c.table]) c.table = 'standard';
       c.squadrons = { p1: (c.squadrons?.p1 ?? []).filter((t) => SQUADRONS[t]), p2: (c.squadrons?.p2 ?? []).filter((t) => SQUADRONS[t]) };
       c.obstacles ??= true;
       c.deploy ??= true;
@@ -54,7 +54,7 @@ export function loadChoice(): FleetChoice {
       return c;
     }
   } catch { /* none saved */ }
-  return { versus: 'ai', budget: 250, table: '6x3', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq'] }, upgrades: { p1: [[], []], p2: [[], []] }, commanders: { p1: null, p2: null }, obstacles: true, deploy: true };
+  return { versus: 'ai', budget: 250, table: 'standard', fleets: { p1: ['bastion', 'lancer'], p2: ['tyrant', 'cutter'] }, squadrons: { p1: ['kestrelSq', 'anvilSq'], p2: ['waspSq', 'hammerSq'] }, upgrades: { p1: [[], []], p2: [[], []] }, commanders: { p1: null, p2: null }, obstacles: true, deploy: true };
 }
 export const saveChoice = (c: FleetChoice) => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* storage unavailable */ } };
 const fleetPoints = (types: string[], sq: string[] = []) => types.reduce((a, t) => a + FLEET_SHIPS[t].points, 0) + sq.reduce((a, t) => a + SQUADRONS[t].points, 0);

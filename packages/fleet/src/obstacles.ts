@@ -9,7 +9,7 @@ import type { FleetObstacle, FleetShip, FleetSquadron, FleetState, ObstacleKind,
 function obstacleShape(s: { rng: number }, kind: ObstacleKind, at: Pose): Polygon {
   const pts: Vec2[] = [];
   if (kind === 'asteroid') {
-    const r = 38 + nextFloat(s) * 16;
+    const r = 62 + nextFloat(s) * 30;
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2 + nextFloat(s) * 0.4;
       const k = r * (0.75 + nextFloat(s) * 0.3);
@@ -18,13 +18,13 @@ function obstacleShape(s: { rng: number }, kind: ObstacleKind, at: Pose): Polygo
     return convexHull(pts);
   }
   if (kind === 'debris') {
-    const l = 105 + nextFloat(s) * 25, w = 34 + nextFloat(s) * 10;
+    const l = 190 + nextFloat(s) * 50, w = 62 + nextFloat(s) * 18;
     for (const [x, y] of [[l / 2, w / 2], [-l / 2, w / 2 * 0.8], [-l / 2, -w / 2], [l / 2 * 0.9, -w / 2]]) pts.push(toWorld(at, vec(x, y)));
     return convexHull(pts);
   }
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
-    pts.push(toWorld(at, vec(Math.cos(a) * 36, Math.sin(a) * 36)));
+    pts.push(toWorld(at, vec(Math.cos(a) * 60, Math.sin(a) * 60)));
   }
   return convexHull(pts);
 }
@@ -34,16 +34,16 @@ function obstacleShape(s: { rng: number }, kind: ObstacleKind, at: Pose): Polygo
  * both deployment zones) and kept apart so ships can pass between them.
  */
 export function generateObstacles(s: { rng: number }, table: Table = TABLE): FleetObstacle[] {
-  const kinds: ObstacleKind[] = table.w >= 1500
+  const kinds: ObstacleKind[] = table.w >= 3000
     ? ['station', 'asteroid', 'asteroid', 'asteroid', 'debris', 'debris']
     : ['station', 'asteroid', 'asteroid', 'debris'];
   const out: FleetObstacle[] = [];
-  const y0 = DEPLOY_ZONE + 70, y1 = table.h - DEPLOY_ZONE - 70;
+  const y0 = DEPLOY_ZONE + 120, y1 = table.h - DEPLOY_ZONE - 120;
   for (const kind of kinds) {
     for (let tries = 0; tries < 60; tries++) {
-      const at = { x: 90 + nextFloat(s) * (table.w - 180), y: y0 + nextFloat(s) * Math.max(0, y1 - y0), h: nextFloat(s) * Math.PI * 2 };
+      const at = { x: table.w * 0.15 + nextFloat(s) * table.w * 0.7, y: y0 + nextFloat(s) * Math.max(0, y1 - y0), h: nextFloat(s) * Math.PI * 2 };
       const polygon = obstacleShape(s, kind, at);
-      if (out.some((o) => polygonDistance(o.polygon, polygon).d < 100)) continue;
+      if (out.some((o) => polygonDistance(o.polygon, polygon).d < 220)) continue;
       out.push({ id: `o${out.length}`, kind, polygon });
       break;
     }

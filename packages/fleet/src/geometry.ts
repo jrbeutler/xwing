@@ -3,13 +3,13 @@ import {
   clipHalfPlane, dist, fwd, normalizeAngle, pointInPolygon, polygonDistance, polygonsOverlap, segmentIntersectsPolygon,
   toWorld, vec, type Polygon, type Pose, type Vec2,
 } from '@xw/core';
-import { BASES, DICE_AT, RANGE, RANGE_ORDER, SPEED_SEGMENT, TABLE, YAW_CLICK, FLEET_SHIPS } from './content';
+import { DICE_AT, RANGE, RANGE_ORDER, SPEED_SEGMENT, TABLE, YAW_CLICK, FLEET_SHIPS } from './content';
 import type { DicePool, FleetShip, FleetShipDef, RangeBand, Table, Zone } from './types';
 
 export const defOf = (s: Pick<FleetShip, 'typeId'>): FleetShipDef => FLEET_SHIPS[s.typeId];
-export const baseOf = (s: Pick<FleetShip, 'typeId'>) => BASES[defOf(s).size];
+export const baseOf = (s: Pick<FleetShip, 'typeId'>) => defOf(s).footprint;
 
-/** The base rectangle (CCW) of a ship at a pose. */
+/** The hull's footprint, a rectangle (CCW), of a ship at a pose. */
 export function shipPolygon(s: Pick<FleetShip, 'typeId'>, pose: Pose): Polygon {
   const { w, l } = baseOf(s);
   return [
@@ -103,36 +103,29 @@ export function measure(
 // ---------------- the maneuver tool ----------------
 
 /**
- * Fly the tool: the ship's front edge follows `clicks.length` segments, turning `clicks[j]` yaw clicks (left
- * positive) at the joint before segment j; the ship ends with its front edge at the tool's end, facing along
- * the last segment. `path` samples the ship's centre for animation (the heading eases into each turn).
+ * Fly the course: the ship's middle follows `clicks.length` segments, turning `clicks[j]` yaw clicks (left positive)
+ * at the joint before segment j, and ends facing along the last one. `path` samples it for animation (the heading
+ * eases into each turn).
  */
-export function toolPath(s: Pick<FleetShip, 'typeId'>, pose: Pose, clicks: number[]): { final: Pose; path: Pose[] } {
-  const { l } = baseOf(s);
-  let f = toWorld(pose, vec(l / 2, 0));
-  let h = pose.h;
+export function toolPath(_s: Pick<FleetShip, 'typeId'>, pose: Pose, clicks: number[]): { final: Pose; path: Pose[] } {
+  let at = { x: pose.x, y: pose.y }, h = pose.h;
   const path: Pose[] = [{ ...pose }];
   const steps = 10;
   for (const c of clicks) {
-    const h0 = h, h1 = h + c * YAW_CLICK;
+    const h0 = h, h1 = h + c * YAW_CLICK, d = fwd(h1);
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
-      const hh = h0 + (h1 - h0) * Math.min(1, t / 0.4);
-      // The front point advances along the new heading; the eased heading only steers the centre.
-      const fp = { x: f.x + fwd(h1).x * SPEED_SEGMENT * t, y: f.y + fwd(h1).y * SPEED_SEGMENT * t };
-      path.push({ x: fp.x - fwd(hh).x * l / 2, y: fp.y - fwd(hh).y * l / 2, h: normalizeAngle(hh) });
+      path.push({ x: at.x + d.x * SPEED_SEGMENT * t, y: at.y + d.y * SPEED_SEGMENT * t, h: normalizeAngle(h0 + (h1 - h0) * Math.min(1, t / 0.6)) });
     }
-    f = { x: f.x + fwd(h1).x * SPEED_SEGMENT, y: f.y + fwd(h1).y * SPEED_SEGMENT };
+    at = { x: at.x + d.x * SPEED_SEGMENT, y: at.y + d.y * SPEED_SEGMENT };
     h = h1;
   }
-  const final = { x: f.x - fwd(h).x * l / 2, y: f.y - fwd(h).y * l / 2, h: normalizeAngle(h) };
-  path[path.length - 1] = final;
-  return { final, path };
+  return { final: { ...at, h: normalizeAngle(h) }, path };
 }
 
-/** Whether a ship at a pose is wholly on the table. */
-export function onTable(s: Pick<FleetShip, 'typeId'>, pose: Pose, table: Table = TABLE): boolean {
-  return shipPolygon(s, pose).every((p) => p.x >= 0 && p.x <= table.w && p.y >= 0 && p.y <= table.h);
+/** Whether a ship at a pose is still on the field of battle: it leaves once its middle crosses the edge. */
+export function onTable(_s: Pick<FleetShip, 'typeId'>, pose: Pose, table: Table = TABLE): boolean {
+  return pose.x >= 0 && pose.x <= table.w && pose.y >= 0 && pose.y <= table.h;
 }
 
 export const shipsOverlap = (a: Pick<FleetShip, 'typeId'>, ap: Pose, b: Pick<FleetShip, 'typeId'>, bp: Pose) =>
