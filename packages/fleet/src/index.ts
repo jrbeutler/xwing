@@ -1,5 +1,7 @@
 export * from './types';
 export * from './content';
+export * from './gear';
+export * from './effects';
 export * from './geometry';
 export * from './combat';
 export * from './commands';

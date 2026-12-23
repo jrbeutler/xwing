@@ -1,7 +1,8 @@
 // Squadrons: round-based fighter groups. Geometry (bases, distance bands), engagement, movement, attack options,
 // the Squadron order's reach, and how damage lands on a squadron.
 import { dist, pointInPolygon, polygonDistance, polygonsOverlap, segmentIntersectsPolygon, vec, type Polygon, type Pose, type Vec2 } from '@xw/core';
-import { COMMAND_REACH, DEPLOY_DEPTH, DISTANCE, FACE_DAMAGE, SQUADRONS, SQUADRON_RADIUS, TABLE } from './content';
+import { DEPLOY_DEPTH, DISTANCE, FACE_DAMAGE, SQUADRONS, SQUADRON_RADIUS, TABLE } from './content';
+import { commandReach, obstruct, orderedShot } from './effects';
 import { clipToArc, poolSize, rangeBand, shipPolygon, targetPoint, zonePolygon } from './geometry';
 import type { AttackInProgress, DicePool, DieColor, Face, FleetShip, FleetSquadron, FleetState, Keyword, RangeBand, SquadronDef, Spend, Table, Zone } from './types';
 import { ZONES } from './types';
@@ -66,6 +67,8 @@ export interface SquadronAttackOption {
   zone: Zone | null;
   pool: DicePool;
   obstructed: boolean;
+  /** Gear of the ship that ordered it into action that adds to this attack. */
+  gear: string[];
 }
 
 /** Whether the line between two points passes through a ship other than those listed (one die fewer). */
@@ -73,11 +76,6 @@ function obstructedBy(s: FleetState, a: Vec2, b: Vec2, except: string[]) {
   return s.ships.some((o) => !o.destroyed && !except.includes(o.id) && segmentIntersectsPolygon(a, b, shipPolygon(o, o.pose)))
     || (s.obstacles ?? []).some((o) => segmentIntersectsPolygon(a, b, o.polygon));
 }
-const obstruct = (p: DicePool): DicePool => {
-  const out = { ...p };
-  for (const c of ['red', 'blue', 'black'] as DieColor[]) if (out[c]) { out[c]!--; if (!out[c]) delete out[c]; break; }
-  return out;
-};
 
 /**
  * What a squadron can attack: enemies at distance 1. Engaged, it may attack only the squadrons engaging it (only
@@ -87,6 +85,9 @@ const obstruct = (p: DicePool): DicePool => {
 export function squadronAttackOptions(s: FleetState, q: FleetSquadron): SquadronAttackOption[] {
   const def = sqDefOf(q);
   const out: SquadronAttackOption[] = [];
+  // Ordered into action by a ship: that ship's gear may add guns.
+  const by = s.activeSquadron?.id === q.id && s.activeSquadron.commanded ? s.ships.find((x) => x.id === s.squadronOrder?.shipId) : undefined;
+  const guns = (p: DicePool) => (by ? orderedShot(by, p) : { pool: p, gear: [] });
   const engaging = engagedBy(s, q);
   let targets: FleetSquadron[] = engaging.length
     ? engaging
@@ -95,8 +96,9 @@ export function squadronAttackOptions(s: FleetState, q: FleetSquadron): Squadron
   if (escorts.length) targets = escorts;
   if (poolSize(def.antiSquadron)) for (const t of targets) {
     const ob = obstructedBy(s, q.pose, t.pose, []);
-    const pool = ob ? obstruct(def.antiSquadron) : def.antiSquadron;
-    if (poolSize(pool)) out.push({ target: t.id, zone: null, pool, obstructed: ob });
+    const { pool: full, gear } = guns(def.antiSquadron);
+    const pool = ob ? obstruct(full) : full;
+    if (poolSize(pool)) out.push({ target: t.id, zone: null, pool, obstructed: ob, gear });
   }
   if (engaging.length || !poolSize(def.battery)) return out;
   const me = squadronPolygon(q.pose);
@@ -117,8 +119,9 @@ export function squadronAttackOptions(s: FleetState, q: FleetSquadron): Squadron
       }
       if (blocked) continue;
       const ob = obstructedBy(s, q.pose, tp, [sh.id]);
-      const pool = ob ? obstruct(def.battery) : def.battery;
-      if (poolSize(pool)) out.push({ target: sh.id, zone, pool, obstructed: ob });
+      const { pool: full, gear } = guns(def.battery);
+      const pool = ob ? obstruct(full) : full;
+      if (poolSize(pool)) out.push({ target: sh.id, zone, pool, obstructed: ob, gear });
     }
   }
   return out;
@@ -136,7 +139,7 @@ export function measureShipToSquadron(s: FleetState, ship: FleetShip, from: Zone
 
 /** Friendly squadrons a ship's Squadron order can activate: not yet activated, within close-medium range. */
 export function commandableSquadrons(s: FleetState, ship: FleetShip): FleetSquadron[] {
-  return liveSquadrons(s, ship.owner).filter((q) => !q.activated && squadronToShip(q.pose, ship) <= COMMAND_REACH);
+  return liveSquadrons(s, ship.owner).filter((q) => !q.activated && squadronToShip(q.pose, ship) <= commandReach(ship));
 }
 
 /** Damage a face deals in this attack: a squadron without Bomber does no harm to ships with critical hits. */

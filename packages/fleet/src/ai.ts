@@ -1,35 +1,36 @@
 // The fleet AI: picks which ship to activate, its attacks and its maneuver by scoring, and defends with the
 // shared suggestion. Deterministic (no randomness of its own).
 import { fwd } from '@xw/core';
-import { COMMAND_REACH, DISTANCE, SPEED_SEGMENT, topSpeed } from './content';
+import { DISTANCE, SPEED_SEGMENT, topSpeed } from './content';
 import { attackOptions, expectedDamage, faceDamage, suggestDefense, suggestLocks, type AttackOption, type Defender } from './combat';
 import {
   commandableSquadrons, hasKeyword, isEngaged, legalSquadronMove, liveSquadrons, moveReach, sqDefOf, squadronAttackOptions,
   squadronById, squadronGap, squadronPolygon, type SquadronAttackOption,
 } from './squadrons';
+import { commandReach, gearNavigate, maxShields, shipHull, shipPoints, shipShot } from './effects';
 import { polygonDistance } from '@xw/core';
 import { nearestDeploySpot, obstaclesUnder } from './obstacles';
 import { shipTopSpeed } from './damage';
 import { FACES } from './content';
 import { canBank, hasToken, navigateAllowance, repairPoints, suggestRepair, suggestReroll, dialsNeeded } from './commands';
-import { defOf, measure, onTable, poolAt, toolPath, zonePolygon } from './geometry';
+import { defOf, measure, onTable, toolPath, zonePolygon } from './geometry';
 import { liveShips, maneuverOptions, resolveManeuver, shipById, type Nav } from './game';
-import type { Command, DicePool, DieColor, FleetCommand, FleetShip, FleetSquadron, FleetState, Table, Zone } from './types';
+import type { Command, DicePool, DieColor, FleetCommand, FleetShip, FleetSquadron, FleetState, RangeBand, Table, Zone } from './types';
 import { ZONES } from './types';
 
 /** How much an attack is worth: expected damage, more when it gets through shields or can finish the ship. */
 export function attackValue(s: FleetState, o: AttackOption): number {
   if (o.zone === null) {
     const q = squadronById(s, o.target);
-    const e = expectedDamage(o.pool);
+    const e = expectedDamage(o.pool, o.refires);
     const left = sqDefOf(q).hull - q.damage;
     return e * 0.8 + (e >= left ? 2.5 : 0) + (hasKeyword(q, 'bomber') ? 0.6 : 0) + sqDefOf(q).points / 100;
   }
   const t = shipById(s, o.target);
-  const e = expectedDamage(o.pool);
+  const e = expectedDamage(o.pool, o.refires);
   const through = Math.max(0, e - t.shields[o.zone]);
-  const hullLeft = defOf(t).hull - t.damage;
-  return e + through * 1.5 + (through >= hullLeft ? 4 : 0) + defOf(t).points / 200;
+  const hullLeft = shipHull(t) - t.damage;
+  return e + through * 1.5 + (through >= hullLeft ? 4 : 0) + shipPoints(t) / 200;
 }
 
 /** The best two attacks from different zones, and their total value. */
@@ -44,13 +45,19 @@ function bestPair(s: FleetState, opts: AttackOption[]): { first: AttackOption | 
   return best;
 }
 
+/** Average damage of a hull zone's guns at a ship at this range, with the ship's gear. */
+const shotDamage = (a: FleetShip, from: Zone, range: RangeBand) => {
+  const shot = shipShot(a, defOf(a).zones[from].dice, range, 'ship', false);
+  return expectedDamage(shot.pool, shot.refires);
+};
+
 /** The most dice a zone of `a` at `pose` could put on any zone of `b` (quick measure, no line of sight). */
 function bestShot(a: FleetShip, pose: FleetShip['pose'], b: FleetShip, from: Zone): { value: number; zone: Zone | null } {
   let best = { value: 0, zone: null as Zone | null };
   for (const zone of ZONES) {
     const m = measure(a, pose, from, b, b.pose, zone, [], true);
     if (!m) continue;
-    const e = expectedDamage(poolAt(defOf(a).zones[from].dice, m.range));
+    const e = shotDamage(a, from, m.range);
     const v = e + Math.max(0, e - b.shields[zone]) * 0.8;
     if (v > best.value) best = { value: v, zone };
   }
@@ -76,7 +83,7 @@ export function scorePose(s: FleetState, ship: FleetShip, pose: FleetShip['pose'
       for (const zone of ZONES) {
         const m = measure(e, e.pose, from, at, pose, zone, [], true);
         if (!m) continue;
-        const dmg = expectedDamage(poolAt(defOf(e).zones[from].dice, m.range));
+        const dmg = shotDamage(e, from, m.range);
         worst = Math.max(worst, dmg + Math.max(0, dmg - ship.shields[zone]) * 1.2);
       }
     }
@@ -115,24 +122,36 @@ export function futureNavs(s: FleetState, ship: FleetShip, tokenSpent = false): 
   let token = !tokenSpent && hasToken(ship, 'navigate');
   return Array.from({ length: left }, (_, k) => {
     const dial = ship.dials[k] === 'navigate';
-    const nav = { speed: (dial ? 1 : 0) + (token ? 1 : 0), yaw: dial };
+    const gear = gearNavigate(ship, dial);
+    const nav = { speed: (dial ? 1 : 0) + (token ? 1 : 0) + gear.speed, yaw: dial || gear.yaw };
     token = false;
     return nav;
   });
 }
+
+/**
+ * How much better a move must score to spend a Navigate token, or to use the extra speed an order gets from gear.
+ * Found by simulation (scripts/gear.ts): with less, the AI is worse off for having them.
+ */
+const NAVIGATE_MARGIN = 3;
 
 /** The AI's move: the best-scoring maneuver, spending a Navigate token only when it's clearly worth it. */
 export function chooseManeuver(s: FleetState, ship: FleetShip): { speed: number; clicks: number[]; useToken: boolean } {
   const pick = (useToken: boolean) => {
     let best = { speed: ship.speed, clicks: Array(ship.speed).fill(0) as number[] }, bestV = -Infinity;
     const next = futureNavs(s, ship, useToken);
-    for (const m of maneuverOptions(ship, navigateAllowance(s, ship, useToken))) {
+    const allowance = navigateAllowance(s, ship, useToken);
+    // Speed beyond the usual that gear adds to a Navigate order (gear that works on every move is used freely).
+    const dial = s.active?.shipId === ship.id && s.active.dial === 'navigate';
+    const usual = allowance.speed - (gearNavigate(ship, dial).speed - gearNavigate(ship, false).speed);
+    for (const m of maneuverOptions(ship, allowance)) {
       const mv = resolveManeuver(s, ship, m.clicks);
       let v = mv.offTable ? -1000 : scorePose(s, ship, mv.final, m.speed, next);
       if (mv.collided) v -= 4;
       // Obstacles where it would end: rocks and debris hurt, a station mends.
-      for (const o of obstaclesUnder(s, { ...ship, pose: mv.final })) v += o.kind === 'asteroid' ? -2.5 : o.kind === 'debris' ? -1.8 : ship.damage > 0 || ZONES.some((z) => ship.shields[z] < defOf(ship).zones[z].shields) ? 1.2 : 0;
+      for (const o of obstaclesUnder(s, { ...ship, pose: mv.final })) v += o.kind === 'asteroid' ? -2.5 : o.kind === 'debris' ? -1.8 : ship.damage > 0 || ZONES.some((z) => ship.shields[z] < maxShields(ship, z)) ? 1.2 : 0;
       v -= Math.abs(m.speed - ship.speed) * 0.05 + m.clicks.reduce((a, c) => a + Math.abs(c), 0) * 0.01;
+      v -= Math.max(0, Math.abs(m.speed - ship.speed) - usual) * NAVIGATE_MARGIN;
       if (v > bestV) { bestV = v; best = m; }
     }
     return { ...best, v: bestV };
@@ -140,7 +159,7 @@ export function chooseManeuver(s: FleetState, ship: FleetShip): { speed: number;
   const plain = pick(false);
   if (hasToken(ship, 'navigate')) {
     const withToken = pick(true);
-    if (withToken.v > plain.v + 1.5) return { speed: withToken.speed, clicks: withToken.clicks, useToken: true };
+    if (withToken.v > plain.v + NAVIGATE_MARGIN) return { speed: withToken.speed, clicks: withToken.clicks, useToken: true };
   }
   return { speed: plain.speed, clicks: plain.clicks, useToken: false };
 }
@@ -159,13 +178,13 @@ export function chooseDial(s: FleetState, ship: FleetShip, ahead: number, planne
   const margin = Math.min(tip.x, s.table.w - tip.x, tip.y, s.table.h - tip.y);
   const navSoon = planned.slice(-2).includes('navigate');
   if (margin < 120 && !navSoon) return 'navigate';
-  const missing = ZONES.reduce((a, z) => a + def.zones[z].shields - ship.shields[z], 0);
+  const missing = ZONES.reduce((a, z) => a + maxShields(ship, z) - ship.shields[z], 0);
   if ((missing >= 3 || ship.damage >= 2) && !planned.slice(-1).includes('repair')) return 'repair';
   const enemies = liveShips(s).filter((e) => e.owner !== ship.owner);
   const nearest = Math.min(...enemies.map((e) => Math.hypot(e.pose.x - ship.pose.x, e.pose.y - ship.pose.y)));
   // A Squadron order when it has squadrons close by and the enemy is getting near.
-  const wing = liveSquadrons(s, ship.owner).filter((q) => Math.hypot(q.pose.x - ship.pose.x, q.pose.y - ship.pose.y) < COMMAND_REACH + 120).length;
-  if (wing >= Math.min(2, def.squadron) && ahead <= 1 && nearest < 800 && planned.slice(-1)[0] !== 'squadron') return 'squadron';
+  const wing = liveSquadrons(s, ship.owner).filter((q) => Math.hypot(q.pose.x - ship.pose.x, q.pose.y - ship.pose.y) < commandReach(ship) + 120).length;
+  if (wing >= Math.min(2, defOf(ship).squadron) && ahead <= 1 && nearest < 800 && planned.slice(-1)[0] !== 'squadron') return 'squadron';
   if (nearest < 420 + SPEED_SEGMENT * 3 * (ahead + 1)) return planned.slice(-1)[0] === 'concentrate' && ahead > 0 && margin < 300 ? 'navigate' : 'concentrate';
   return 'navigate';
 }

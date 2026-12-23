@@ -11,6 +11,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import {
   BASES, DEPLOY_ZONE, FLEET_SHIPS, RANGE, SPEED_SEGMENT, SQUADRON_RADIUS, YAW_CLICK, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
+  shipHull,
 } from '@xw/fleet';
 import type { Pose, Vec2 } from '@xw/core';
 import { useLibraryModel } from '../shipAsset';
@@ -520,9 +521,7 @@ export class FleetScene {
 
   private updateLabels(v: ShipView, s: FleetShip, active: boolean, done: boolean) {
     const def = defOf(s);
-    const left = def.hull - s.damage;
-    const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
-    void pips;
+    const left = shipHull(s) - s.damage;
     // The squadron game's name plate: name and a number (speed here, initiative there), shields ● and hull ■.
     const shields = ZONES.reduce((a, z) => a + s.shields[z], 0);
     const crits = s.cards.filter((c) => c.faceUp).length;
