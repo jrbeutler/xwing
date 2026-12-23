@@ -43,6 +43,16 @@ import medicDetail from './assets/medic/medic_hull_detail.png?url';
 import medicAccent from './assets/medic/medic_hull_accent.png?url';
 import medicOrm from './assets/medic/medic_hull_orm.png?url';
 import medicNormal from './assets/medic/medic_hull_normal.png?url';
+import lancerUrl from './assets/lancer/lancer.bin?url';
+import lancerDetail from './assets/lancer/lancer_hull_detail.png?url';
+import lancerAccent from './assets/lancer/lancer_hull_accent.png?url';
+import lancerOrm from './assets/lancer/lancer_hull_orm.png?url';
+import lancerNormal from './assets/lancer/lancer_hull_normal.png?url';
+import cutterUrl from './assets/cutter/cutter.bin?url';
+import cutterDetail from './assets/cutter/cutter_hull_detail.png?url';
+import cutterAccent from './assets/cutter/cutter_hull_accent.png?url';
+import cutterOrm from './assets/cutter/cutter_hull_orm.png?url';
+import cutterNormal from './assets/cutter/cutter_hull_normal.png?url';
 /** The model library (scripts/bake-palette-fbx.mjs): capital-ship models not yet tied to a ship type, by id. */
 const libraryUrls = Object.fromEntries(Object.entries(import.meta.glob('./assets/library/*.bin', { eager: true, query: '?url', import: 'default' }) as Record<string, string>)
   .map(([path, url]) => [/([^/]+)\.bin$/.exec(path)![1], url]));
@@ -174,14 +184,14 @@ type Engine = { x: number; y: number; z: number; r: number };
  * worn to silver at the wing rims and a few chipped seams (the accent mask), with generated panel seams, grime
  * and engine scorch; guns, engines and fittings are bare metal in fixed colours, picked by material name.
  */
-async function loadScultaShip(renderer: THREE.WebGLRenderer, id: string,
+async function loadScultaShip(renderer: THREE.WebGLRenderer | null, id: string,
   urls: { model: string; detail: string; accent: string; orm: string; normal: string },
   engines: (outer: THREE.Group, box: THREE.Box3) => Engine[], opts: { turret?: boolean } = {}) {
   const tl = new THREE.TextureLoader();
   const tex = (url: string, srgb = false) => tl.loadAsync(url).then((t) => {
     t.flipY = false; // glTF UV convention
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = renderer?.capabilities.getMaxAnisotropy() ?? 16; // three clamps it to what the device has
     return t;
   });
   const [parts, detail, accent, orm, normal] = await Promise.all([
@@ -372,6 +382,51 @@ const loadMedic = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'm
       return { x: box.min.x + (box.max.x - box.min.x) * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
     });
   });
+
+/**
+ * Exhausts at a ship's nozzle glow discs, however many abreast: the discs are split where they cross `cuts` (fractions of
+ * the beam from the centre line, port (glTF -Z) to starboard).
+ */
+const enginesAcross = (...cuts: number[]) => (outer: THREE.Group, box: THREE.Box3): Engine[] => {
+  const discs = Array.from({ length: cuts.length + 1 }, () => new THREE.Box3());
+  const beam = box.max.z - box.min.z, v = new THREE.Vector3();
+  outer.updateMatrixWorld(true);
+  for (const m of outer.children) {
+    if (m.userData.material !== 'glow' || !(m instanceof THREE.Mesh)) continue;
+    const pos = m.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      discs[cuts.filter((c) => v.z > c * beam).length].expandByPoint(v);
+    }
+  }
+  return discs.filter((d) => !d.isEmpty()).map((d) => {
+    const c = d.getCenter(new THREE.Vector3());
+    return { x: box.min.x + (box.max.x - box.min.x) * 0.02, y: c.y, z: c.z, r: (d.max.y - d.min.y) * 0.5 };
+  });
+};
+
+/**
+ * The Lancer Corvette (fleet battles): hull sculpted in Blender (lancer_hull.py), guns, engines and sensors from Sculta
+ * (lancer_kit.sculta). Baked 142 units long, its footprint in the rules. Four exhausts: one on each sponson's nacelle
+ * and a pair on the stern.
+ */
+const loadLancer = () => loadScultaShip(null, 'fleet-lancer',
+  { model: lancerUrl, detail: lancerDetail, accent: lancerAccent, orm: lancerOrm, normal: lancerNormal }, enginesAcross(-0.23, 0, 0.23));
+
+/**
+ * The Cutter Raider (fleet battles): a stag beetle of a ship, two hooked claws round a maw of cannon. Made like the Lancer
+ * (cutter_hull.py, cutter_kit.sculta); baked 137 units long. One big engine between two small ones.
+ */
+const loadCutter = () => loadScultaShip(null, 'fleet-cutter',
+  { model: cutterUrl, detail: cutterDetail, accent: cutterAccent, orm: cutterOrm, normal: cutterNormal }, enginesAcross(-0.15, 0.15));
+
+/** Fleet hulls with a model of their own, by fleet ship id; the rest use the library. */
+const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter };
+/** Register a fleet hull's model as `fleet-<id>`: its own, or (without one, or if it fails to load) the library's. */
+export async function loadFleetModel(id: string, libraryId: string, length: number) {
+  try { if (fleetModels[id]) return await fleetModels[id](); } catch (e) { console.warn(`the ${id}'s model failed to load; using the library's`, e); }
+  await useLibraryModel(`fleet-${id}`, libraryId, length);
+}
 
 /** Ids of the models in the library (e.g. 'destroyer-3', 'cruiser-4'). */
 export const LIBRARY_MODELS = Object.keys(libraryUrls).sort();

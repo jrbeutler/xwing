@@ -14,7 +14,7 @@ import {
   shipHull,
 } from '@xw/fleet';
 import { pointInPolygon, type Pose, type Vec2 } from '@xw/core';
-import { useLibraryModel } from '../shipAsset';
+import { loadFleetModel } from '../shipAsset';
 import type { RadialItem } from '../scene';
 import { ION, SHOT_TIMING, ShotFx } from '../shotFx';
 import type { ShotLook } from '@xw/engine';
@@ -31,10 +31,10 @@ const SHIP_HEIGHT = 14;
 /** How long a hull's model is drawn: exactly the space the rules give it, so what you see is what collides. */
 export const modelLength = (d: FleetShipDef) => d.footprint.l;
 
-/** Register the fleet hulls' library models, sized to their bases. */
+/** Register the fleet hulls' models (their own, or the library's), sized to their footprints. */
 let modelsReady: Promise<unknown> | null = null;
 export function loadFleetModels() {
-  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => useLibraryModel(`fleet-${d.id}`, d.model, modelLength(d))));
+  modelsReady ??= Promise.allSettled(Object.values(FLEET_SHIPS).map((d) => loadFleetModel(d.id, d.model, modelLength(d))));
   return modelsReady;
 }
 

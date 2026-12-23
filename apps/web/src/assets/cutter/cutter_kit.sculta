@@ -1,0 +1,60 @@
+# Cutter Raider: the mechanical kit (maw cannon, broadside carronades, engines, launchers). Original model, built with
+# Sculta (https://github.com/wrong-nebula/sculta). The hull is sculpted in Blender by cutter_hull.py, which imports this
+# kit and seats every item on the hull; see that file for the design and the rebuild commands.
+#
+# Each item is modelled at its own origin: +X forward (the way it fires or flies), Z up off the surface it sits on, in the
+# raider's units (20 long; 1 unit is about 7 m). Parts are named <item>__<material>, the game's material names.
+units("m")
+smooth(30)
+
+# ── maw: the bow cannon, a short fat bore in a clamped breech, glowing down its throat
+maw__gunmetal = revolve([(0,0), (0.40,0), (0.46,0.10), (0.46,0.62), (0.36,0.74), (0.33,1.30), (0.37,1.42), (0.45,1.62), (0.45,1.86), (0.40,1.92), (0,1.92)], segs=20)
+  | cut(revolve([(0,1.02), (0.22,1.02), (0.25,1.55), (0.33,1.95), (0,1.95)], segs=20)) | rot(0, 90, 0)
+maw__steel = union([box(1.10, 0.10, 0.09, at=(1.10, 0, 0.375)) | rot(45 + 90*i, 0, 0) for i in range(4)])
+  | add(torus(0.385, 0.045, segs=20, rings=5) | rot(0, 90, 0) | move(1.28, 0, 0))
+maw__copper = cyl(0.49, 0.07, axis=x, segs=20, at=[(0.20, 0, 0), (0.36, 0, 0), (0.52, 0, 0)])
+maw__beacon = cyl(0.22, 0.03, axis=x, segs=16, at=(1.05, 0, 0)) | add(cyl(0.475, 0.035, axis=x, segs=20, at=[(0.28, 0, 0), (0.44, 0, 0)]))
+
+# ── car: broadside carronade, a hunched mantlet with one short, heavy barrel
+def mant(d=0) = loft([
+    (0.00, [(-0.46-d,-0.26), (-0.26,-0.42-d), (0.22,-0.40-d), (0.42+d,-0.22), (0.42+d,0.22), (0.22,0.40+d), (-0.26,0.42+d), (-0.46-d,0.26)]),
+    (0.17, [(-0.50-d,-0.26), (-0.28,-0.44-d), (0.24,-0.42-d), (0.46+d,-0.24), (0.46+d,0.24), (0.24,0.42+d), (-0.28,0.44+d), (-0.50-d,0.26)]),
+    (0.36, [(-0.44-d,-0.20), (-0.24,-0.33-d), (0.10,-0.32-d), (0.26+d,-0.20), (0.26+d,0.20), (0.10,0.32+d), (-0.24,0.33+d), (-0.44-d,0.20)]),
+    (0.45+d, [(-0.32,-0.12), (-0.20,-0.20), (-0.02,-0.18), (0.06,-0.12), (0.06,0.12), (-0.02,0.18), (-0.20,0.20), (-0.32,0.12)])])
+car__hull_trim = mant() | cut(box(0.6, 0.24, 0.24, at=(0.42, 0, 0.22))) | smooth(12)
+car__darksteel = cyl(0.44, 0.10, segs=16, at=(-0.03, 0, -0.03)) | add(box(0.16, 0.26, 0.14, at=(-0.48, 0, 0.14)) | bevel(vertical, 0.03))
+  | add(box(0.34, 0.05, 0.10, at=[(0.02, 0.36, 0.30), (0.02, -0.36, 0.30)]) | bevel(vertical, 0.015))
+car__gunmetal = revolve([(0,0), (0.13,0), (0.13,0.34), (0.105,0.40), (0.10,0.74), (0.14,0.80), (0.14,0.98), (0,0.98)], segs=14) | cut(cyl(0.085, 0.4, segs=12, at=(0,0,1.0))) | rot(0, 90, 0) | move(0.12, 0, 0.22)
+car__steel = torus(0.115, 0.022, segs=14, rings=4) | rot(0, 90, 0) | move(0.62, 0, 0.22) | add(torus(0.115, 0.022, segs=14, rings=4) | rot(0, 90, 0) | move(0.74, 0, 0.22))
+car__beacon = cyl(0.082, 0.02, axis=x, segs=10, at=(0.92, 0, 0.22))
+
+# ── ion: single long ion projector with prongs; flak: four-barrel point defence
+ion__darksteel = cyl(0.17, 0.10, segs=14, at=(0, 0, 0.03)) | add(box(0.34, 0.22, 0.20, at=(-0.03, 0, 0.17)) | bevel(all, 0.04))
+ion__gunmetal = cyl(0.05, 0.60, axis=x, segs=10, at=(0.40, 0, 0.18)) | add(box(0.34, 0.022, 0.05, at=[(0.80, 0.055, 0.18), (0.80, -0.055, 0.18)]))
+ion__copper = cyl(0.072, 0.035, axis=x, segs=12, at=[(0.24 + 0.09*i, 0, 0.18) for i in range(4)])
+ion__conduit = sphere(0.038, segs=8, rings=5, at=(0.80, 0, 0.18))
+flak__darksteel = cyl(0.15, 0.07, segs=12, at=(0, 0, 0.02)) | add(box(0.24, 0.24, 0.15, at=(-0.01, 0, 0.13)) | bevel(all, 0.035))
+flak__gunmetal = cyl(0.018, 0.34, axis=x, segs=6, at=[(0.24, 0.05, 0.17), (0.24, -0.05, 0.17), (0.24, 0.05, 0.10), (0.24, -0.05, 0.10)])
+flak__laser = cyl(0.013, 0.015, axis=x, segs=6, at=[(0.41, 0.05, 0.17), (0.41, -0.05, 0.17), (0.41, 0.05, 0.10), (0.41, -0.05, 0.10)])
+
+# ── rack: a box launcher sunk in the armour, six missile noses showing
+rack__gunmetal = box(0.34, 0.74, 0.50) | cut(cyl(0.095, 0.3, axis=x, segs=12, at=[(0.12, -0.23 + 0.23*(i%3), 0.12 - 0.24*floor(i/3)) for i in range(6)])) | bevel(outer_rim, 0.02)
+rack__warhead = cone(0.080, 0.015, 0.18, axis=x, segs=10, at=[(0.10, -0.23 + 0.23*(i%3), 0.12 - 0.24*floor(i/3)) for i in range(6)])
+
+# ── burner: raider's engine. An octagonal, petalled bell on -X, hooped and strapped, burning hard. Radius 0.6
+def oct(r) = [(r*cos(pi/8 + pi*i/4), r*sin(pi/8 + pi*i/4)) for i in range(8)]
+burner__gunmetal = loft([(0, oct(0.58)), (0.20, oct(0.66)), (0.42, oct(0.60)), (0.62, oct(0.54)), (1.05, oct(0.63))])
+  | cut(loft([(0.30, oct(0.40)), (0.62, oct(0.46)), (1.08, oct(0.585))])) | rot(0, -90, 0) | flat()
+burner__darksteel = union([box(0.62, 0.30, 0.05, at=(-0.92, 0, 0.615)) | rot(0, -9, 0) | rot(45*i, 0, 0) for i in range(8)])
+  | add(union([box(0.46, 0.09, 0.10, at=(-0.26, 0, 0.62)) | rot(22.5 + 45*i, 0, 0) for i in range(8)]))
+burner__copper = torus(0.60, 0.035, segs=16, rings=4) | rot(0, 90, 0) | move(-0.44, 0, 0) | add(torus(0.575, 0.030, segs=16, rings=4) | rot(0, 90, 0) | move(-0.54, 0, 0))
+burner__steel = cone(0.02, 0.20, 0.42, axis=x, segs=12, at=(-0.66, 0, 0))
+burner__glow = cyl(0.42, 0.04, axis=x, segs=16, at=(-0.50, 0, 0))
+
+# ── tooth: a cutting tooth for the claws' inner edges; aerial: whip and blade antennas; drum: sensor drum
+tooth__steel = loft([(0, [(-0.17,-0.06), (0.17,-0.06), (0.17,0.06), (-0.17,0.06)]), (0.16, [(-0.13,-0.030), (0.13,-0.030), (0.13,0.030), (-0.13,0.030)]), (0.34, [(0.05,-0.006), (0.15,-0.006), (0.15,0.006), (0.05,0.006)])]) | flat()
+aerial__gunmetal = cone(0.028, 0.008, 1.3, segs=6, at=(0, 0, 0.65)) | add(cone(0.022, 0.007, 0.9, segs=6, at=(-0.20, 0.05, 0.45))) | add(box(0.30, 0.10, 0.06, at=(-0.10, 0.02, 0.02)))
+aerial__beacon = sphere(0.022, segs=5, rings=4, at=(0, 0, 1.31))
+drum__darksteel = cyl(0.42, 0.16, segs=20, at=(0, 0, 0.05)) | add(cyl(0.30, 0.10, segs=16, at=(0, 0, 0.32)))
+drum__steel = cyl(0.36, 0.12, segs=20, at=(0, 0, 0.19)) | add(union([box(0.10, 0.05, 0.20, at=(0.38, 0, 0.17)) | rot(0, 0, 30*i) for i in range(12)]))
+drum__lens = cyl(0.12, 0.03, segs=12, at=(0, 0, 0.375))
