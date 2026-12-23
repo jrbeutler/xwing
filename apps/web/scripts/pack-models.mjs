@@ -5,7 +5,7 @@
 //
 // Inputs are whatever is in assets now (earlier bakes); outputs:
 //   javelin/javelin.bin, kestrel/kestrel.bin, wasp/wasp.bin, anvil/anvil.bin, bulwark/bulwark.bin, wayfarer/wayfarer.bin, medic/medic.bin, lancer/lancer.bin,
-//   cutter/cutter.bin
+//   cutter/cutter.bin, warden/warden.bin
 //   and the hangar droids droids/tinker/tinker.bin, droids/mule/mule.bin, droids/mender/mender.bin
 //
 // Simplification is vertex clustering (as in bake-glb.mjs): vertices merge when position, UV and normal
@@ -38,6 +38,7 @@ const jobs = [
   { name: 'medic', src: 'medic/medic.bin', out: 'medic/medic.bin', read: readBaked, budget: 24000 }, // UVs carry its hull textures; one per game, so a larger budget keeps the bay lettering
   { name: 'lancer', src: 'lancer/lancer.bin', out: 'lancer/lancer.bin', read: readBaked, budget: 56000 }, // UVs carry its hull textures. Above what it has, so nothing is merged: that would swallow its windows
   { name: 'cutter', src: 'cutter/cutter.bin', out: 'cutter/cutter.bin', read: readBaked, budget: 56000 }, // as the Lancer
+  { name: 'warden', src: 'warden/warden.bin', out: 'warden/warden.bin', read: readBaked, budget: 90000 }, // as the Lancer
   // hangar droids (not ships): fixed materials only, so no UVs; moving parts are separate named groups (bake-glb --parts).
   // Several share the screen on a phone, so a few thousand triangles each.
   { name: 'tinker', src: 'droids/tinker/tinker.bin', out: 'droids/tinker/tinker.bin', read: readBaked, budget: 4500, keep: { uv: false } },

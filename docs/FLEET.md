@@ -566,21 +566,28 @@ cramped to read or plan. This is a video game, so the battle no longer keeps tab
 - **Balance**: the Cutter has hull 6 and one more shield at the front and sides, for the longer approach.
   AI battles are close to even overall, but single matchups and field sizes still lean either way.
 
-## As built: the corvettes' own models
+## As built: original capital ship models
 
-The Lancer and the Cutter have original models; the frigates and flagships still use the library.
+The Lancer, the Cutter and the Warden have original models; the Marauder and the flagships still use the library.
 
 - **Lancer** (Coalition: bright, smooth, flush plates, blue light): a drooped lance prow over an open jaw with the spinal
   gun, a wasp-waisted body, two blade-tipped sponsons that carry the broadside turrets and swell into engine nacelles, a
   conning tower and twin canted sails.
 - **Cutter** (Syndicate: bare gunmetal, thick lapped scales, amber light): a stag beetle. Two hooked, toothed claws round a
   maw of three cannon, a humped back tapering to one huge engine between two small ones, a bridge set off-centre.
+- **Warden** (Coalition, a carrier): a gatehouse. Two tall axe-bowed hulls side by side, an open flight deck running the
+  whole way between them, and the bridge arched over it. Lit broadside galleries in the outer flanks. It shares the
+  Lancer's kit and scale.
+- **Bays**: the Warden and every flagship has a bay fighters can really fly through, sized for the squadron fighters as
+  fleet battles draw them (13 mm long). The Warden's is about 23 mm wide and 13 mm high under the bridge: in at the stern,
+  out at the bow. Nothing flies through it in the game yet.
 - **The guns follow the rules**: the big mounts are where each hull's dice are.
 - **Source**: `apps/web/src/assets/<ship>/`: `<ship>_hull.py` (Blender: hull, armour plates, fittings) and
   `<ship>_kit.sculta` (guns, engines, sensors). Rebuild commands are at the top of each `_hull.py`. The sculpting tools
   they share are in `apps/web/scripts/ship_sculpt.py`.
 - **Loading**: `loadFleetModel` (`shipAsset.ts`) uses a hull's own model if it has one (`fleetModels`), else the library's.
-- **Weight**: with textures, the Lancer is about 54k triangles and 3.4 MB, the Cutter 37k and 2.8 MB. Not yet tried on a
+- **Weight**: with textures, the Lancer is about 54k triangles and 3.4 MB, the Cutter 37k and 2.8 MB,
+  the Warden 72k and 3.9 MB. Not yet tried on a
   phone.
 
 ## Fleet Academy (the tutorial)
