@@ -12,7 +12,7 @@ import { handoff, hideHandoff } from './handoff';
 import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, savedGuest, saveHost, savedHost, type Link, type Msg, type SavedHost } from './online';
 import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
-import { grantItems, lootGrid } from './upgradeIcons';
+import { badge, grantItems, itemIcon, lootGrid } from './upgradeIcons';
 import { openFleet } from './fleet/fleetUi';
 import type { RadialItem } from './scene';
 
@@ -1175,7 +1175,7 @@ async function animate(e: GameEvent) {
       { const u = dispShip(e.shipId)?.upgrades.find((x) => x.id === e.device.upgrade); if (u) u.charges--; }
       return;
     case 'deviceDetonated': {
-      showBanner(`<span class="who">${UPGRADES[e.device.upgrade].name}</span><b>${e.device.kind === 'mine' ? 'MINE!' : 'DETONATION'}</b>` +
+      showBanner(`<span class="who">${inlineIcon(e.device.upgrade)}${UPGRADES[e.device.upgrade].name}</span><b>${e.device.kind === 'mine' ? 'MINE!' : 'DETONATION'}</b>` +
         `<span class="detail">${e.ships.length ? e.ships.map((h) => shipById(h.shipId).name).join(', ') : 'nobody caught'}</span>`,
         e.ships.some((h) => shipById(h.shipId).owner === me) ? 'crit incoming' : 'crit');
       await scene.detonate(e.device, UPGRADES[e.device.upgrade].device?.effect ?? 'proton', e.ships.map((h) => h.shipId));
@@ -1448,7 +1448,7 @@ async function showAttack(e: AttackEvent) {
   // 3. Result
   const o = attackOutcome(e);
   if (o.cls === 'miss' && o.word === 'EVADED' && !jinked) void scene.dodge(d.id);
-  showBanner(`<span class="who">${a.name} → ${d.name}${e.weapon ? ` · ${UPGRADES[e.weapon].name}` : ''}</span><b>${o.word}</b><span class="detail">${o.detail}</span>`,
+  showBanner(`<span class="who">${a.name} → ${d.name}${e.weapon ? ` · ${inlineIcon(e.weapon)}${UPGRADES[e.weapon].name}` : ''}</span><b>${o.word}</b><span class="detail">${o.detail}</span>`,
     `${o.cls}${incoming ? ' incoming' : ''}`);
   roundShots.push(`${nameHtml(a.id)} → ${nameHtml(d.id)}: <b class="${o.cls}">${o.word === 'HIT' || o.word === 'CRITICAL HIT' ? o.detail : o.word.toLowerCase()}</b>`);
   await scene.wait(1100);
@@ -2593,7 +2593,7 @@ function renderPlanning() {
     card.innerHTML = `<h3>${s.name} <span class="hint">· ${t.name} · init ${s.initiative}</span></h3>
       <div class="stats">${t.primaries.length ? `atk ${t.primaries.map((p) => `${p.attack}${p.arc === 'rear' ? 'R' : ''}`).join('/')}` : 'no guns'} · agi ${t.agility} · hull ${s.hull}/${s.maxHull} · shields ${s.shields}/${s.maxShields}${s.stress ? ` · <span style="color:var(--red)">stressed</span>` : ''}</div>
       ${abilityLine(s)}
-      ${s.upgrades.length ? `<div class="hint">${s.upgrades.map((u) => upgradeLabel(u, s)).join(' · ')}</div>` : ''}
+      ${s.upgrades.length ? `<div class="card-gear">${s.upgrades.map((u) => gearItem(u, s)).join('')}</div>` : ''}
       ${critList(s)}
       ${isMedic(s) ? `<div class="medic-row">${medicToggle()}<span class="hint">${medicAuto ? 'The game flies the medic: it heads for escape pods and keeps clear of enemy arcs. Pick a dot to override this round.' : 'Let the game fly the medic and take its actions.'}</span></div>` : ''}
       ${isIonized(s) || autoFlown(s) ? '' : hintLine(s)}
@@ -3022,6 +3022,15 @@ function upgradeLabel(u: { id: string; charges: number }, ship?: ShipState) {
   return `${def.name}${def.charges && !u.charges ? ' (spent)' : ''}`;
 }
 
+/** An upgrade on a ship's card: its badge (dashed once its charges are gone), then its label. */
+const gearItem = (u: { id: string; charges: number }, ship: ShipState) => {
+  const def = UPGRADES[u.id];
+  return `<span class="ub-item" title="${esc(def.text)}">${badge(u.id, { size: 'sm', earned: !def.charges || u.charges > 0, title: def.text, decorative: true })}${upgradeLabel(u, ship)}</span>`;
+};
+
+/** A weapon's or device's small inline icon, in its slot's color, for use beside its name; nothing for primary guns. */
+const inlineIcon = (id: string | undefined) => (id && UPGRADES[id] ? itemIcon(id, 16, true) : '');
+
 /** How good a shot is, for picking a default weapon: expected damage, plus ions and kills. */
 const shotValue = (attacker: ShipState, t: Target) => {
   const o = attackOdds(attacker, shipById(t.targetId), t, state);
@@ -3042,7 +3051,7 @@ function oddsHtml(attacker: ShipState, t: Target): string {
   const o = attackOdds(attacker, shipById(t.targetId), t, state);
   const pct = (p: number) => `${Math.round(p * 100)}%`;
   const cls = o.hit >= 0.66 ? 'hi' : o.hit >= 0.4 ? 'mid' : 'lo';
-  return `${isPrimary(t) ? '' : `<span class="wpn">${weaponName(t)}</span> `}<span class="${cls}"><b>${pct(o.hit)}</b> hit</span> · ${o.expected.toFixed(1)} dmg` +
+  return `${isPrimary(t) ? '' : `<span class="wpn">${inlineIcon(t.weapon)}${weaponName(t)}</span> `}<span class="${cls}"><b>${pct(o.hit)}</b> hit</span> · ${o.expected.toFixed(1)} dmg` +
     (o.ion >= 0.05 ? ` · <span class="ion">${o.ion.toFixed(1)} ion</span>` : '') +
     (o.kill >= 0.005 ? ` · <span class="kill">${pct(o.kill)} kill</span>` : '');
 }
@@ -3072,7 +3081,7 @@ function renderSystem(shipId: string, options: DropChoice[]) {
   scene.setRings({ [s.id]: GREEN });
   scene.showArcs([]);
   const items: RadialItem[] = drops.map((o) => ({
-    icon: UPGRADES[o.upgrade].device!.kind === 'mine' ? ICONS.mine : ICONS.bomb,
+    icon: itemIcon(o.upgrade, 24, true),
     label: short(o.upgrade),
     badge: s.upgrades.find((u) => u.id === o.upgrade)?.charges,
     title: `Drop ${UPGRADES[o.upgrade].name}`, help: UPGRADES[o.upgrade].text,
@@ -3085,7 +3094,9 @@ function renderSystem(shipId: string, options: DropChoice[]) {
   mode = { click() {}, key(e) { if (e.key === 'Escape') choose({ type: 'none' }); } };
   setBar({
     status: `<b>${shortName(s)}</b>: drop a bomb or mine behind you?`,
-    buttons: [...drops.map((o) => ({ label: `Drop ${short(o.upgrade)}`, onClick: () => choose(o) })), { label: 'Skip', onClick: () => choose({ type: 'none' }) }],
+    grid: true,
+    buttons: [...drops.map((o) => ({ icon: itemIcon(o.upgrade, 24, true), label: `Drop ${short(o.upgrade)}`, sub: `${s.upgrades.find((u) => u.id === o.upgrade)?.charges ?? 0} left`, onClick: () => choose(o) })),
+      { icon: ICONS.skip, label: 'Skip', cls: 'quiet', onClick: () => choose({ type: 'none' }) }],
   });
   detail.innerHTML = `<h2>System: ${s.name}</h2><p class="hint">Before anyone moves, you may drop one device one straight template behind
     your ship. Bombs go off at the end of the Activation phase and hit every ship at range 0-1, yours too; mines stay until a ship
@@ -3094,7 +3105,7 @@ function renderSystem(shipId: string, options: DropChoice[]) {
     const b = document.createElement('button');
     b.className = 'opt';
     const u = s.upgrades.find((x) => x.id === o.upgrade);
-    b.innerHTML = `<b>Drop ${UPGRADES[o.upgrade].name}</b> (${u?.charges} left)<br><span class="hint">${UPGRADES[o.upgrade].text}</span>`;
+    b.innerHTML = `${inlineIcon(o.upgrade)}<b>Drop ${UPGRADES[o.upgrade].name}</b> (${u?.charges} left)<br><span class="hint">${UPGRADES[o.upgrade].text}</span>`;
     b.onmouseenter = () => preview(o);
     b.onmouseleave = () => preview(null);
     b.onclick = () => choose(o);
@@ -3108,7 +3119,7 @@ function renderSystem(shipId: string, options: DropChoice[]) {
 }
 
 /** Radial-menu icon and short label for a weapon ('primary' or an ordnance upgrade id). */
-const weaponIcon = (w: string, turretPrimary = false) => (w === 'primary' ? (turretPrimary ? ICONS.turret : ICONS.lasers) : UPGRADES[w].slot === 'torpedo' ? ICONS.torpedo : UPGRADES[w].slot === 'turret' ? ICONS.turret : UPGRADES[w].slot === 'cannon' ? ICONS.lasers : ICONS.missile);
+const weaponIcon = (w: string, turretPrimary = false) => (w === 'primary' ? (turretPrimary ? ICONS.turret : ICONS.lasers) : itemIcon(w, 24, true));
 const WEAPON_SHORT: Record<string, string> = {
   primary: 'Lasers', 'proton-torpedoes': 'Proton', 'ion-torpedoes': 'Ion torp', 'concussion-missiles': 'Missiles', 'rocket-pods': 'Rockets',
   'dorsal-turret': 'Turret', 'ion-turret': 'Ion cann.',
@@ -3212,7 +3223,7 @@ function renderAttack(shipId: string, targets: Target[], bonusBy?: string) {
     const alts = targets.filter((t) => t.targetId === c.targetId && (t.weapon ?? 'primary') !== weapon);
     const altHtml = alts.map((t) => {
       const w = t.weapon ?? 'primary';
-      return `<button class="gs-alt" data-act="w:${w}">${weaponShort(w)} <b>${pct(attackOdds(s, e, t, state).hit)}</b></button>`;
+      return `<button class="gs-alt" data-act="w:${w}">${inlineIcon(w)}${weaponShort(w)} <b>${pct(attackOdds(s, e, t, state).hit)}</b></button>`;
     }).join('');
     const nav = (d: string, label: string, sym: string) =>
       `<button class="gs-nav" data-act="${d}" aria-label="${label}"${n < 2 ? ' disabled' : ''}>${sym}</button>`;
@@ -3221,7 +3232,7 @@ function renderAttack(shipId: string, targets: Target[], bonusBy?: string) {
         <div class="gs-name"><span class="p2c">${e.name}</span>${weak ? '<span class="gs-best weak">Long shot</span>' : isBest ? '<span class="gs-best">Best shot</span>' : ''}<span class="gs-count">${i + 1} / ${n}</span></div>
         <div class="gs-odds"><span class="gs-pct ${cls}">${pct(o.hit)}</span><span>hit chance</span></div>
         <div class="gs-stats">${o.expected.toFixed(1)} dmg${o.kill >= 0.005 ? ` · <span class="kill">${pct(o.kill)} kill</span>` : ''}${o.ion >= 0.05 ? ` · <span class="ion">${o.ion.toFixed(1)} ion</span>` : ''}</div>
-        <div class="gs-meta">${wname} · range ${c.range} · ${shots(attackDiceFor(s, c, e))}${c.obstructed ? ' · obstructed' : ''}${isPrimary(c) && c.bullseye ? ' · bullseye' : ''}
+        <div class="gs-meta">${inlineIcon(weapon!)}${wname} · range ${c.range} · ${shots(attackDiceFor(s, c, e))}${c.obstructed ? ' · obstructed' : ''}${isPrimary(c) && c.bullseye ? ' · bullseye' : ''}
           · hull ${e.hull} · shields ${e.shields}</div>
       </div>${nav('next', 'Next target', '&#8250;')}</div>
       ${altHtml ? `<div class="gs-alts"><span>Also on this ship:</span>${altHtml}</div>` : ''}
