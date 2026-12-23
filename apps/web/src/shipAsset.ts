@@ -53,6 +53,11 @@ import wardenDetail from './assets/warden/warden_hull_detail.png?url';
 import wardenAccent from './assets/warden/warden_hull_accent.png?url';
 import wardenOrm from './assets/warden/warden_hull_orm.png?url';
 import wardenNormal from './assets/warden/warden_hull_normal.png?url';
+import tyrantUrl from './assets/tyrant/tyrant.bin?url';
+import tyrantDetail from './assets/tyrant/tyrant_hull_detail.png?url';
+import tyrantAccent from './assets/tyrant/tyrant_hull_accent.png?url';
+import tyrantOrm from './assets/tyrant/tyrant_hull_orm.png?url';
+import tyrantNormal from './assets/tyrant/tyrant_hull_normal.png?url';
 import bastionUrl from './assets/bastion/bastion.bin?url';
 import bastionDetail from './assets/bastion/bastion_hull_detail.png?url';
 import bastionAccent from './assets/bastion/bastion_hull_accent.png?url';
@@ -461,8 +466,17 @@ const loadMarauder = () => loadScultaShip(null, 'fleet-marauder',
 const loadBastion = () => loadScultaShip(null, 'fleet-bastion',
   { model: bastionUrl, detail: bastionDetail, accent: bastionAccent, orm: bastionOrm, normal: bastionNormal }, enginesAcross([-0.065, 0.065]));
 
+/**
+ * The Tyrant Dreadnought (fleet battles): the Syndicate's flagship, an armoured leviathan. A horned head with three tiers
+ * of cannon in its jaws, a broad body under two lapped shells (the slot below them is the fighter bay, open from side to
+ * side) and a heavy stern.
+ * Made like the Cutter (tyrant_hull.py, tyrant_kit.sculta, and the Cutter's and Marauder's kits); baked 357 units long.
+ */
+const loadTyrant = () => loadScultaShip(null, 'fleet-tyrant',
+  { model: tyrantUrl, detail: tyrantDetail, accent: tyrantAccent, orm: tyrantOrm, normal: tyrantNormal }, enginesAcross([-0.27, -0.09, 0.09, 0.27]));
+
 /** Fleet hulls with a model of their own, by fleet ship id; the rest use the library. */
-const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden, marauder: loadMarauder, bastion: loadBastion };
+const fleetModels: Record<string, () => Promise<void>> = { lancer: loadLancer, cutter: loadCutter, warden: loadWarden, marauder: loadMarauder, bastion: loadBastion, tyrant: loadTyrant };
 /** Register a fleet hull's model as `fleet-<id>`: its own, or (without one, or if it fails to load) the library's. */
 export async function loadFleetModel(id: string, libraryId: string, length: number) {
   try { if (fleetModels[id]) return await fleetModels[id](); } catch (e) { console.warn(`the ${id}'s model failed to load; using the library's`, e); }

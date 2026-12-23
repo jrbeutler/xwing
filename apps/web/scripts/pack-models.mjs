@@ -41,6 +41,7 @@ const jobs = [
   { name: 'warden', src: 'warden/warden.bin', out: 'warden/warden.bin', read: readBaked, budget: 90000 }, // as the Lancer
   { name: 'marauder', src: 'marauder/marauder.bin', out: 'marauder/marauder.bin', read: readBaked, budget: 56000 }, // as the Lancer
   { name: 'bastion', src: 'bastion/bastion.bin', out: 'bastion/bastion.bin', read: readBaked, budget: 130000 }, // as the Lancer; a flagship, one to a fleet
+  { name: 'tyrant', src: 'tyrant/tyrant.bin', out: 'tyrant/tyrant.bin', read: readBaked, budget: 130000 }, // as the Bastion
   // hangar droids (not ships): fixed materials only, so no UVs; moving parts are separate named groups (bake-glb --parts).
   // Several share the screen on a phone, so a few thousand triangles each.
   { name: 'tinker', src: 'droids/tinker/tinker.bin', out: 'droids/tinker/tinker.bin', read: readBaked, budget: 4500, keep: { uv: false } },

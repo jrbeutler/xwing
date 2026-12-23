@@ -2,7 +2,7 @@
 //
 //   node apps/web/scripts/gen-hull-textures.mjs <ship> <ship.glb> <outDir> [--size 1024] [--preview preview.glb]
 //
-// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic, lancer, cutter, warden, marauder, bastion.
+// <ship> picks the per-ship settings in SHIPS below (engine scorch, where the paint wears): javelin, kestrel, wasp, anvil, bulwark, wayfarer, medic, lancer, cutter, warden, marauder, bastion, tyrant.
 //
 // The "hull" primitive must carry TEXCOORD_0 (Sculta `unwrap()`). Every texel of the UV atlas is mapped
 // back to its 3D point on the hull, and the surface detail is computed procedurally in model space, so
@@ -96,6 +96,18 @@ const SHIPS = {
     groove: 0.024,
     gunmetal: 0.5,
     heightShade: [-3.4, 0.6, 0.72],
+    ao: { radius: 1.0, rays: 48, strength: 0.62 },
+  },
+  // Tyrant Dreadnought (fleet battles): gunmetal like the Cutter; silver snout, teeth and horns, team colour on the frill, a
+  // muzzle stripe, the shells and the stern. Scorch from the five engines.
+  tyrant: {
+    engines: [[-24.0, 0.16, 0], [-24.0, -0.1, 2.72], [-24.0, -0.1, -2.72], [-22.0, -0.3, 5.74], [-22.0, -0.3, -5.74]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.026,
+    gunmetal: 0.46,
+    satin: true,
+    heightShade: [-3.4, 1.2, 0.74],
     ao: { radius: 1.0, rays: 48, strength: 0.62 },
   },
   // Medevac Tender (the campaign's medic ship): command section forward on a braced neck, the hospital section, a
