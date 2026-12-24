@@ -16,6 +16,7 @@ import type { RadialItem } from '../scene';
 import { handoff, hideHandoff } from '../handoff';
 import { SIDE_FACTION, chosenPoints, loadChoice, randomFleet, removeShip, saveChoice, type FleetChoice } from './fleetChoice';
 import { SLOT_NAME, gearBadge, gearChip, gearIcon, gearName, gearTag } from './gearIcons';
+import { fleetReport, type FleetFight, type FleetReport } from '../war/rules';
 import { LESSONS, academyDone, markLesson, type CoachOn, type Lesson } from './academy';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -332,7 +333,16 @@ function openBriefing(lesson: Lesson, back: () => void) {
   };
 }
 
-async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesson) {
+/** A battle for the war map: its forces are given, it can't be replayed, and leaving it means withdrawing. */
+export function fightWarBattle(fight: FleetFight, done: (r: FleetReport) => void) {
+  const choice: FleetChoice = {
+    versus: 'ai', budget: 999, table: 'standard', fleets: fight.setup.fleets as FleetChoice['fleets'], squadrons: fight.setup.squadrons as FleetChoice['squadrons'],
+    upgrades: { p1: [], p2: [] }, commanders: { p1: null, p2: null }, obstacles: true, deploy: true,
+  };
+  void startBattle(choice, () => {}, undefined, { fight, done });
+}
+
+async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesson, war?: { fight: FleetFight; done: (r: FleetReport) => void }) {
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
@@ -344,7 +354,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
       <button class="opt" data-m="ring" title="Actions and attacks in a ring around the ship, instead of buttons in the panel">Ring menu: <b>Off</b></button>
       <button class="opt" data-m="bases" title="The bases under the ships; the shield bubbles show the hull zones without them">Bases: <b>On</b></button>
-      <button class="opt" data-m="leave">Leave battle</button>
+      <button class="opt" data-m="leave">${war ? 'Withdraw the fleet' : 'Leave battle'}</button>
     </div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -380,7 +390,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
 
   const players = [
     { id: 'p1', name: choice.versus === 'ai' ? 'You' : 'Player 1', faction: 'coalition' as const },
-    { id: 'p2', name: lesson ? 'Enemy' : choice.versus === 'ai' ? 'AI' : 'Player 2', faction: 'syndicate' as const },
+    { id: 'p2', name: war ? 'Syndicate' : lesson ? 'Enemy' : choice.versus === 'ai' ? 'AI' : 'Player 2', faction: 'syndicate' as const },
   ];
   // ---- the coach (Fleet Academy lessons) ----
   const coachEl = $('.fl-coach');
@@ -428,6 +438,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     const seed = (Math.random() * 2 ** 31) | 0;
     state = lesson
       ? createFleetGame({ seed, players, ...lesson.setup })
+      : war ? createFleetGame({ seed, players, ...war.fight.setup })
       : createFleetGame({ seed, players, fleets: choice.fleets, squadrons: choice.squadrons, upgrades: choice.upgrades, commanders: choice.commanders, table: { w: table.w, h: table.h }, obstacles: choice.obstacles, deploy: choice.deploy });
     if (lesson?.place) for (const [id, pose] of Object.entries(lesson.place)) { const u = unitById(id); if (u) u.pose = { ...pose }; }
     if (lesson?.speeds) for (const [id, v] of Object.entries(lesson.speeds)) { const u = state.ships.find((x) => x.id === id); if (u) u.speed = v; }
@@ -447,13 +458,13 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     void step();
   };
 
-  const leave = () => {
+  const leave = (withdrew = false) => {
     hideHandoff();
     alive = false;
     scene.dispose();
     root.remove();
     document.getElementById('fleet-over')?.remove();
-    back();
+    if (war) war.done(fleetReport(state, withdrew)); else back();
   };
   $('.fl-menubtn').onclick = (e) => { e.stopPropagation(); menuEl.hidden = !menuEl.hidden; };
   root.addEventListener('pointerdown', (e) => { if (!menuEl.hidden && !menuEl.contains(e.target as Node) && !(e.target as HTMLElement).closest('.fl-menubtn')) menuEl.hidden = true; });
@@ -475,7 +486,11 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       return;
     }
     menuEl.hidden = true;
-    if (m === 'leave' && (state.phase === 'over' || await ask('Leave this battle?', 'Leave'))) leave();
+    if (m !== 'leave') return;
+    if (war && state.phase !== 'over') {
+      const cost = war.fight.kind === 'guard' || war.fight.at === 'haven' ? 'Haven will fall and the war is lost.' : war.fight.kind === 'defend' ? 'The system will fall, and each ship takes 1 damage on the way out.' : 'The attack fails, and each ship takes 1 damage on the way out.';
+      if (await ask('Withdraw the fleet?', 'Withdraw', cost)) leave(state.phase as string !== 'over');
+    } else if (state.phase === 'over' || await ask('Leave this battle?', 'Leave')) leave();
   });
 
   /** A ship or a squadron, by id. */
@@ -1581,7 +1596,24 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     el.querySelector<HTMLButtonElement>('#fo-done')?.addEventListener('click', () => { close(); back(); });
   }
 
+  /** The end of a war map battle: what it cost, then back to the map. */
+  function showWarOver() {
+    const r = fleetReport(state), won = r.won || (r.drew && war!.fight.kind !== 'attack');
+    const mine = state.ships.filter((x) => x.owner === 'p1');
+    const el = document.createElement('div');
+    el.id = 'fleet-over';
+    el.className = 'menu-screen';
+    el.innerHTML = `<div class="menu-inner">
+      <p class="hint menu-sub">${esc(war!.fight.title)}</p><h1 class="menu-title">${won ? 'Victory' : 'Defeat'}</h1>
+      <p class="hint menu-sub">${state.result!.winner ? '' : 'A draw goes to the defender. '}Points ${state.result!.score.p1} to ${state.result!.score.p2}</p>
+      <ul class="war-toll">${mine.map((x, i) => `<li>${esc(x.name)}: ${r.mine[i].lost ? '<b class="fl-warn">lost</b>' : `hull ${shipHull(x) - r.mine[i].damage}/${shipHull(x)}${x.retreated ? ' (retreated)' : ''}`}</li>`).join('')}</ul>
+      <div class="fl-row"><button class="go" id="fo-war">War map</button></div></div>`;
+    document.body.appendChild(el);
+    el.querySelector<HTMLButtonElement>('#fo-war')!.onclick = () => leave();
+  }
+
   function showOver() {
+    if (war) return showWarOver();
     const r = state.result!;
     const name = (pid: PlayerId) => players.find((p) => p.id === pid)!.name;
     const title = !r.winner ? 'Draw' : choice.versus === 'ai' ? (r.winner === 'p1' ? 'Victory' : 'Defeat') : `${FACTION_NAME[players.find((p) => p.id === r.winner)!.faction]} wins`;
@@ -1600,7 +1632,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       el.remove();
       decisionEl.innerHTML = `<h2>${title}</h2><div class="fl-row"><button class="go" id="fl-again">Rematch</button><button class="opt mini" id="fl-leave">Leave</button></div>`;
       decisionEl.querySelector<HTMLButtonElement>('#fl-again')!.onclick = newGame;
-      decisionEl.querySelector<HTMLButtonElement>('#fl-leave')!.onclick = leave;
+      decisionEl.querySelector<HTMLButtonElement>('#fl-leave')!.onclick = () => leave();
     };
     el.querySelector<HTMLButtonElement>('#fo-new')!.onclick = () => { el.remove(); alive = false; scene.dispose(); root.remove(); openFleet(back); };
     el.querySelector<HTMLButtonElement>('#fo-menu')!.onclick = () => { el.remove(); leave(); };

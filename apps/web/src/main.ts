@@ -14,7 +14,9 @@ import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, sa
 import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
 import { badge, grantItems, itemIcon, lootGrid } from './upgradeIcons';
-import { openFleet } from './fleet/fleetUi';
+import { fightWarBattle, openFleet } from './fleet/fleetUi';
+import { openWar } from './war/warUi';
+import { missionResult, type MissionResult } from './war/rules';
 import type { RadialItem } from './scene';
 
 const P1 = 'p1';
@@ -132,7 +134,7 @@ ringBox.onchange = () => {
 gameMenu.querySelector<HTMLButtonElement>('#gm-main')!.onclick = async () => {
   const playing = stage !== 'setup' && state && state.phase !== 'over';
   gameMenu.hidden = true;
-  if (playing && !await ask(mission ? 'Leave this mission?' : 'Leave this battle?', 'Leave', campaignMission ? 'A campaign mission you leave is not recorded: you can fly it again from the board.' : '')) return;
+  if (playing && !await ask(mission ? 'Leave this mission?' : 'Leave this battle?', 'Leave', campaignMission ? 'A campaign mission you leave is not recorded: you can fly it again from the board.' : warDone ? 'It is not recorded: the war map waits as it was.' : '')) return;
   gameMenu.hidden = true;
   showStart();
 };
@@ -150,6 +152,8 @@ let state: GameState;
 let mission: MissionDef | null = null;
 /** The board mission being flown, when `mission` is from the campaign after training (flown once, no retry). */
 let campaignMission: CampaignMission | null = null;
+/** Set while flying a mission for the war map: takes its result there. */
+let warDone: ((r: MissionResult) => void) | null = null;
 /** Where we are: building squads, placing ships, or fighting. */
 let stage: 'setup' | 'deploy' | 'battle' = 'setup';
 let lastSetup: BattleSetup | null = null;
@@ -202,7 +206,7 @@ function showStart() {
   hideRecap();
   document.getElementById('setup')?.remove();
   scene.paused = false;
-  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle, fleet: showFleet });
+  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle, fleet: showFleet, war: showWar });
 }
 
 /** A fleet battle: its own view over the squadron table, which stops drawing meanwhile. */
@@ -214,6 +218,21 @@ function showFleet() {
     try { ringMenu = localStorage.getItem('xw-phone-controls') === 'ring'; } catch { /* storage unavailable */ }
     ringBox.checked = ringMenu;
     showStart();
+  });
+}
+
+/** The war map demo: it hands its battles to the fleet and squadron games, and gets their results back. */
+function showWar() {
+  leaveMission();
+  hideFinale();
+  scene.paused = true;
+  openWar({
+    fight: (f, done) => fightWarBattle(f, done),
+    fly: (m, done) => openBriefing(m, { kicker: 'War map · squadron mission' }, {
+      begin: () => { scene.paused = false; startMission(m); warDone = (r) => { scene.paused = true; done(r); }; },
+      back: showWar,
+    }),
+    back: showStart,
   });
 }
 
@@ -251,6 +270,7 @@ function startMission(m: MissionDef, cm: CampaignMission | null = null) {
   hideRecap();
   mission = m;
   campaignMission = cm;
+  warDone = null;
   versus = 'ai';
   // Missions turn the move hints on (the AI's suggestion for each ship, drawn to the objectives).
   lastSetup = { budget: 0, versus: 'ai', player: { ships: [] }, opponent: { ships: [] }, hints: { you: true, them: false } };
@@ -285,6 +305,7 @@ function startMission(m: MissionDef, cm: CampaignMission | null = null) {
 function leaveMission() {
   mission = null;
   campaignMission = null;
+  warDone = null;
   objectives = [];
   coachQueue.length = 0;
   coach.hidden = true;
@@ -1658,12 +1679,12 @@ function renderDecision() {
     detail.innerHTML = `<h2>${won ? 'Mission complete' : 'Mission failed'}</h2>
       <p class="hint">${mission.title}, round ${state.round}.</p>
       <div class="row"><button class="go" id="ms-next">${onward}</button>
-      ${campaignMission ? '' : '<button class="opt mini" id="ms-retry">Retry</button>'}<button class="opt mini" id="ms-results">Debrief</button></div>`;
+      ${campaignMission || warDone ? '' : '<button class="opt mini" id="ms-retry">Retry</button>'}<button class="opt mini" id="ms-results">Debrief</button></div>`;
     document.getElementById('ms-next')!.onclick = afterMission;
     document.getElementById('ms-retry')?.addEventListener('click', () => briefMission(mission!));
     document.getElementById('ms-results')!.onclick = () => showFinale();
     setBar({ status: `<b>${won ? 'Mission complete' : 'Mission failed'}</b>`, buttons: [
-      ...(campaignMission ? [] : [{ label: 'Retry', onClick: () => briefMission(mission!) }]), { label: onward, cls: 'primary', onClick: afterMission }] });
+      ...(campaignMission || warDone ? [] : [{ label: 'Retry', onClick: () => briefMission(mission!) }]), { label: onward, cls: 'primary', onClick: afterMission }] });
     if (finaleFor !== state) { finaleFor = state; showFinale(true); }
     return;
   }
@@ -1723,12 +1744,19 @@ function resultTitle() {
 /** Where the button after a mission goes: the next lesson, graduation, or the mission board. */
 function nextLabel(won: boolean) {
   if (campaignMission) return 'Mission board';
+  if (warDone) return 'War map';
   if (won && mission && nextMission(mission)) return 'Next mission';
   return won && mission?.id === TRAINING.at(-1)!.id ? 'Graduate' : 'Campaign';
 }
 
 /** After a mission: the next one's briefing if it was won and there is one, else the campaign. */
 function afterMission() {
+  if (warDone) {
+    const done = warDone, r = missionResult(state);
+    leaveMission();
+    hideFinale();
+    return done(r);
+  }
   const next = mission && state.mission?.result === 'win' ? nextMission(mission) : undefined;
   hideFinale();
   if (next) briefMission(next);
@@ -1740,14 +1768,16 @@ function showDebrief(first: boolean) {
   const m = mission!, won = state.mission?.result === 'win', cm = campaignMission;
   const report = cm ? missionReport(state) : [];
   if (first && cm) recordCampaign(cm.id, won ? 'win' : 'loss', report);
-  else if (won && first) markDone(m.id);
-  const next = won && !cm ? nextMission(m) : undefined;
+  else if (won && first && !warDone) markDone(m.id);
+  const next = won && !cm && !warDone ? nextMission(m) : undefined;
   const title = won ? 'Mission complete' : 'Mission failed';
   // Letters animate one by one; words stay whole when the title wraps.
   let n = 0;
   const letters = title.toUpperCase().split(' ').map((w) => `<span class="word">${[...w].map((c) => `<span style="--i:${n++}">${c}</span>`).join('')}</span>`).join(' ');
   const objs = state.mission!.objectives;
+  const down = missionResult(state).losses;
   const why = cm ? cm.outcome[won ? 'win' : 'loss'].text
+    : warDone && won ? (down ? `${down} fighter${down > 1 ? 's' : ''} lost.` : 'Everyone came home.')
     : won ? (next ? `Next: ${next.title} (${next.teaches.toLowerCase()}).` : 'Training complete. Report for graduation.')
     : objs.some((o) => o.status === 'failed') ? 'An objective failed.' : !state.ships.some((x) => x.owner === P1 && !x.destroyed) ? 'Your ships were lost.'
       : `Out of time: the mission had ${state.mission!.maxRounds} rounds.`;
@@ -1755,13 +1785,13 @@ function showDebrief(first: boolean) {
   finale.innerHTML = `
     <div class="finale-rays" aria-hidden="true"></div>
     <div class="finale-card" role="dialog" aria-modal="true" aria-labelledby="finale-title">
-      <div class="finale-kicker">${cm ? m.title : `Flight school · Mission ${m.number}`} · round ${state.round}</div>
+      <div class="finale-kicker">${cm || warDone ? m.title : `Flight school · Mission ${m.number}`} · round ${state.round}</div>
       <h1 id="finale-title" aria-label="${title}">${letters}</h1>
       <p class="finale-why">${why}</p>
       ${rewardLine(cm && won ? cm.outcome.win.grant : undefined)}
       <ul class="objective-list" style="text-align:left">${objs.map((o) => `<li class="${o.status}">${o.status === 'done' ? '✓' : o.status === 'failed' ? '✗' : '·'} ${o.label}</li>`).join('')}</ul>
       ${report.length ? pilotReportHtml(report) : ''}
-      <div class="finale-buttons"><button class="opt" id="fn-board">View table</button>${cm ? '' : '<button class="opt" id="fn-retry">Retry</button>'}
+      <div class="finale-buttons"><button class="opt" id="fn-board">View table</button>${cm || warDone ? '' : '<button class="opt" id="fn-retry">Retry</button>'}
         <button class="go" id="fn-next">${nextLabel(won)}</button></div>
     </div>`;
   finale.hidden = false;

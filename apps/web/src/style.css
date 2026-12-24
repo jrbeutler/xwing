@@ -1039,3 +1039,50 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .fl-geartag { display: inline-flex; align-items: center; gap: 3px; vertical-align: bottom; white-space: nowrap; }
 .fl-banner .ui-ic { display: inline-block; vertical-align: -5px; margin-right: 4px; }
 @media (max-width: 720px) { .fl-pickslot > summary.slot.pick { min-height: 40px; display: inline-flex; align-items: center; gap: 4px; } }
+
+/* ---------- war map demo (war/warUi.ts) ---------- */
+#war { place-items: start center; background: rgba(3, 6, 12, .93); }
+.war-inner { width: min(1180px, 100%); gap: 10px; }
+.war-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.war-head h1 { margin: 0; font-size: 24px; color: var(--accent); }
+.war-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; flex: 1; }
+.war-headbtns { display: flex; gap: 8px; }
+#war .opt.mini { width: auto; margin: 0; }
+.war-goal { margin: 0; font-size: 13px; }
+.war-goal b { color: var(--text); }
+.war-cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; align-items: start; }
+.war-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.war-map { width: 100%; background: radial-gradient(circle at 20% 50%, #10243c, transparent 45%), radial-gradient(circle at 85% 50%, #331a10, transparent 45%), #060a14; border: 1px solid var(--line); border-radius: 12px; }
+.war-map text { fill: var(--text); text-anchor: middle; font: 600 14px system-ui, sans-serif; pointer-events: none; }
+.war-lanes line { stroke: #33456b; stroke-width: 3; }
+.war-node { cursor: pointer; outline: none; }
+.war-hit { fill: transparent; }
+.war-dot { fill: var(--p1); } .war-node.enemy .war-dot { fill: var(--p2); }
+.war-ring { fill: #060a14; stroke: #33456b; stroke-width: 2; }
+.war-node.near .war-ring { stroke: #ffd166; stroke-dasharray: 5 4; }
+.war-node.on .war-ring, .war-node:focus-visible .war-ring { stroke: var(--accent); stroke-width: 4; stroke-dasharray: none; }
+.war-node.hit .war-ring { stroke: var(--red); stroke-width: 5; stroke-dasharray: none; }
+.war-map .war-alert { font-weight: 400; font-size: 12px; fill: var(--muted); }
+.war-map .enemy .a0 { fill: var(--accent); } .war-map .enemy .a2 { fill: #ffd166; } .war-map .enemy .a3 { fill: #ff7a7a; }
+.war-map .war-fleet text, .war-map .war-raiders text { font-size: 12px; }
+.war-fleet path { fill: var(--p1); } .war-raiders path { fill: var(--red); } .war-map .war-raiders text { fill: #ff9a9a; }
+.war-next { stroke: var(--red); stroke-width: 3; stroke-dasharray: 8 6; } #war-arrow path { fill: var(--red); }
+.war-side, .war-force, .war-news, .war-log { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 0; }
+.war-side { display: flex; flex-direction: column; gap: 10px; }
+.war-side h2 { margin: 0; font-size: 18px; } .war-side h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.war-side p { margin: 0; } .war-side .hint { margin: 0; }
+.war-opt { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
+.war-opt p { font-size: 13px; }
+.war-btns, .war-shop { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.war-btns .go { width: auto; padding: 9px 16px; }
+.war-shop em { color: #ffd166; font-style: normal; font-weight: 700; margin-left: 4px; }
+.war-shop button:disabled { opacity: .45; }
+.war-level.a0 b { color: var(--accent); } .war-level.a2 b { color: #ffd166; } .war-level.a3 b { color: #ff7a7a; }
+.war-warn { color: #ffb36b; }
+.war-news, .war-log ul { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.war-news { border-color: #41598a; } .war-log ul { padding: 8px 0 0; margin: 0; font-size: 12px; }
+.war-main .good { color: var(--accent); } .war-main .bad { color: #ff9a9a; }
+.war-force ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.war-end { font-size: 26px !important; } .war-end.won { color: var(--accent); } .war-end.lost { color: #ff7a7a; }
+@media (max-width: 860px) { .war-cols { grid-template-columns: minmax(0, 1fr); } .war-map text { font-size: 19px; } .war-map .war-alert, .war-map .war-fleet text, .war-map .war-raiders text { font-size: 16px; } }
+.war-toll { list-style: none; margin: 0; padding: 0; text-align: center; font-size: 15px; line-height: 1.7; }
