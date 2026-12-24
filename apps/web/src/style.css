@@ -72,7 +72,7 @@ html:not(.compact) #panel .bar { display: none; }
 /* ---------- phones and small tablets (html.compact, set from JS) ---------- */
 html.compact #hud { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(10px + env(safe-area-inset-left, 0px)); gap: 6px; font-size: 11px; align-items: center; }
 html.compact #hud > span { padding: 4px 8px; }
-html.compact #viewbtn { display: inline-block; font: inherit; text-transform: none; letter-spacing: 0; background: var(--panel); color: var(--accent); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px; cursor: pointer; }
+html.compact #viewbtn, #viewbtn.moved { cursor: pointer; display: inline-block; font: inherit; text-transform: none; letter-spacing: 0; background: var(--panel); color: var(--accent); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; min-height: 30px; cursor: pointer; }
 html.compact #viewbtn[hidden] { display: none; }
 
 html.compact #ticker { display: block; position: fixed; top: calc(44px + env(safe-area-inset-top, 0px)); left: calc(10px + env(safe-area-inset-left, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); text-align: left; font: 12px/1.3 system-ui, sans-serif; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
@@ -651,11 +651,13 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 /* ---------- fleet battles (fleet/fleetUi.ts, fleet/fleetScene.ts) ---------- */
 .menu-new { font-size: 11px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 2px; }
 #fleet { position: fixed; inset: 0; z-index: 21; background: var(--bg); }
-#fleet .fl-view { position: absolute; inset: 0; }
+/* isolate: the ship tags are stacked among themselves, never over the panels. */
+#fleet .fl-view { position: absolute; inset: 0; isolation: isolate; }
 .fl-hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); display: flex; gap: 8px; align-items: center; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .fl-hud > * { background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; color: var(--text); font: inherit; }
-.fl-menubtn, .fl-viewbtn { cursor: pointer; }
-.fl-viewbtn { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.fl-menubtn, .fl-viewbtn, .fl-recenter { cursor: pointer; }
+.fl-viewbtn, .fl-recenter { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.fl-hud .fl-recenter { color: var(--accent); } .fl-recenter[hidden] { display: none; }
 .fl-tablehint { width: 100%; margin: 0; }
 .fl-menu { position: absolute; z-index: 3; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: min(260px, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .fl-panel { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 370px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }

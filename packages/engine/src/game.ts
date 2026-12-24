@@ -157,7 +157,7 @@ export function reinforce(s: GameState): 'warned' | 'arrived' | null {
   s.log.push({ type: 'reinforcementsWarning', count, arriveAfter: m.reinforceAt });
   s.log.push({
     type: 'message', title: 'Reinforcements inbound',
-    text: `Sensors show ${count === 1 ? 'another raider' : `${count} more raiders`} jumping in. They arrive at the far edge at the end of round ${m.reinforceAt}.`,
+    text: `Sensors show ${count === 1 ? 'another raider' : `${count} more raiders`} preparing to launch from the carrier. They arrive at the far edge at the end of round ${m.reinforceAt}.`,
   });
   return 'warned';
 }
@@ -185,12 +185,12 @@ function arrive(s: GameState, enemy: PlayerId, count: number): boolean {
   s.log.push({ type: 'reinforcements', shipIds: arrived.map((x) => x.id) });
   s.log.push({
     type: 'message', title: 'Enemy reinforcements',
-    text: `${arrived.length === 1 ? 'Another raider jumps' : `${arrived.length} more raiders jump`} in at the far edge. Keep holding out.`,
+    text: `${arrived.length === 1 ? 'Another raider launches' : `${arrived.length} more raiders launch`} from the carrier at the far edge. Keep holding out.`,
   });
   return true;
 }
 
-const FLANK: Record<Ambush['from'], string> = { left: 'from the left flank', right: 'from the right flank', ahead: 'dead ahead' };
+const FLANK: Record<Ambush['from'], string> = { left: 'off the left flank', right: 'off the right flank', ahead: 'dead ahead' };
 
 /**
  * Ambushes (docs/MISSIONS.md): raiders lying in wait along a long lane. At the end of the round in which the
@@ -210,7 +210,7 @@ export function ambush(s: GameState): void {
       a.arriveAt = s.round + 1;
       s.log.push({ type: 'reinforcementsWarning', count: a.enemy.length, arriveAfter: a.arriveAt });
       s.log.push({ type: 'message', title: 'Ambush warning',
-        text: `${a.enemy.length === 1 ? 'A raider is' : `${a.enemy.length} raiders are`} powering up ${FLANK[a.from]}. They jump in at the end of round ${a.arriveAt}. Get between them and ${prey.name}.` });
+        text: `${a.enemy.length === 1 ? 'A raider is' : `${a.enemy.length} raiders are`} powering up in the carrier ${FLANK[a.from]}. ${a.enemy.length === 1 ? 'It launches' : 'They launch'} at the end of round ${a.arriveAt}. Get between ${a.enemy.length === 1 ? 'it' : 'them'} and ${prey.name}.` });
       continue;
     }
     if (s.round < a.arriveAt) continue;

@@ -336,7 +336,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
-    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button></header>
+    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button><button class="fl-recenter" hidden>Recenter</button></header>
     <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log"></section>
     <div class="fl-banner"></div>
@@ -360,6 +360,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     viewBtn.title = scene.camMode === 'follow' ? 'See the battle from above: ranges, arcs and where enemies can move' : 'Follow each ship as it acts';
   };
   drawViewBtn();
+  const recenterBtn = $<HTMLButtonElement>('.fl-recenter');
+  recenterBtn.onclick = () => scene.recenter();
+  scene.onFree = (free) => { recenterBtn.hidden = !free; };
   viewBtn.onclick = () => {
     scene.camMode = scene.camMode === 'follow' ? 'tactical' : 'follow';
     try { localStorage.setItem('xw-fleet-cam', scene.camMode); } catch { /* storage unavailable */ }
