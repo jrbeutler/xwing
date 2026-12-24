@@ -11,10 +11,11 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { loadShipModels } from './shipAsset';
 import { ArcRibbon, ION, SHOT_TIMING, ShotFx, jagged } from './shotFx';
 export { SHOT_TIMING };
-import { GHOST_BLUE, hologram, arcTime, bakeBoardTexture, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot } from './visuals';
-import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type ShotLook, type ShipState, RANGE_RULES, primaryMaxBand } from '@xw/engine';
+import { GHOST_BLUE, hologram, arcTime, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot, setArcClip } from './visuals';
+import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacle, type Pose, type Table, type ShotLook, type ShipState, RANGE_RULES, primaryMaxBand } from '@xw/engine';
 
-const HALF = BOARD_SIZE / 2;
+/** The battle's table (setTable). */
+let W = BOARD_SIZE, H = BOARD_SIZE;
 const FLY_HEIGHT = 18;
 /** Effect colours that mean the same thing whoever fires: ion is electric blue, jamming violet. */
 const JAM = 0xc58bff;
@@ -137,7 +138,7 @@ export const MODEL_SCALE = 1.3;
 const skinOf = (owner: string): 'blue' | 'red' => (owner === 'p1' ? 'blue' : 'red');
 
 /** Board (x, y) in mm → three.js world. */
-export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - HALF, z, -(y - HALF));
+export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
 
 export function placeObject(o: THREE.Object3D, p: Pose) {
   o.position.copy(toV3(p.x, p.y, o.position.y));
@@ -195,7 +196,7 @@ export class BattleScene {
   labels = new CSS2DRenderer();
   scene = new THREE.Scene();
   // Near plane well off 1: depth precision near the board matters more than seeing things 1 mm away.
-  camera = new THREE.PerspectiveCamera(45, 1, 10, 6000);
+  camera = new THREE.PerspectiveCamera(45, 1, 10, 16000);
   controls: OrbitControls;
   ships = new Map<string, ShipView>();
   ghost = new THREE.Group();
@@ -207,7 +208,8 @@ export class BattleScene {
 
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
-  private sky = buildSky();
+  private sky = (() => { const g = buildSky(); g.scale.setScalar(3); return g; })(); // well beyond the longest lane
+  private sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
   private flashes: THREE.PointLight[] = [];
   private clock = new THREE.Clock();
   /** World-space particles: smoke and vapour (normal blending), flames and embers (additive). */
@@ -270,7 +272,7 @@ export class BattleScene {
     this.controls.maxDistance = 2200;
 
     this.scene.add(new THREE.HemisphereLight(0x9bb7ff, 0x0b0b18, 0.7));
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
+    const sun = this.sun;
     sun.position.set(-400, 900, 300);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -289,7 +291,7 @@ export class BattleScene {
       this.scene.add(l);
     }
 
-    this.buildBoard();
+    this.buildDust();
     void loadShipModels(this.renderer).then(() => this.reskinShips());
     this.scene.add(this.sky, this.obstacleGroup, this.ghost, this.overlay, this.planned, this.markers, this.chips, this.smoke.points, this.embers.points);
 
@@ -373,9 +375,8 @@ export class BattleScene {
     // Looking down at an angle, a pixel of screen height covers more table than a pixel of width.
     const tilt = Math.max(0.35, Math.abs(new THREE.Vector3().subVectors(target, cam.position).normalize().y));
     const move = right.multiplyScalar(-dx * perPx).add(ahead.multiplyScalar((dy * perPx) / tilt));
-    const lim = HALF + 120;
     const clamped = new THREE.Vector3(
-      THREE.MathUtils.clamp(target.x + move.x, -lim, lim) - target.x, 0, THREE.MathUtils.clamp(target.z + move.z, -lim, lim) - target.z);
+      THREE.MathUtils.clamp(target.x + move.x, -W / 2 - 120, W / 2 + 120) - target.x, 0, THREE.MathUtils.clamp(target.z + move.z, -H / 2 - 120, H / 2 + 120) - target.z);
     target.add(clamped);
     cam.position.add(clamped);
     this.onUserCamera?.();
@@ -462,35 +463,48 @@ export class BattleScene {
     }
   }
 
-  private buildBoard() {
-    const map = bakeBoardTexture(this.renderer, 9);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_SIZE, BOARD_SIZE),
-      new THREE.MeshStandardMaterial({ map, roughness: 0.85, metalness: 0.1, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.6 }));
-    board.rotation.x = -Math.PI / 2;
-    board.receiveShadow = true;
-    this.scene.add(board);
-    // table slab and a raised, lit frame around the play area
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE + 40, 14, BOARD_SIZE + 40),
-      new THREE.MeshStandardMaterial({ color: 0x0b111d, metalness: 0.6, roughness: 0.5 }));
-    // Top 3 mm under the board: much closer and phones' depth buffers can't separate them (the slab shows
-    // through the board in black stripes).
-    slab.position.y = -10;
-    slab.receiveShadow = true;
-    this.scene.add(slab);
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1a2436, metalness: 0.8, roughness: 0.3 });
-    const w = BOARD_SIZE + 40;
-    for (const [x, z, sx, sz] of [[0, HALF + 10, w, 20], [0, -HALF - 10, w, 20], [HALF + 10, 0, 20, BOARD_SIZE], [-HALF - 10, 0, 20, BOARD_SIZE]]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(sx, 4, sz), frameMat);
-      bar.position.set(x, 1.5, z);
-      bar.receiveShadow = true;
-      this.scene.add(bar);
+  /** Faint dust drifting below the ships: it gives open space some depth when the camera moves. */
+  private buildDust() {
+    const n = 700, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) pos.set([(Math.random() - 0.5) * 3600, -30 - Math.random() * 600, (Math.random() - 0.5) * 4200], i * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const dust = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x8fb0e0, size: 4, map: glowTexture(), transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
+    dust.raycast = () => {};
+    this.scene.add(dust);
+  }
+
+  /** The table this battle is fought on: everything on it is placed from its middle. */
+  setTable(t: Table) {
+    W = t.w; H = t.h;
+    setArcClip(W, H);
+    this.showEdge(null);
+    this.controls.maxDistance = Math.max(2200, Math.max(W, H) * 2);
+    const c = this.sun.shadow.camera, r = Math.max(W, H) * 0.7;
+    Object.assign(c, { left: -r, right: r, top: r, bottom: -r });
+    c.updateProjectionMatrix();
+  }
+
+  private edgeGroup = new THREE.Group();
+  private edgeShown: string | null = null;
+  /** The edge of the field of battle: unseen until a move comes near it (amber) or crosses it (red). */
+  showEdge(state: 'near' | 'out' | null) {
+    const key = state && `${state} ${W} ${H}`;
+    if (key === this.edgeShown) return;
+    this.edgeShown = key;
+    if (!this.edgeGroup.parent) this.scene.add(this.edgeGroup);
+    clearGroup(this.edgeGroup);
+    if (!state) return;
+    const color = state === 'out' ? 0xff5a5a : 0xffc24a, D = 50;
+    this.edgeGroup.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([toV3(0, 0, 0.6), toV3(W, 0, 0.6), toV3(W, H, 0.6), toV3(0, H, 0.6)]),
+      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 })));
+    for (const [x0, y0, x1, y1] of [[-D, -D, W + D, 0], [-D, H, W + D, H + D], [-D, 0, 0, H], [W, 0, W + D, H]]) {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.05, depthWrite: false }));
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.copy(toV3((x0 + x1) / 2, (y0 + y1) / 2, 0.4));
+      strip.raycast = () => {};
+      this.edgeGroup.add(strip);
     }
-    const edge = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(BOARD_SIZE, 0.1, BOARD_SIZE)),
-      new THREE.LineBasicMaterial({ color: hot(0x3f6fc4, 1.8) }),
-    );
-    edge.position.y = 0.4;
-    this.scene.add(edge);
   }
 
   setObstacles(obstacles: Obstacle[]) {
@@ -723,14 +737,14 @@ export class BattleScene {
     if (!this.deployZone.parent) this.scene.add(this.deployZone);
     if (!side) return;
     const depth = 100;
-    const cy = side === 'near' ? depth / 2 : BOARD_SIZE - depth / 2;
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_SIZE, depth),
+    const cy = side === 'near' ? depth / 2 : H - depth / 2;
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(W, depth),
       new THREE.MeshBasicMaterial({ color: 0x7cf0c5, transparent: true, opacity: 0.12, depthWrite: false }));
     strip.rotation.x = -Math.PI / 2;
-    strip.position.copy(toV3(HALF, cy, 0.4));
+    strip.position.copy(toV3(W / 2, cy, 0.4));
     strip.raycast = () => {};
-    const edgeY = side === 'near' ? depth : BOARD_SIZE - depth;
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([toV3(0, edgeY, 0.6), toV3(BOARD_SIZE, edgeY, 0.6)]),
+    const edgeY = side === 'near' ? depth : H - depth;
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([toV3(0, edgeY, 0.6), toV3(W, edgeY, 0.6)]),
       new THREE.LineBasicMaterial({ color: 0x7cf0c5, transparent: true, opacity: 0.8 }));
     this.deployZone.add(strip, line);
   }
@@ -1535,7 +1549,7 @@ export class BattleScene {
     this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
     const hit = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit)) return null;
-    return { x: hit.x + HALF, y: -hit.z + HALF };
+    return { x: hit.x + W / 2, y: -hit.z + H / 2 };
   }
 
   // ---------------- camera framing ----------------
@@ -1556,6 +1570,13 @@ export class BattleScene {
       this.controls.target.lerpVectors(t0, target, e);
       this.camera.position.lerpVectors(p0, position, e);
     });
+  }
+
+  /** Slide the view along the table to centre on board y `y`, keeping the player's own zoom and angle. */
+  slideTo(y: number, ms = 900) {
+    const t = this.controls.target, dz = toV3(0, y).z - t.z;
+    if (Math.abs(dz) < 40) return;
+    this.flyTo(t.clone().setZ(t.z + dz), this.camera.position.clone().setZ(this.camera.position.z + dz), ms);
   }
 
   private aimFrom: ShipView | null = null;
@@ -1723,7 +1744,9 @@ export class BattleScene {
 
   /** The original desktop view of the whole table, from the current `facing` edge. */
   resetView(ms = 500) {
-    this.flyTo(new THREE.Vector3(0, 0, 60 * this.facing), new THREE.Vector3(0, 1080, 640 * this.facing), ms);
+    // The whole width of the table in the part of the screen the panel leaves free; down a long lane, its home end.
+    const h = Math.min(H, W * 1.05);
+    this.frameRect(W / 2, this.facing > 0 ? h / 2 : H - h / 2, W / 2, h / 2 + 30, this.coveredInsets(), 0.5, ms);
   }
 
   private fitCam = new THREE.PerspectiveCamera();
@@ -1885,7 +1908,7 @@ export class BattleScene {
 
   /** One firework over a random spot of the board: a bright flash and a drooping, fading shell of sparks. */
   private async firework(color: number) {
-    const at = new THREE.Vector3((Math.random() - 0.5) * BOARD_SIZE * 0.7, 120 + Math.random() * 120, (Math.random() - 0.5) * BOARD_SIZE * 0.7);
+    const at = new THREE.Vector3((Math.random() - 0.5) * W * 0.7, 120 + Math.random() * 120, (Math.random() - 0.5) * H * 0.7);
     // Two single-colour layers: the main shell, and a few white sparkles.
     const layers = [this.shell(at, hot(color, 4), 140, 230, 40), this.shell(at, hot(0xffffff, 3.5), 30, 200, 30)];
     const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: hot(color, 4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));

@@ -18,11 +18,11 @@ import {
 } from './hangar';
 import { SHIP_TYPES, UPGRADES } from './content';
 import { hullOf } from './squad';
-import { applyThreat, threatLevel } from './threat';
+import { applyThreat, hardenAmbush, threatLevel } from './threat';
 import { defend, escort, hunt, recon, rescue as rescueTemplate, strike } from './templates';
 import { OP3, OP4, OP5, OP6, OP8, OP9 } from './act1';
 import { OFFICER_TAG, type MissionDef } from './training';
-import type { Zone } from './types';
+import { acrossOn, alongOn, BATTLE_TABLE, farEdge, homeEdge, scaledCount, SMALL_TABLE, type Table } from './maneuvers';
 
 /** A mission on a campaign board: a mission, plus what the board shows and what its result changes. */
 export interface CampaignMission extends MissionDef {
@@ -81,10 +81,17 @@ export interface CampaignProgress {
 
 const N = Math.PI / 2, S = -Math.PI / 2;
 const at = (x: number, y: number, h: number) => ({ x, y, h });
-const FAR_EDGE: Zone = { id: 'far-edge', label: 'Far edge', x0: 0, y0: 830, x1: 914, y1: 914 };
-const NEAR_EDGE: Zone = { id: 'near-edge', label: 'Home edge', x0: 0, y0: 0, x1: 914, y1: 84 };
-const rocks = (seed: number, n: number) => generateObstacles({ rng: seed }, { asteroid: n });
-const field = (seed: number) => generateObstacles({ rng: seed }, { asteroid: 2, debris: 1, gas: 1 });
+const rocks = (seed: number, n: number, t = BATTLE_TABLE) => generateObstacles({ rng: seed }, { asteroid: scaledCount(n, t) }, t);
+const field = (seed: number, t = BATTLE_TABLE) => generateObstacles({ rng: seed }, { asteroid: scaledCount(2, t), debris: scaledCount(1, t), gas: 1 }, t);
+/** The hand-built missions place their ships as on the small table; this moves them out to the mission's own. */
+function laidOut(m: CampaignMission): CampaignMission {
+  const t = m.table ?? BATTLE_TABLE;
+  const move = (e: SquadEntry): SquadEntry => ({ ...e, pose: { ...e.pose, x: acrossOn(e.pose.x, t), y: alongOn(e.pose.y, t) } });
+  return {
+    ...m, table: t, player: m.player.map(move), enemy: m.enemy.map(move),
+    ...(m.extras ? { extras: m.extras.map((x) => ({ ...x, ...(x.player ? { player: x.player.map(move) } : {}), ...(x.enemy ? { enemy: x.enemy.map(move) } : {}) })) } : {}),
+  };
+}
 
 /** The player's ships: the officer's Kestrel and friends. */
 const lead = (x: number, extra: Partial<SquadEntry> = {}): SquadEntry =>
@@ -100,33 +107,25 @@ const javelin = (x: number, name: string, extra: Partial<SquadEntry> = {}): Squa
 /** Fields every campaign mission shares: the full rules, a number from its operation. */
 const base = (op: number) => ({ number: op, ruleset: FULL_RULES });
 
-const HAND_BUILT: Operation[] = [
+/** The blockade's gap, and the long way home for a crippled fighter. */
+const GAP: Table = BATTLE_TABLE, CHASE: Table = { w: 1200, h: 1600 };
+
+const HAND_BUILT: Operation[] = ([
   {
     id: 'op-1', number: 1, title: 'First Command',
     intro: 'Lieutenant {officer}, welcome to the Outer Reach. Syndicate raiders are hitting our supply lanes and we are stretched thin. You have four Kestrels and nothing else: every ship and every piece of gear you get, you earn. Get the squadron ready before the Syndicate comes for the outpost.',
     missions: [
-      {
-        ...base(1), id: 'op1-supply-run', title: 'Supply Run', teaches: 'Escort', difficulty: 1,
-        summary: 'Escort a supply freighter across a lane the raiders watch.',
+      escort({
+        id: 'op1-supply-run', number: 1, title: 'Supply Run', difficulty: 1, seed: 1101, cargo: 'Provision',
+        summary: 'Escort a supply freighter down a lane the raiders watch.',
         stakes: 'The outpost\'s repair crews need these parts.',
-        intro: 'The freighter Provision carries spares for the outpost. Two raiders are waiting for it. Get it through.',
-        briefing: ['Provision has a turret but little armour. Keep the raiders busy and get it off the far edge.'],
-        obstacles: rocks(1101, 3), zones: [FAR_EDGE],
-        player: [
-          { pilotId: 'scout-two', shipType: 'wayfarer', pose: at(457, 70, N), name: 'Provision', tags: ['cargo'] },
-          lead(310), wing(604, 'Wingmate'),
-        ],
-        enemy: [wasp(330, 'Raider 1'), wasp(584, 'Raider 2')],
-        objectives: [
-          { id: 'escort', label: 'Get Provision to the far edge', kind: 'reach', zone: 'far-edge', tag: 'cargo' },
-          { id: 'protect', label: 'Provision must survive', kind: 'protect', tag: 'cargo' },
-        ],
-        maxRounds: 12,
+        intro: 'The freighter Provision carries spares for the outpost. Two raiders are waiting for it down the lane. Get it through.',
+        hulls: ['kestrel', 'kestrel'], enemy: ['wasp', 'wasp'],
         outcome: {
           win: { grant: { upgrades: units('hull-plating', 2), note: 'Provision\'s crew spared you two sets of Hull Plating.' }, flags: ['supplies'], text: 'Provision made it. The outpost\'s crews will have your ships patched and ready for the next fight.' },
           loss: { flags: ['supplies-lost'], text: 'The raiders took the cargo. Those parts will end up in Syndicate ships.' },
         },
-      },
+      }),
       {
         ...base(1), id: 'op1-raider-hunt', title: 'Raider Hunt', teaches: 'Destroy', difficulty: 2,
         summary: 'Catch a raider patrol in an asteroid field and destroy it.',
@@ -137,7 +136,7 @@ const HAND_BUILT: Operation[] = [
         player: [lead(380), wing(540, 'Wingmate')],
         enemy: [wasp(300, 'Raider 1'), javelin(457, 'Raider 2'), wasp(614, 'Raider 3')],
         objectives: [{ id: 'hunt', label: 'Destroy the raider patrol', kind: 'destroy' }],
-        maxRounds: 12,
+        maxRounds: 14,
         outcome: {
           win: { grant: { upgrades: units('shield-booster', 2), note: 'The mechanics pulled two Shield Boosters from the raider wrecks.' }, flags: ['raiders-thinned'], text: 'The patrol is gone. The Syndicate will have fewer pilots to send at you.' },
           loss: { flags: ['raiders-bold'], text: 'The raiders drove you off. Word spreads: the Syndicate is getting bolder.' },
@@ -151,13 +150,13 @@ const HAND_BUILT: Operation[] = [
         briefing: ['Fly through the three buoys in order with either ship. Two Wasps will try to stop you.'],
         obstacles: rocks(1306, 3),
         markers: [
-          { id: 'b1', label: '1', x: 250, y: 380, r: 26 }, { id: 'b2', label: '2', x: 660, y: 520, r: 26 },
-          { id: 'b3', label: '3', x: 400, y: 700, r: 26 },
+          { id: 'b1', label: '1', x: 330, y: 420, r: 26 }, { id: 'b2', label: '2', x: 640, y: 560, r: 26 },
+          { id: 'b3', label: '3', x: 500, y: 730, r: 26 },
         ],
         player: [lead(380, { pilotId: 'lance-four', shipType: 'javelin' }), wing(540, 'Wingmate', { pilotId: 'lance-four', shipType: 'javelin' })],
         enemy: [wasp(300, 'Hunter 1'), wasp(614, 'Hunter 2')],
         objectives: [{ id: 'buoys', label: 'Fly through the three buoys', kind: 'course', markers: ['b1', 'b2', 'b3'] }],
-        maxRounds: 10,
+        maxRounds: 13,
         outcome: {
           win: { flags: ['intel'], text: 'The buoys heard plenty: the raiders run their supplies through a depot nearby. Now we can hit it.' },
           loss: { flags: ['blind'], text: 'No data. We still do not know where the raiders resupply.' },
@@ -183,7 +182,7 @@ const HAND_BUILT: Operation[] = [
           wasp(457, 'Cover'),
         ],
         objectives: [{ id: 'bombers', label: 'Destroy both bombers', kind: 'destroy', tag: 'bomber' }],
-        maxRounds: 12,
+        maxRounds: 14,
         outcome: {
           win: { grant: { upgrades: units('concussion-missiles', 2), note: 'Two missile racks the raiders never got to use.' }, flags: ['depot-burned'], text: 'The depot burns. The raiders will be short of ordnance for a long time.' },
           loss: { flags: ['bombers-loose'], text: 'The bombers got away fully loaded. Expect them again.' },
@@ -202,7 +201,7 @@ const HAND_BUILT: Operation[] = [
           wasp(300, 'Escort'),
         ],
         objectives: [{ id: 'gunship', label: 'Destroy the gunship', kind: 'destroy', tag: 'cargo' }],
-        maxRounds: 10,
+        maxRounds: 13,
         outcome: {
           win: { grant: { upgrades: ['shield-booster', 'hull-plating'], note: 'The recovered parts include a Shield Booster and a set of Hull Plating.' }, flags: ['supplies-recovered'], text: 'The parts are ours again, a little scorched. The outpost crews will make do.' },
           loss: { flags: [], text: 'The gunship got away with the parts. Let it go: there are bigger fights ahead.' },
@@ -212,14 +211,14 @@ const HAND_BUILT: Operation[] = [
         ...base(2), id: 'op2-hold-relay', title: 'Hold the Relay', teaches: 'Survival', difficulty: 3,
         summary: 'Hold out against a bigger force until help arrives.',
         stakes: 'If the relay falls, we lose our long-range warning.',
-        intro: 'Raiders are moving on the comms relay. Help is six rounds out. Keep them busy until then.',
-        briefing: ['Keep at least one of your ships alive to the end of round 6. Four raiders are coming.'],
+        intro: 'Raiders are moving on the comms relay. Help is seven rounds out. Keep them busy until then.',
+        briefing: ['Keep at least one of your ships alive to the end of round 7. Four raiders are coming.'],
         obstacles: rocks(2303, 4),
         player: [lead(380), wing(540, 'Wingmate', { pilotId: 'ilse-kord' })],
         enemy: [wasp(260, 'Raider 1'), javelin(390, 'Raider 2'), javelin(524, 'Raider 3'), wasp(654, 'Raider 4')],
         extras: [{ any: ['raiders-thinned'], note: 'You thinned the raiders on your first hunt: one fewer ship comes at you.', fewerEnemies: 1 }],
-        objectives: [{ id: 'hold', label: 'Survive until the end of round 6', kind: 'survive', rounds: 6 }],
-        maxRounds: 6,
+        objectives: [{ id: 'hold', label: 'Survive until the end of round 7', kind: 'survive', rounds: 7 }],
+        maxRounds: 7,
         outcome: {
           win: { grant: { upgrades: ['shield-booster'], note: 'The relay crew sent a Shield Booster from their own stores.' }, flags: ['relay-held'], text: 'The relay held. We will see the next raid coming.' },
           loss: { flags: ['relay-lost'], text: 'The relay is gone. From here on, the raiders choose where we fight.' },
@@ -235,7 +234,7 @@ const HAND_BUILT: Operation[] = [
         player: [lead(300), wing(457, 'Wingmate'), wing(614, 'Second wing', { pilotId: 'lance-four', shipType: 'javelin' })],
         enemy: [wasp(380, 'Raider 1'), wasp(540, 'Raider 2')],
         objectives: [{ id: 'sweep', label: 'Destroy both raiders', kind: 'destroy' }],
-        maxRounds: 10,
+        maxRounds: 13,
         outcome: {
           win: { grant: { ships: [{ hull: 'javelin', name: 'Javelin 1' }, { hull: 'javelin', name: 'Javelin 2' }], note: 'The traders lend you two Javelin interceptors: faster than a Kestrel, with slots for missiles, droids and sensors. Choose who flies what before each mission.' }, flags: ['lanes-clear'], text: 'The lane is clear and the traders are grateful. Some of them fly, too.' },
           loss: { flags: [], text: 'The raiders held the lane. The traders will wait.' },
@@ -253,11 +252,11 @@ const HAND_BUILT: Operation[] = [
         stakes: 'Ships through the blockade can warn the stations beyond it.',
         intro: 'Three raiders hold the gap. Get two of your ships through and the stations past it get our warning.',
         briefing: ['Get two of your ships off the far edge. Destroying the blockade is optional.'],
-        obstacles: field(3101), zones: [FAR_EDGE],
+        obstacles: field(3101, GAP), zones: [farEdge(GAP)], table: GAP,
         player: [lead(300), wing(457, 'Wingmate', { pilotId: 'lance-four', shipType: 'javelin' }), wing(614, 'Second wing', { pilotId: 'lance-four', shipType: 'javelin' })],
         enemy: [wasp(300, 'Blockade 1', { pose: at(300, 760, S) }), wasp(457, 'Blockade 2', { pose: at(457, 760, S) }), wasp(614, 'Blockade 3', { pose: at(614, 760, S) })],
         objectives: [{ id: 'through', label: 'Get two ships to the far edge', kind: 'reach', zone: 'far-edge', count: 2 }],
-        maxRounds: 10,
+        maxRounds: 13,
         outcome: {
           win: { grant: { upgrades: units('autocannon', 2), note: 'The stations sent two Autocannons from their armoury.' }, flags: ['warned'], text: 'The stations are warned and arming. You will have help in the final fight.' },
           loss: { flags: [], text: 'The blockade held. The stations will fend for themselves.' },
@@ -269,18 +268,19 @@ const HAND_BUILT: Operation[] = [
         stakes: 'An experienced pilot, if you get them home.',
         intro: 'Captain Kord\'s fighter is crippled and heading for us with raiders closing. Bring her home.',
         briefing: ['Kord\'s Kestrel (3 hull, no shields) must reach your home edge. If it is destroyed, the mission fails.'],
-        obstacles: rocks(3201, 3), zones: [NEAR_EDGE],
+        obstacles: rocks(3201, 3, CHASE), zones: [homeEdge(CHASE)], table: CHASE,
+        ambushes: [{ tag: 'survivor', at: 720, from: 'left', homeward: true, enemy: [wasp(0, 'Interceptor 1'), wasp(0, 'Interceptor 2')] }],
         player: [
-          { pilotId: 'ilse-kord', shipType: 'kestrel', pose: at(457, 420, S), name: 'Kord', hull: 3, shields: 0, tags: ['survivor'] },
-          lead(250), wing(664, 'Wingmate'),
+          { pilotId: 'ilse-kord', shipType: 'kestrel', pose: at(457, 460, S), name: 'Kord', hull: 3, shields: 0, tags: ['survivor'] },
+          lead(250, { pose: at(300, 700, N) }), wing(664, 'Wingmate', { pose: at(614, 700, N) }),
         ],
-        enemy: [wasp(380, 'Pursuer 1', { pose: at(380, 740, S) }), javelin(540, 'Pursuer 2', { pose: at(540, 740, S) })],
+        enemy: [wasp(380, 'Pursuer 1', { pose: at(380, 830, S) }), javelin(540, 'Pursuer 2', { pose: at(540, 830, S) })],
         extras: [{ any: ['relay-held'], note: 'The relay spotted the pursuit early and drew one pursuer off.', fewerEnemies: 1 }],
         objectives: [
           { id: 'home', label: 'Get Kord to your home edge', kind: 'reach', zone: 'near-edge', tag: 'survivor' },
           { id: 'kord', label: 'Kord must survive', kind: 'protect', tag: 'survivor' },
         ],
-        maxRounds: 10,
+        maxRounds: 13,
         outcome: {
           win: {
             flags: ['kord-rescued'], text: 'Kord is home, patched up and asking to fly with you. Captain Ilse Kord joins your squadron.',
@@ -300,7 +300,7 @@ const HAND_BUILT: Operation[] = [
         player: [lead(380), wing(540, 'Wingmate', { pilotId: 'ilse-kord' })],
         enemy: [wasp(380, 'Syl Ketch', { pilotId: 'syl-ketch', tags: ['ace'] }), wasp(540, 'Ketch\'s wingman')],
         objectives: [{ id: 'ace', label: 'Destroy Syl Ketch', kind: 'destroy', tag: 'ace' }],
-        maxRounds: 12,
+        maxRounds: 14,
         outcome: {
           win: { grant: { upgrades: ['targeting-computer'], note: 'Ketch\'s wingman ejected. Their Targeting Computer did not.' }, flags: ['ace-down'], text: 'Ketch is down. The raiders\' nerve goes with her.' },
           loss: { flags: [], text: 'Ketch got the better of you this time. She will be at the final fight.' },
@@ -331,7 +331,7 @@ const HAND_BUILT: Operation[] = [
           { any: ['miners-saved'], note: 'The miners you saved fly a Kestrel with you.', player: [wing(140, 'Miners\' Kestrel')] },
         ],
         objectives: [{ id: 'final', label: 'Destroy the raider squadron', kind: 'destroy' }],
-        maxRounds: 14,
+        maxRounds: 16,
         outcome: {
           win: { flags: ['victory', 'act1-won'], text: 'The Syndicate squadron is broken. The Outer Reach is safe, for now. Act I is over: the fight moves into Syndicate space.' },
           loss: { flags: ['defeat', 'act1-lost'], text: 'The raiders won the day. The outpost will hold, barely, and the war out here is far from over.' },
@@ -363,7 +363,7 @@ const HAND_BUILT: Operation[] = [
       },
     ],
   },
-];
+] as Operation[]).map((o) => ({ ...o, missions: o.missions.map((m) => (m.ambushes?.length && !('homeward' in m.ambushes[0]) ? m : laidOut(m))) }));
 
 /** Act I's chapters in story order: the hand-built set pieces and the ones from act1.ts. */
 export const OPERATIONS: Operation[] = (() => {
@@ -548,12 +548,12 @@ export function generatedMission(n: number, item: string): CampaignMission {
     case 'hunt': return hunt({ ...base, title: 'Raider Cache', enemy: extra(['wasp', 'javelin']),
       summary: `A raider patrol is carrying ${what}. Destroy it and take it.`,
       intro: 'Our scouts tracked a raider patrol with a hold full of salvage. Take it from them.' });
-    case 'escort': return escort({ ...base, title: 'Trade Run', cargo: 'the trader Fairwind', enemy: extra(['wasp', 'javelin']),
+    case 'escort': return escort({ ...base, title: 'Trade Run', cargo: 'the trader Fairwind', enemy: extra(['wasp', 'javelin']), ambush: [['wasp'], ['wasp']],
       summary: `Escort a trader through raider space. She pays in ${what}.`,
       intro: 'A trader needs an escort through the lanes, and she pays in kind. Get her through.' });
-    case 'defend': return defend({ ...base, title: 'Salvage Yard', rounds: 6, enemy: extra(['wasp', 'javelin', 'wasp']),
+    case 'defend': return defend({ ...base, title: 'Salvage Yard', rounds: 7, enemy: extra(['wasp', 'javelin', 'wasp']),
       summary: `Hold off raiders while a salvage crew recovers ${what}.`,
-      intro: 'A salvage crew found something worth having. They need six rounds, and the raiders are coming.' });
+      intro: 'A salvage crew found something worth having. They need seven rounds, and the raiders are coming.' });
     case 'strike': return strike({ ...base, title: 'Supply Tender', target: { hull: 'wayfarer', name: 'Supply tender' }, enemy: extra(['wasp', 'wasp']),
       summary: `Destroy a raider supply tender and take ${what} from its hold.`,
       intro: 'A raider supply tender is refuelling in the open. Sink it and its cargo is ours.' });
@@ -636,9 +636,9 @@ export const findCampaignMission = (id: string): CampaignMission | undefined => 
 };
 
 /** The squadron's medic ship: on the home edge, in a gap between the fighters. */
-function withMedic(player: SquadEntry[]): SquadEntry[] {
+function withMedic(player: SquadEntry[], table: Table): SquadEntry[] {
   const free = (x: number) => player.every((e) => Math.abs(e.pose.x - x) >= 75 || Math.abs(e.pose.y - 60) >= 75);
-  const x = [457, 140, 774, 300, 614, 60, 854].find(free) ?? 60;
+  const x = [457, 140, 774, 300, 614, 60, 854].map((v) => acrossOn(v, table)).find(free) ?? 60;
   return [...player, { pilotId: 'medic-droid', shipType: 'medic', pose: at(x, 50, N), name: 'Medevac', tags: [MEDIC_TAG] }];
 }
 
@@ -697,13 +697,15 @@ export function missionAsFlown(m: CampaignMission, p: CampaignProgress, crew?: s
   if (prisoners.length) notes.unshift(`Held aboard the barge: ${prisoners.map((x) => x.name).join(', ')}.`);
   // The Syndicate answers how far the campaign has come, who is flying and what they carry.
   const gear = [...shipFor.values()].reduce((a, h) => a + loadoutCost(h), 0);
-  const threat = applyThreat(enemy, threatLevel(r.history.length, pilots, gear));
+  const level = threatLevel(r.history.length, pilots, gear);
+  const threat = applyThreat(enemy, level, m.table);
   // Gear flying for the first time gets its coach tip.
   const seen = new Set(r.introduced ?? []);
   const fresh = [...new Set([...shipFor.values()].flatMap((h) => h.upgrades))].filter((u) => !seen.has(u));
   return {
     def: {
-      ...m, player: withMedic(crewShips(player, seats, pilots, shipFor)), enemy: threat.enemy,
+      ...m, player: withMedic(crewShips(player, seats, pilots, shipFor), m.table ?? SMALL_TABLE), enemy: threat.enemy,
+      ...(m.ambushes ? { ambushes: m.ambushes.map((a) => ({ ...a, enemy: hardenAmbush(a.enemy, level) })) } : {}),
       triggers: [...gearTip(fresh), ...(m.triggers ?? [])],
     },
     notes: [...notes, ...threat.notes],

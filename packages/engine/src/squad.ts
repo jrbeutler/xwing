@@ -1,7 +1,7 @@
 // Squad building: points, upgrade slots, legality, an AI squad builder, and deployment.
 // The client's builder screen and the AI use the same rules from here.
 import { polygonsOverlap, type Pose } from './geometry';
-import { BASE_SIZE, BOARD_SIZE, RANGE_BAND } from './maneuvers';
+import { BASE_SIZE, RANGE_BAND, SMALL_TABLE, type Table } from './maneuvers';
 import { PILOTS, SHIP_TYPES, UPGRADES } from './content';
 import { basePolygon } from './geometry';
 import { nextFloat } from './rng';
@@ -158,26 +158,26 @@ export function buildAiSquad(seed: number, budget = DEFAULT_BUDGET, taken: Set<s
 // Deployment
 // ---------------------------------------------------------------------------
 
-/** Which edge a player sets up on: 'near' (y = 0, facing +y) or 'far' (y = BOARD_SIZE, facing -y). */
+/** Which edge a player sets up on: 'near' (y = 0, facing +y) or 'far' (y = the table's height, facing -y). */
 export type Side = 'near' | 'far';
 export const DEPLOY_DEPTH = RANGE_BAND; // setup area: within range 1 of your edge
 export const sideHeading = (side: Side) => (side === 'near' ? Math.PI / 2 : -Math.PI / 2);
 
 /** Can a base of `size` sit at `pose` for `side`: fully in the setup area and clear of `others`? */
-export function canDeployAt(pose: Pose, size: number, side: Side, others: { pose: Pose; size: number }[] = []): boolean {
+export function canDeployAt(pose: Pose, size: number, side: Side, others: { pose: Pose; size: number }[] = [], table: Table = SMALL_TABLE): boolean {
   const poly = basePolygon(pose, size);
-  const [lo, hi] = side === 'near' ? [0, DEPLOY_DEPTH] : [BOARD_SIZE - DEPLOY_DEPTH, BOARD_SIZE];
-  if (!poly.every((p) => p.x >= 0 && p.x <= BOARD_SIZE && p.y >= lo && p.y <= hi)) return false;
+  const [lo, hi] = side === 'near' ? [0, DEPLOY_DEPTH] : [table.h - DEPLOY_DEPTH, table.h];
+  if (!poly.every((p) => p.x >= 0 && p.x <= table.w && p.y >= lo && p.y <= hi)) return false;
   return !others.some((o) => polygonsOverlap(poly, basePolygon(o.pose, o.size)));
 }
 
 /** Spread a squad evenly along its edge, inside the setup area. */
-export function autoDeploy(q: Squad, side: Side): Pose[] {
+export function autoDeploy(q: Squad, side: Side, table: Table = SMALL_TABLE): Pose[] {
   const n = q.ships.length;
   return q.ships.map((s, i) => {
     const size = BASE_SIZE[SHIP_TYPES[hullOf(s)].size];
     const inset = DEPLOY_DEPTH - size / 2 - 10;
-    const x = (BOARD_SIZE * (i + 1)) / (n + 1);
-    return { x, y: side === 'near' ? inset : BOARD_SIZE - inset, h: sideHeading(side) };
+    const x = (table.w * (i + 1)) / (n + 1);
+    return { x, y: side === 'near' ? inset : table.h - inset, h: sideHeading(side) };
   });
 }

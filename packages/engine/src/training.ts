@@ -3,7 +3,8 @@
 import { generateObstacles, createGame, type SquadEntry } from './game';
 import { ALL_ACTIONS, FULL_RULES } from './rules';
 import { isMedic, MEDIC_TAG } from './rescue';
-import type { AiProfile, GameState, Marker, Objective, Obstacle, Ruleset, Trigger, Zone } from './types';
+import { farEdge, type Table } from './maneuvers';
+import type { AiProfile, Ambush, GameState, Marker, Objective, Obstacle, Ruleset, Trigger, Zone } from './types';
 
 /** A mission as written: briefing, rules, table, forces, objectives and coach tips. */
 export interface MissionDef {
@@ -28,6 +29,10 @@ export interface MissionDef {
   objectives: Objective[];
   triggers?: Trigger[];
   maxRounds: number;
+  /** The table's size (default 914 x 914). */
+  table?: Table;
+  /** Raiders lying in wait along the way. */
+  ambushes?: Ambush[];
   /** Escape pods already on the table (the medic's lesson): position, pilot, rounds of life support. */
   pods?: { x: number; y: number; name: string; life: number }[];
 }
@@ -50,11 +55,13 @@ export function missionGame(def: MissionDef, seed: number, opts: { officer?: str
     squads: { p1: player, p2: def.enemy },
     obstacles: def.obstacles,
     maxRounds: def.maxRounds,
+    ...(def.table ? { table: def.table } : {}),
     ...(def.pods ? { pods: def.pods } : {}),
     mission: {
       id: def.id, player: 'p1', ruleset: def.ruleset, objectives: def.objectives, triggers: def.triggers ?? [],
       zones: def.zones ?? [], markers: def.markers ?? [], ai: { p2: def.enemyAi ?? 'standard' }, maxRounds: def.maxRounds,
       // A medic ship on the player's side turns escape pods on (campaign missions).
+      ...(def.ambushes ? { ambushes: def.ambushes } : {}),
       ...(player.some(isMedic) ? { rescue: true } : {}),
     },
   });
@@ -78,6 +85,9 @@ const DAMAGE: Ruleset = { ...REPOSITION, damageCards: true, actions: [...REPOSIT
 
 const FAR_EDGE: Zone = { id: 'far-edge', label: 'Far edge', x0: 0, y0: 830, x1: 914, y1: 914 };
 const asteroids = (seed: number, n: number) => generateObstacles({ rng: seed }, { asteroid: n });
+
+/** The final exam's lane: longer than a lesson, shorter than the campaign's. */
+const EXAM_LANE: Table = { w: 1000, h: 1600 };
 
 export const TRAINING: MissionDef[] = [
   {
@@ -220,25 +230,25 @@ export const TRAINING: MissionDef[] = [
     briefing: [
       'Ships carry upgrades that cost squad points: here, extra shields and armour (modifications).',
       'In a battle you build your own squad within a points budget. Later missions add weapons, crew and more.',
-      'Escort the freighter Lumen off the far edge. If it is destroyed, the mission fails.',
+      'Escort the freighter Lumen down the lane and off the far edge. If it is destroyed, the mission fails. Expect an ambush on the way: you get a round\'s warning.',
     ],
-    ruleset: escortRules(), obstacles: asteroids(8808, 3), zones: [FAR_EDGE],
+    ruleset: escortRules(), obstacles: generateObstacles({ rng: 8808 }, { asteroid: 5 }, EXAM_LANE), zones: [farEdge(EXAM_LANE)], table: EXAM_LANE,
     player: [
-      { pilotId: 'scout-two', shipType: 'wayfarer', pose: at(457, 70, N), name: 'Lumen', tags: ['freighter'] },
-      officer(cadet(310, 60, 'Escort One', { upgrades: ['shield-booster'] })),
-      cadet(604, 60, 'Escort Two', { upgrades: ['hull-plating'] }),
+      { pilotId: 'scout-two', shipType: 'wayfarer', pose: at(500, 70, N), name: 'Lumen', tags: ['freighter'] },
+      officer(cadet(353, 60, 'Escort One', { upgrades: ['shield-booster'] })),
+      cadet(647, 60, 'Escort Two', { upgrades: ['hull-plating'] }),
     ],
     enemy: [
-      { pilotId: 'grunt-seven', shipType: 'wasp', pose: at(300, 800, S), name: 'Raider 1' },
-      { pilotId: 'lance-four', shipType: 'javelin', pose: at(457, 854, S), name: 'Raider 2' },
-      { pilotId: 'grunt-seven', shipType: 'wasp', pose: at(614, 800, S), name: 'Raider 3' },
+      { pilotId: 'grunt-seven', shipType: 'wasp', pose: at(343, 900, S), name: 'Raider 1' },
+      { pilotId: 'grunt-seven', shipType: 'wasp', pose: at(657, 900, S), name: 'Raider 2' },
     ],
+    ambushes: [{ tag: 'freighter', at: 480, from: 'left', enemy: [{ pilotId: 'lance-four', shipType: 'javelin', pose: at(0, 0, S), name: 'Ambusher' }] }],
     objectives: [
       { id: 'escort', label: 'Get Lumen to the far edge', kind: 'reach', zone: 'far-edge', tag: 'freighter' },
       { id: 'protect', label: 'Lumen must survive', kind: 'protect', tag: 'freighter' },
     ],
     triggers: [tip({ roundStart: 1 }, 'The freighter', 'Lumen has a turret: it can shoot in any direction you turn it to with the Rotate action.')],
-    maxRounds: 12,
+    maxRounds: 16,
   },
   {
     id: 'training-9', number: 9, title: 'Search and Rescue', teaches: 'The medic ship',

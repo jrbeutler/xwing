@@ -389,53 +389,6 @@ export function buildGasCloud(poly: { x: number; z: number }[], seed: number): T
   return g;
 }
 
-// ---------------- table surface ----------------
-/** Bake a starfield-and-nebula play mat with a faint range grid into a texture (GPU, once). */
-export function bakeBoardTexture(renderer: THREE.WebGLRenderer, divisions: number, res = 2048, aspect = 1): THREE.Texture {
-  const rt = new THREE.WebGLRenderTarget(Math.round(res * aspect), res, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uDiv: { value: divisions }, uAspect: { value: aspect } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv; uniform float uDiv; uniform float uAspect;
-      ${GLSL_NOISE}
-      void main() {
-        vec2 p = vUv * vec2(uAspect, 1.0) * 3.0;
-        float n1 = fbm(vec3(p, 1.3));
-        float n2 = fbm(vec3(p * 1.7 + 4.0, 7.1));
-        float wisp = smoothstep(0.45, 0.85, fbm(vec3(p * 0.8 + n1 * 1.5, 3.3)));
-        vec3 col = vec3(0.006, 0.010, 0.022);
-        col += vec3(0.010, 0.028, 0.060) * smoothstep(0.35, 0.8, n1);
-        col += vec3(0.040, 0.012, 0.050) * smoothstep(0.5, 0.9, n2) * 0.8;
-        col += vec3(0.020, 0.050, 0.065) * wisp;
-        // stars
-        vec2 sp = vUv * vec2(uAspect, 1.0) * 420.0; vec2 si = floor(sp), sf = fract(sp) - 0.5;
-        float r = h31(vec3(si, 2.0));
-        if (r > 0.985) { float b = (r - 0.985) / 0.015; col += vec3(0.5, 0.6, 0.8) * b * smoothstep(0.35, 0.0, length(sf)); }
-        // range grid with brighter crosses at intersections
-        vec2 g = vUv * vec2(uAspect, 1.0) * uDiv; vec2 gd = abs(fract(g - 0.5) - 0.5) / fwidth(g);
-        float line = 1.0 - min(min(gd.x, gd.y), 1.0);
-        vec2 gc = abs(fract(g + 0.5) - 0.5);
-        float cross = step(max(gc.x, gc.y), 0.04) * (1.0 - min(min(gd.x, gd.y), 1.0));
-        col += vec3(0.020, 0.040, 0.080) * line + vec3(0.06, 0.10, 0.16) * cross;
-        // vignette toward the table edge
-        vec2 e = abs(vUv - 0.5) * 2.0;
-        col *= 1.0 - 0.35 * smoothstep(0.7, 1.0, max(e.x, e.y));
-        gl_FragColor = vec4(col, 1.0);
-      }`,
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
-  const cam = new THREE.Camera();
-  const prev = renderer.getRenderTarget();
-  renderer.setRenderTarget(rt);
-  renderer.render(quad, cam);
-  renderer.setRenderTarget(prev);
-  mat.dispose();
-  quad.geometry.dispose();
-  rt.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return rt.texture;
-}
-
 // ---------------- sky ----------------
 /** Big inside-out nebula sphere plus layered, tinted stars and a distant ringed planet. */
 export function buildSky(): THREE.Group {
@@ -531,11 +484,15 @@ export function hologram(model: THREE.Object3D, opacity = 1): THREE.Object3D {
 export const arcTime = { value: 0 };
 /** Reach of a primary weapon (the far edge of its last range band), measured from the base edge. */
 const ARC_RANGE = RANGE_RULES.edges[primaryMaxBand() - 1];
-/** Keep arcs on the table (needs renderer.localClippingEnabled). */
+/** Keep arcs on the table (needs renderer.localClippingEnabled); setArcClip moves them with the table's size. */
 const BOARD_CLIP = [
   new THREE.Plane(new THREE.Vector3(1, 0, 0), BOARD_SIZE / 2), new THREE.Plane(new THREE.Vector3(-1, 0, 0), BOARD_SIZE / 2),
   new THREE.Plane(new THREE.Vector3(0, 0, 1), BOARD_SIZE / 2), new THREE.Plane(new THREE.Vector3(0, 0, -1), BOARD_SIZE / 2),
 ];
+
+export function setArcClip(w: number, h: number) {
+  BOARD_CLIP.forEach((p, i) => { p.constant = (i < 2 ? w : h) / 2; });
+}
 
 /**
  * Outline of a front arc out to range `r`, in local board coords (x forward, y left): a 90° wedge

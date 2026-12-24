@@ -4,7 +4,29 @@ import { Pose, composePose, normalizeAngle } from './geometry';
 // Table measurements (mm). Values are approximations of the physical templates
 // and live in one place so they can be tuned against real components.
 // ---------------------------------------------------------------------------
-export const BOARD_SIZE = 914; // 3' x 3'
+export const BOARD_SIZE = 914; // 3' x 3': the lessons' table, and any game that doesn't say otherwise
+/** The size of a game's table (mm): `w` along the players' edges, `h` from the home edge to the far one. */
+export interface Table { w: number; h: number }
+export const SMALL_TABLE: Table = { w: BOARD_SIZE, h: BOARD_SIZE };
+/** Skirmishes: room to manoeuvre before the first shots. */
+export const SKIRMISH_TABLE: Table = { w: 1200, h: 1200 };
+/** Campaign battles, and the long lanes of escorts and break-throughs (home edge to far edge). */
+export const BATTLE_TABLE: Table = { w: 1200, h: 1200 };
+export const LANE_TABLE: Table = { w: 1200, h: 2000 };
+/** The strips along the far and home edges that ships reach to get away. */
+export const farEdge = (t: Table) => ({ id: 'far-edge', label: 'Far edge', x0: 0, y0: t.h - 84, x1: t.w, y1: t.h });
+export const homeEdge = (t: Table) => ({ id: 'near-edge', label: 'Home edge', x0: 0, y0: 0, x1: t.w, y1: 84 });
+/** An x laid out for the small table, kept as far from the middle on this one. */
+export const acrossOn = (x: number, t: Table) => x + (t.w - BOARD_SIZE) / 2;
+/** A y laid out for the small table: the home half keeps its distance from the home edge, the far half from the far one. */
+export const alongOn = (y: number, t: Table) => (y > BOARD_SIZE / 2 ? y + t.h - BOARD_SIZE : y);
+/** How many obstacles keep a bigger table about as crowded as `n` do the small one. */
+export const scaledCount = (n: number, t: Table) => Math.round(n * Math.sqrt((t.w * t.h) / (BOARD_SIZE * BOARD_SIZE)) ** 1.5);
+export const tableOf = (s: { table?: Table }): Table => s.table ?? SMALL_TABLE;
+/** How far a point is inside the table (negative: outside). */
+export const edgeDistance = (p: { x: number; y: number }, t: Table) => Math.min(p.x, p.y, t.w - p.x, t.h - p.y);
+/** Where ships look for a free place along an edge: the middle first, then outwards. */
+export const edgeSpots = (t: Table) => [457, 300, 614, 170, 744, 80, 834].map((x) => x + (t.w - BOARD_SIZE) / 2);
 export const RANGE_BAND = 100; // each range band on the range ruler
 export const STRAIGHT_UNIT = 40; // straight template length per speed
 export const TEMPLATE_WIDTH = 20;

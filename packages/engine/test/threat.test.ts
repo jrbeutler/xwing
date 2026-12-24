@@ -6,6 +6,7 @@ import { shipPolygon } from '../src/combat';
 import { apply, viewFor } from '../src/game';
 import { polygonDistance, polygonsOverlap } from '../src/geometry';
 import { OPERATIONS, missionAsFlown, newCampaign, type CampaignMission, type CampaignProgress } from '../src/campaign';
+import { tableOf } from '../src/maneuvers';
 import { applyThreat, threatLevel } from '../src/threat';
 import { TEMPLATES, type TemplateBase } from '../src/templates';
 import { missionGame } from '../src/training';
@@ -24,7 +25,7 @@ function playOut(g: GameState, steps = 6000): GameState {
 function expectSound(g: GameState, label: string) {
   for (const s of g.ships) {
     const poly = shipPolygon(s, s.pose);
-    expect(poly.every((p) => p.x >= 0 && p.x <= 914 && p.y >= 0 && p.y <= 914), `${label}: ${s.name} on the table`).toBe(true);
+    expect(poly.every((p) => p.x >= 0 && p.x <= tableOf(g).w && p.y >= 0 && p.y <= tableOf(g).h), `${label}: ${s.name} on the table`).toBe(true);
     for (const o of g.obstacles) expect(polygonsOverlap(poly, o.polygon), `${label}: ${s.name} on ${o.id}`).toBe(false);
     for (const t of g.ships) if (t !== s) expect(polygonsOverlap(poly, shipPolygon(t, t.pose)), `${label}: ${s.name} on ${t.name}`).toBe(false);
   }
@@ -70,7 +71,7 @@ describe('threat level', () => {
   it('every campaign mission stays sound with the most the threat adds', () => {
     for (const m of OPERATIONS.flatMap((o) => o.missions)) {
       const def = missionAsFlown(m, newCampaign('X')).def;
-      expectSound(missionGame({ ...def, enemy: applyThreat(def.enemy, 9).enemy }, 1), m.id);
+      expectSound(missionGame({ ...def, enemy: applyThreat(def.enemy, 9, def.table).enemy }, 1), m.id);
     }
   });
 });
@@ -94,7 +95,7 @@ describe('mission templates', () => {
       for (const m of built(seed * 7919)) {
         const def = missionAsFlown(m, newCampaign('X')).def;
         expectSound(missionGame(def, 1), `${m.id} seed ${seed}`);
-        expectSound(missionGame({ ...def, enemy: applyThreat(def.enemy, 9).enemy }, 1), `${m.id} seed ${seed} threat`);
+        expectSound(missionGame({ ...def, enemy: applyThreat(def.enemy, 9, def.table).enemy }, 1), `${m.id} seed ${seed} threat`);
         if (m.id === 'recon') expect(m.markers, `recon seed ${seed}`).toHaveLength(3);
       }
     }

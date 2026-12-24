@@ -3,7 +3,7 @@ import { PREDICTION, predictEnemies, suggestManeuvers } from '../src/ai';
 import { shipPolygon } from '../src/combat';
 import { SHIP_TYPES } from '../src/content';
 import { createGame, inBounds, ION_MANEUVER, legalDial, viewFor } from '../src/game';
-import { maneuverFinalPose } from '../src/maneuvers';
+import { maneuverFinalPose, SMALL_TABLE } from '../src/maneuvers';
 import type { ShipState } from '../src/types';
 
 /** Our Kestrel (a) and an enemy Wasp (b) at the given poses; predictions are from a's seat. */
@@ -45,9 +45,9 @@ describe('enemy maneuver prediction', () => {
     PREDICTION.mode = 'straight';
     try {
       const naive = predictEnemies(g, 'a').get('b-0')![0].pose;
-      expect(inBounds(shipPolygon(g.ships[1], naive))).toBe(false);
+      expect(inBounds(shipPolygon(g.ships[1], naive), SMALL_TABLE)).toBe(false);
     } finally { PREDICTION.mode = 'modeled'; }
-    for (const p of predictEnemies(g, 'a').get('b-0')!) expect(inBounds(shipPolygon(g.ships[1], p.pose))).toBe(true);
+    for (const p of predictEnemies(g, 'a').get('b-0')!) expect(inBounds(shipPolygon(g.ships[1], p.pose), SMALL_TABLE)).toBe(true);
   });
 
   it('expects an enemy to turn toward a target it can reach', () => {
