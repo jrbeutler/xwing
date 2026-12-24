@@ -1,0 +1,33 @@
+# War map (demo)
+
+A short war that joins the fleet and squadron games. It tests one question: is choosing what to attack, and how much
+to prepare, fun? It is separate from the campaign and saves under its own key (`xw-war`).
+
+- `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
+- `apps/web/src/war/warUi.ts`: the panels (system, attack plan, shipyard, pilots).
+- `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
+- `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
+- `fightWarBattle` in `fleet/fleetUi.ts` and `showWar` in `main.ts` run the battles and hand back the results.
+
+## Rules
+- Five systems. Take Blackreef by the end of turn 14 (`LAST_TURN`) to win. Losing Haven loses the war.
+- One action a turn: move, hold, attack, fly a mission or raid the way station. Spending supplies and ordering ships take no time.
+- **Alert** (Unaware, Normal, Warned, Fortified) sets the size of a system's defense and who places ships first.
+  It settles back after two quiet turns.
+- **Intel** (`intelOf`): nothing is known of a system until you are next door (capital ships, number of squadrons, alert).
+  A spy flight shows everything for four turns. The Relay tracks the raiders.
+- **Attack plan** (`Plan`): which ships and squadrons go, how many companies land, and the approach: straight in, a feint
+  (a ship left behind draws the raiders off and takes 1 damage) or a bombardment (+20% landing, you place first).
+  Win and the troops land by the odds shown; a failed landing costs a third of them.
+- **Missions** (each once per system, except the jailbreak): spy flight (reaches two systems; intel, +20% landing, they place
+  first), sabotage (the biggest ship starts at half hull), relay strike (raiders next door can't reinforce; alert falls),
+  jailbreak (frees captured pilots). Failing, or leaving a pilot behind, raises the alert.
+- **Way station raid (troops):** settled by the odds shown until there is a ground game. Success adds 35% to the landing.
+- **Pilots:** the campaign's roster code, with the turn as its mission index. The Medevac flies every mission. Rescued pilots
+  sit out a turn; captured ones are held at the system for five turns, and are freed by a jailbreak or by taking it.
+  Experience becomes initiative on its own.
+- **Shipyard:** two slips at Haven (`BUILD`). Finished ships wait there, help defend it, and join the fleet when it is home.
+- **Raiders** head for Haven, avoiding your fleet where they can. Your fleet defends where it is; the squadron can defend
+  another system, then rests a turn; Haven has a home guard. A drawn battle goes to the defender.
+
+Not in the demo: story, gear, choosing who flies, and playable ground battles.

@@ -359,6 +359,10 @@ export interface FleetSetup {
   obstacles?: boolean | FleetObstacle[];
   /** Players place their own units before round 1 (default: the fixed line-up). */
   deploy?: boolean;
+  /** With `deploy`: this player places everything first, so the other sees it before placing (default: they alternate). */
+  deployFirst?: PlayerId;
+  /** Hull damage each ship starts with, in the order of `fleets` (a ship always starts with at least 1 hull left). */
+  damage?: Record<PlayerId, number[]>;
   /** Starting speed (default 2, capped by each ship's top speed). */
   speed?: number;
   maxRounds?: number;

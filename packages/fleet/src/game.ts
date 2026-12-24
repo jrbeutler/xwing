@@ -91,12 +91,19 @@ export function createFleetGame(setup: FleetSetup): FleetState {
     log: [{ type: 'round', round: 1 }], result: null,
   };
   s.deck = shuffledDeck(s);
+  // Damage from an earlier battle: face-down cards, dealt before anything happens.
+  for (const p of setup.players) ships.filter((x) => x.owner === p.id).forEach((ship, i) => {
+    const n = Math.min(setup.damage?.[p.id]?.[i] ?? 0, shipHull(ship) - 1);
+    for (let k = 0; k < n; k++) { ship.cards.push({ id: s.deck.pop()!, faceUp: false }); ship.damage++; }
+  });
   if (setup.obstacles === true) s.obstacles = generateObstacles(s, table);
   else if (Array.isArray(setup.obstacles)) s.obstacles = structuredClone(setup.obstacles);
   if (setup.deploy) {
     // Players alternate, one unit at a time: ships first, then squadrons.
     const lists = s.players.map((p) => [...ships.filter((x) => x.owner === p.id), ...squadrons.filter((x) => x.owner === p.id)].map((x) => x.id));
-    for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i]) s.undeployed.push(l[i]);
+    const lead = s.players.findIndex((p) => p.id === setup.deployFirst);
+    if (lead >= 0) s.undeployed.push(...lists[lead], ...lists[1 - lead]);
+    else for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i]) s.undeployed.push(l[i]);
     s.phase = 'deploy';
     deployNext(s);
   } else commandPhase(s);
