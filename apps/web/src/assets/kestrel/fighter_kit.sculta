@@ -1,0 +1,36 @@
+# Squadron fighters: the mechanical kit they share (wing cannon, torpedo tube, intake, thruster). Original model, built with
+# Sculta (https://github.com/wrong-nebula/sculta). The hulls are sculpted in Blender (kestrel_hull.py and the others), which
+# import this kit beside the Lancer's.
+#
+# Each item is modelled at its own origin: +X forward, Z up off the surface it sits on. Parts are named <item>__<material>.
+units("m")
+smooth(32)
+
+# ── cannon: a long wing cannon, cooled breech, coil-wrapped barrel, flared muzzle. Runs from -0.9 to 3.2
+cannon__gunmetal = revolve([(0,-0.9), (0.10,-0.9), (0.20,-0.6), (0.22,0.5), (0.15,0.75), (0.085,0.85), (0.075,2.75), (0.12,2.85), (0.13,3.15), (0,3.15)], segs=12) | cut(cyl(0.075, 0.4, segs=10, at=(0,0,3.1))) | rot(0, 90, 0)
+cannon__steel = cyl(0.235, 0.10, axis=x, segs=12, at=[(-0.40, 0, 0), (0.42, 0, 0)]) | add(union([box(1.5, 0.03, 0.04, at=(1.85, 0, 0.105)) | rot(120*i, 0, 0) for i in range(3)]))
+cannon__copper = cyl(0.125, 0.05, axis=x, segs=10, at=[(1.05 + 0.17*i, 0, 0) for i in range(4)])
+cannon__laser = cyl(0.07, 0.02, axis=x, segs=8, at=(2.93, 0, 0))
+
+# ── torp: a torpedo in an open launch cradle
+torp__gunmetal = box(1.7, 0.34, 0.14, at=(0, 0, 0.05)) | bevel(vertical, 0.05) | add(torus(0.20, 0.035, segs=12, rings=4) | rot(0, 90, 0) | move(0.55, 0, 0.26)) | add(torus(0.20, 0.035, segs=12, rings=4) | rot(0, 90, 0) | move(-0.50, 0, 0.26))
+torp__missile = cyl(0.165, 1.5, axis=x, segs=12, at=(-0.05, 0, 0.26))
+torp__torpedo = sphere(0.165, segs=12, rings=6) | scale(1.7, 1, 1) | move(0.70, 0, 0.26)
+
+# ── intake: a lipped mouth on +X with a turbine face glowing inside. Radius 0.6
+intake__steel = revolve([(0.50,0), (0.62,-0.06), (0.62,0.10), (0.565,0.20), (0.51,0.14)], segs=20) | cut(cyl(0.50, 2, segs=20)) | rot(0, 90, 0)
+intake__darksteel = union([box(0.03, 0.07, 0.42, at=(-0.08, 0, 0.33)) | rot(0, 0, 25) | rot(36*i, 0, 0) for i in range(10)]) | add(cone(0.16, 0.02, 0.26, axis=x, segs=12, at=(-0.06, 0, 0)))
+intake__intake_glow = cyl(0.60, 0.02, axis=x, segs=16, at=(-0.30, 0, 0))
+
+# ── turret: a swivelling twin-gun ball for bombers, hung or stood on a ring; symmetrical, so it turns about its own middle
+turret__hull_trim = sphere(1.0, segs=16, rings=8) | scale(0.60, 0.60, 0.42) | move(0, 0, 0.16) | cut(box(0.7, 0.12, 0.3, at=[(0.45, 0.20, 0.30), (0.45, -0.20, 0.30)]))
+turret__darksteel = cyl(0.68, 0.14, segs=18, at=(0, 0, 0.02)) | add(box(0.5, 0.10, 0.16, at=(-0.2, 0, 0.56)))
+turret__gunmetal = cyl(0.075, 0.5, axis=x, segs=8, at=[(0.55, 0.20, 0.30), (0.55, -0.20, 0.30)]) | add(cyl(0.045, 1.5, axis=x, segs=8, at=[(1.2, 0.20, 0.30), (1.2, -0.20, 0.30)]))
+  | add(cyl(0.070, 0.2, axis=x, segs=8, at=[(1.95, 0.20, 0.30), (1.95, -0.20, 0.30)]))
+turret__copper = cyl(0.075, 0.05, axis=x, segs=8, at=[(0.95 + 0.14*floor(i/2), 0.20 - 0.40*(i%2), 0.30) for i in range(6)])
+turret__laser = cyl(0.040, 0.02, axis=x, segs=6, at=[(2.06, 0.20, 0.30), (2.06, -0.20, 0.30)])
+
+# ── bomb: a finned bomb on its shackle (nose +X), hanging below the rail it is put on
+bomb__bomb = sphere(1.0, segs=12, rings=8) | scale(0.52, 0.24, 0.24) | move(0, 0, -0.32)
+bomb__steel = box(0.10, 0.10, 0.18, at=[(0.15, 0, -0.06), (-0.15, 0, -0.06)]) | add(union([box(0.26, 0.02, 0.22, at=(-0.48, 0, 0.12)) | rot(45 + 90*i, 0, 0) for i in range(4)]) | move(0, 0, -0.32))
+bomb__warhead = torus(0.215, 0.03, segs=12, rings=4) | rot(0, 90, 0) | move(0.20, 0, -0.32)

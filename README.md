@@ -13,7 +13,7 @@ npm run dev        # http://localhost:5173
 npm test           # engine unit tests
 npm run typecheck
 npm run build:artifact -w @xw/web   # single-file build for claude.ai artifacts (apps/web/dist/artifact.html)
-# the Sculta-built ships (Javelin, Kestrel, Wasp, Anvil, Bulwark, Wayfarer, and the medic ship) rebuild from their apps/web/src/assets/<ship>/<ship>.sculta: see the commands at the top of each script
+# the ship models rebuild from apps/web/src/assets/<ship>/<ship>_hull.py (Blender) and the Sculta kits: see the commands at the top of each script
 node apps/web/scripts/bake-palette-fbx.mjs path/to/Battle-SpaceShip-pack   # bake the capital-ship model library (apps/web/src/assets/library; the source FBX files are not in the repo)
 ```
 

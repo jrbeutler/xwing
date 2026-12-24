@@ -6,7 +6,7 @@
 // - Library models: baked in palette groups; the trim group takes the team colour.
 // Lights and glows shine in the team or exhaust colour too.
 import * as THREE from 'three';
-// Original models built with Sculta (assets/<ship>/<ship>.sculta): packed by scripts/pack-models.mjs,
+// Original models (assets/<ship>/<ship>_hull.py and the Sculta kits): packed by scripts/pack-models.mjs,
 // hull textures from scripts/gen-hull-textures.mjs.
 import javelinUrl from './assets/javelin/javelin.bin?url';
 import javelinDetail from './assets/javelin/javelin_hull_detail.png?url';
@@ -200,9 +200,8 @@ function packedGroup(parts: PackedPart[], material: (p: PackedPart) => THREE.Mat
 type Engine = { x: number; y: number; z: number; r: number };
 
 /**
- * An original Sculta-built ship (assets/<ship>/<ship>.sculta). Its hull is painted all over in the team colour,
- * worn to silver at the wing rims and a few chipped seams (the accent mask), with generated panel seams, grime
- * and engine scorch; guns, engines and fittings are bare metal in fixed colours, picked by material name.
+ * An original ship (assets/<ship>/<ship>_hull.py). Its plates are team colour, silver or gunmetal (the accent mask says
+ * which take the team colour), with generated panel seams, grime and engine scorch; guns, engines and fittings are bare metal in fixed colours, picked by material name.
  */
 async function loadScultaShip(renderer: THREE.WebGLRenderer | null, id: string,
   urls: { model: string; detail: string; accent: string; orm: string; normal: string },
@@ -317,30 +316,30 @@ function glowEngines(outer: THREE.Group, box: THREE.Box3): Engine[] {
   });
 }
 
-/** The Javelin: small single-engine interceptor. */
+// The squadron ships are made like the capital ships: hulls sculpted in Blender (<ship>_hull.py), guns, engines and fittings
+// from Sculta (kestrel/fighter_kit.sculta, and the Lancer's or the Cutter's kit). All are modelled at one scale (about 3.2
+// game units to a model unit), so plates and guns match from ship to ship. Coalition look: Javelin, Kestrel, Anvil,
+// Wayfarer, Medevac. Syndicate look: Wasp, Bulwark.
+/** The Javelin: a needle-nosed interceptor swept back round one big engine. */
 const loadJavelin = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'javelin',
   { model: javelinUrl, detail: javelinDetail, accent: javelinAccent, orm: javelinOrm, normal: javelinNormal },
-  (_outer, box) => {
-    const size = box.getSize(new THREE.Vector3());
-    // one engine on the centreline; its nozzle sits 41% of the way up the model (see javelin.sculta)
-    return [{ x: box.min.x + size.x * 0.02, y: box.min.y + size.y * 0.41, z: 0, r: size.x * 0.07 }];
-  });
+  enginesAcross([]));
 
-/** The Kestrel: heavier fighter with an engine out on each wing. */
+/** The Kestrel: the line fighter, an engine nacelle out on each wing, cannon at the wingtips. */
 const loadKestrel = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'kestrel',
   { model: kestrelUrl, detail: kestrelDetail, accent: kestrelAccent, orm: kestrelOrm, normal: kestrelNormal }, glowEngines);
 
-/** The Wasp: a stingray-shaped interceptor, its leading edge one rounded curve to the wingtips; cockpit at the back over twin engine nacelles. */
+/** The Wasp: a stingray of an interceptor in lapped gunmetal scales, tusked, the pilot far back between two burners. */
 const loadWasp = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'wasp',
   { model: waspUrl, detail: waspDetail, accent: waspAccent, orm: waspOrm, normal: waspNormal }, glowEngines);
 
-/** The Anvil: wingless "tuning fork" bomber with twin thrusters at the back and a belly turret that swivels. */
+/** The Anvil: a "tuning fork" bomber, bombs slung between its prongs, twin engines and a belly turret that swivels. */
 const loadAnvil = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'anvil',
   { model: anvilUrl, detail: anvilDetail, accent: anvilAccent, orm: anvilOrm, normal: anvilNormal }, glowEngines, { turret: true });
 
 /**
- * The Bulwark: lean troop gunship, a beaked fuselage with a low armoured bridge, angled wings down to two slender gun
- * sponsons, one engine per sponson.
+ * The Bulwark: a gunship like a rhinoceros, a humped, scaled body behind a silver ram, two gun sponsons on stub wings, one
+ * engine per sponson.
  * Baked 78 units long (ships are drawn at MODEL_SCALE = 1.3×, so ≈ 101 mm): bigger than its 60 mm base, as
  * the heavy, hard-to-kill ship should look next to the fighters; the base still defines the rules footprint.
  */
@@ -348,9 +347,9 @@ const loadBulwark = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 
   { model: bulwarkUrl, detail: bulwarkDetail, accent: bulwarkAccent, orm: bulwarkOrm, normal: bulwarkNormal }, glowEngines);
 
 /**
- * The Wayfarer: light freighter built as a troop-carrying light cruiser. A long lifting body with a bridge tower and
- * the primary turret on the foredeck, two engine sponsons blended into its aft flanks and a booster on the stern
- * (three exhausts, so the glow discs are split three ways rather than by side). The turret swivels with the turret arc.
+ * The Wayfarer: a light freighter, containers racked in its open waist, a bridge tower, the main turret on the foredeck
+ * (it swivels with the turret arc), two engine sponsons and a booster on the stern (three exhausts, so the glow discs are
+ * split three ways rather than by side).
  * Baked 66 units long (≈ 86 mm at MODEL_SCALE): a medium ship, a little shorter than the Bulwark.
  */
 const loadWayfarer = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'wayfarer',
@@ -375,10 +374,10 @@ const loadWayfarer = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer,
   }, { turret: true });
 
 /**
- * The Medevac Tender: the campaign's medic ship. A command section forward on a braced neck, the white hospital
- * section with twin ward pods on swept strakes, a drive-through rescue bay (raked openings in both flanks, a crane
- * holding a recovered escape pod) and four canted engines, so four exhausts: the glow discs are split by side and
- * by height. Baked 72 units long (≈ 94 mm at MODEL_SCALE): between the Wayfarer and the Bulwark.
+ * The Medevac Tender: the campaign's medic ship. A command section forward on a braced neck, the white hospital section with
+ * a ward pod on each flank, a rescue bay open from side to side (energy fields across it, a crane holding a recovered escape
+ * pod) and four canted engines, so four exhausts: the glow discs are split by side and by height.
+ * Baked 72 units long (≈ 94 mm at MODEL_SCALE): between the Wayfarer and the Bulwark.
  */
 const loadMedic = (renderer: THREE.WebGLRenderer) => loadScultaShip(renderer, 'medic',
   { model: medicUrl, detail: medicDetail, accent: medicAccent, orm: medicOrm, normal: medicNormal },
