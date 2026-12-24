@@ -1,6 +1,6 @@
 // Three.js presentation layer. Knows nothing about rules; it only draws poses from the engine.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TableControls } from './tableControls';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -8,7 +8,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { loadShipModels } from './shipAsset';
+import { loadFleetModel, loadShipModels } from './shipAsset';
+import { CARRIER, CARRIER_SCALE, cruise, tableSide } from './carrier';
+import { lanesOf } from './fleet/launch';
+import { FLEET_SHIPS } from '@xw/fleet';
 import { ArcRibbon, ION, SHOT_TIMING, ShotFx, jagged } from './shotFx';
 export { SHOT_TIMING };
 import { GHOST_BLUE, hologram, arcTime, buildArcs, buildTurretPointer, buildAsteroid, buildDebris, buildGasCloud, buildBase, buildShip, buildSky, glowTexture, hot, setArcClip } from './visuals';
@@ -17,6 +20,8 @@ import { BASE_SIZE, BOARD_SIZE, DAMAGE_CARDS, SHIP_TYPES, UPGRADES, type Obstacl
 /** The battle's table (setTable). */
 let W = BOARD_SIZE, H = BOARD_SIZE;
 const FLY_HEIGHT = 18;
+/** The enemy carrier's height: its bays open level with the fighters. */
+const CARRIER_HEIGHT = 50;
 /** Effect colours that mean the same thing whoever fires: ion is electric blue, jamming violet. */
 const JAM = 0xc58bff;
 /** Camera angles for an attack: the gunner's view over the attacker's shoulder, or one of the cinematic ones. */
@@ -197,7 +202,7 @@ export class BattleScene {
   scene = new THREE.Scene();
   // Near plane well off 1: depth precision near the board matters more than seeing things 1 mm away.
   camera = new THREE.PerspectiveCamera(45, 1, 10, 16000);
-  controls: OrbitControls;
+  controls: TableControls;
   ships = new Map<string, ShipView>();
   ghost = new THREE.Group();
   overlay = new THREE.Group();
@@ -258,15 +263,11 @@ export class BattleScene {
 
     this.scene.background = new THREE.Color(0x03050a);
     this.camera.position.set(0, 1080, 640);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls = new TableControls(this.camera, this.renderer.domElement, host);
     this.controls.target.set(0, 0, 60);
-    this.controls.enableDamping = true;
-    // Touch: one finger is reserved for playing (steering, tapping; the game pans with it on empty board,
-    // see panBy); two fingers pinch-zoom and pan.
-    this.controls.touches = { ONE: null as unknown as THREE.TOUCH, TWO: THREE.TOUCH.DOLLY_PAN };
-    // The player moving the camera themselves (any OrbitControls gesture) is reported, so the game stops
-    // re-framing the view under them until they ask it to.
-    this.controls.addEventListener('start', () => { this.camTween++; this.onUserCamera?.(); });
+    // The player moving the camera themselves is reported, so the game stops re-framing the view under them
+    // until they ask it to.
+    this.controls.onMove = () => { this.camTween++; this.onUserCamera?.(); };
     this.controls.maxPolarAngle = 1.35;
     this.controls.minDistance = 200;
     this.controls.maxDistance = 2200;
@@ -304,7 +305,7 @@ export class BattleScene {
       if (this.paused) return;
       const dt = Math.min(0.05, raw);
       this.watchFrameRate(raw);
-      this.controls.update();
+      this.controls.update(dt);
       this.animateIdle(this.clock.elapsedTime, dt);
       this.smoke.update(dt);
       this.embers.update(dt);
@@ -358,29 +359,10 @@ export class BattleScene {
     if (delay) this.tipTimer = window.setTimeout(go, delay); else go();
   }
 
-  /** Called when the player moves the camera themselves (pinch, drag, or panBy). */
+  /** Called when the player moves the camera themselves. */
   onUserCamera: (() => void) | null = null;
-
-  /**
-   * Slide the camera across the table by a finger movement of (dx, dy) screen pixels, as if dragging the
-   * table: what was under the finger stays under it. Keeps the view over the board.
-   */
-  panBy(dx: number, dy: number) {
-    this.camTween++; // stop any camera glide in progress
-    const cam = this.camera, target = this.controls.target;
-    const dist = cam.position.distanceTo(target);
-    const perPx = (2 * dist * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, this.renderer.domElement.clientHeight);
-    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrix, 0).setY(0).normalize();
-    const ahead = new THREE.Vector3().subVectors(target, cam.position).setY(0).normalize();
-    // Looking down at an angle, a pixel of screen height covers more table than a pixel of width.
-    const tilt = Math.max(0.35, Math.abs(new THREE.Vector3().subVectors(target, cam.position).normalize().y));
-    const move = right.multiplyScalar(-dx * perPx).add(ahead.multiplyScalar((dy * perPx) / tilt));
-    const clamped = new THREE.Vector3(
-      THREE.MathUtils.clamp(target.x + move.x, -W / 2 - 120, W / 2 + 120) - target.x, 0, THREE.MathUtils.clamp(target.z + move.z, -H / 2 - 120, H / 2 + 120) - target.z);
-    target.add(clamped);
-    cam.position.add(clamped);
-    this.onUserCamera?.();
-  }
+  /** Called when the view goes back to the whole table. */
+  onResetView: (() => void) | null = null;
 
   /** Fit the renderer to its container (call after the screen changes shape, e.g. a phone rotating). */
   /** Effects run lighter: set automatically when frames are slow (or with ?quality=low). */
@@ -442,6 +424,10 @@ export class BattleScene {
     this.animateLocks(t);
     for (const g of this.missionGroup.children) if (g.userData.pulse) g.scale.setScalar(this.reducedMotion ? 1 : 1 + 0.06 * Math.sin(t * 3));
     if (!this.reducedMotion) arcTime.value = t;
+    if (this.carrier) {
+      if (!this.reducedMotion) this.carrier.body.position.y = Math.sin(t * 0.5) * 1.2;
+      this.carrier.engines.forEach((e, i) => e.scale.setScalar(e.userData.base * (0.92 + 0.06 * Math.sin(t * 23 + i * 1.7) + Math.random() * 0.05)));
+    }
     for (const v of this.ships.values()) {
       if (!this.reducedMotion) {
         v.body.position.y = Math.sin(t * 1.3 + v.phase) * 1.2;
@@ -480,6 +466,7 @@ export class BattleScene {
     setArcClip(W, H);
     this.showEdge(null);
     this.controls.maxDistance = Math.max(2200, Math.max(W, H) * 2);
+    this.controls.bounds = { x: W / 2 + 120, z: H / 2 + 120 };
     const c = this.sun.shadow.camera, r = Math.max(W, H) * 0.7;
     Object.assign(c, { left: -r, right: r, top: r, bottom: -r });
     c.updateProjectionMatrix();
@@ -708,6 +695,121 @@ export class BattleScene {
   }
   /** The damage card whose popup is open from a label tap (a second tap closes it). */
   private tipFor: string | null = null;
+
+  // ---------------- the enemy's carrier ----------------
+  private carrier: { root: THREE.Group; body: THREE.Group; engines: THREE.Sprite[]; pose: Pose } | null = null;
+  private carrierWanted: Pose | null = null;
+  private carrierMove = 0;
+
+  /** Put the enemy's carrier off the table's edge (null: none). `cruising`: it makes its way there from where it is. */
+  async setCarrier(pose: Pose | null, cruising = false) {
+    const id = ++this.carrierMove;
+    this.carrierWanted = pose;
+    if (!pose) { if (this.carrier) this.scene.remove(this.carrier.root); this.carrier = null; return; }
+    if (!this.carrier) {
+      const def = FLEET_SHIPS[CARRIER];
+      await Promise.all([loadShipModels(this.renderer), loadFleetModel(CARRIER, def.model, def.footprint.l)]).catch((e) => console.warn('no carrier model', e));
+      if (id !== this.carrierMove) return; // another battle, or another place, since
+      const { model, body, engines } = buildShip(`fleet-${CARRIER}`, COLORS.p2, 'red');
+      for (const e of engines) e.userData.base *= 0.4;
+      // Far bigger than the table's shadow map covers: it would throw a cut-off shadow.
+      model.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+      const root = new THREE.Group();
+      root.add(model);
+      root.scale.setScalar(CARRIER_SCALE);
+      root.position.y = CARRIER_HEIGHT;
+      this.scene.add(root);
+      this.carrier = { root, body, engines, pose };
+      cruising = false;
+    }
+    const c = this.carrier, from = c.pose;
+    const put = (p: Pose) => { c.pose = p; placeObject(c.root, p); };
+    if (!cruising || this.reducedMotion || Math.hypot(from.x - pose.x, from.y - pose.y) < 1) return put(pose);
+    await this.tween(11000, (t) => { if (id === this.carrierMove) put(t < 1 ? cruise(from, pose, t * t * (3 - 2 * t)) : pose); });
+  }
+
+  /** Fly newly arrived ships out of the carrier's bays to their places. They're on the table already (syncShips). */
+  async launchArrivals(ids: string[]) {
+    const c = this.carrier, views = ids.flatMap((id) => this.ships.get(id) ?? []);
+    if (!c || !views.length) return this.wait(900);
+    // Still under way from its last launch: it's there now.
+    if (this.carrierWanted && c.pose !== this.carrierWanted) { this.carrierMove++; c.pose = this.carrierWanted; placeObject(c.root, c.pose); }
+    if (this.reducedMotion) return this.wait(900);
+    c.root.updateMatrixWorld(true);
+    const side = tableSide(c.pose, { w: W, h: H }), lanes = lanesOf(CARRIER, side);
+    const flights = views.map((v, i) => {
+      const home = v.root.position.clone(), h = v.root.rotation.y, lane = lanes[i % lanes.length];
+      const world = (p: readonly [number, number, number]) => { const q = c.root.localToWorld(new THREE.Vector3(...p)); q.y -= FLY_HEIGHT + 4; return q; };
+      const pts = lane.path.map(world), out = pts[pts.length - 1], far = out.distanceTo(home);
+      const nose = new THREE.Vector3(Math.cos(h), 0, -Math.sin(h));
+      if (far > 150) pts.push(home.clone().addScaledVector(nose, -Math.min(140, far * 0.4)));
+      pts.push(home.clone());
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+      const f = { v, home, h, curve, start: i * 650, ms: 2200 + curve.getLength() * 1.6, yaw: c.pose.h + lane.nose, bank: 0, gate: world(lane.gate), crossed: false };
+      v.root.children[0].visible = false; // its base lights up when it arrives
+      v.label.visible = false;
+      v.root.position.copy(pts[0]);
+      v.root.rotation.y = f.yaw;
+      return f;
+    });
+    this.viewArrivals(c.pose, flights.map((f) => f.home));
+    await this.wait(700);
+    const total = Math.max(...flights.map((f) => f.start + f.ms)), tan = new THREE.Vector3();
+    let last = 0;
+    await this.tween(total, (k) => {
+      const clock = k * total, dt = clock - last;
+      last = clock;
+      for (const f of flights) {
+        const t = THREE.MathUtils.clamp((clock - f.start) / f.ms, 0, 1), u = t * t * (3 - 2 * t);
+        f.curve.getPointAt(u, f.v.root.position);
+        f.curve.getTangentAt(Math.min(0.999, u), tan);
+        const turn = Math.atan2(Math.sin(Math.atan2(-tan.z, tan.x) - f.yaw), Math.cos(Math.atan2(-tan.z, tan.x) - f.yaw)) * (1 - Math.exp(-dt / 90));
+        f.yaw += turn;
+        const settle = THREE.MathUtils.smoothstep(t, 0.8, 1);
+        f.v.root.rotation.y = f.yaw + Math.atan2(Math.sin(f.h - f.yaw), Math.cos(f.h - f.yaw)) * settle;
+        f.bank += (THREE.MathUtils.clamp((-turn / Math.max(1, dt)) * 260, -0.8, 0.8) - f.bank) * (1 - Math.exp(-dt / 140));
+        f.v.model.rotation.x = f.bank * (1 - settle);
+        f.v.thrust = 1 + 2.5 * Math.sin(Math.PI * t);
+        if (!f.crossed && t > 0 && f.v.root.position.distanceTo(f.gate) < 45) { f.crossed = true; void this.bayFlash(f.gate); }
+        if (t >= 1) f.v.root.children[0].visible = true;
+      }
+    });
+    for (const f of flights) {
+      f.v.root.position.copy(f.home);
+      f.v.root.rotation.y = f.h;
+      f.v.model.rotation.x = 0;
+      f.v.thrust = 1;
+      f.v.root.children[0].visible = true;
+      f.v.label.visible = true;
+    }
+    await this.wait(500);
+    this.restoreView(900);
+    await this.wait(900);
+  }
+
+  /** The mouth of the bay lights up as a fighter leaves it. */
+  private async bayFlash(at: THREE.Vector3) {
+    const sp = this.glow(at.clone().setY(at.y + FLY_HEIGHT + 4), hot(COLORS.p2, 1.8), 40, 0.8);
+    await this.tween(480, (t) => { sp.scale.setScalar(40 + t * 60); sp.material.opacity = 0.8 * (1 - t) ** 2; });
+    this.drop(sp);
+  }
+
+  /** Look across the table at the carrier's side, with the arriving ships' places in the foreground. */
+  private viewArrivals(c: Pose, homes: THREE.Vector3[]) {
+    if (this.controls.active) return; // the player is looking round for themselves
+    this.savedView ??= {
+      target: this.controls.target.clone(), position: this.camera.position.clone(),
+      minDistance: this.controls.minDistance, maxPolarAngle: this.controls.maxPolarAngle, enabled: this.controls.enabled,
+    };
+    this.controls.enabled = false;
+    const side = tableSide(c, { w: W, h: H }), ship = toV3(c.x, c.y);
+    const inward = new THREE.Vector3(Math.sin(c.h) * side, 0, Math.cos(c.h) * side), along = new THREE.Vector3(Math.cos(c.h), 0, -Math.sin(c.h));
+    const mid = homes.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(homes.length);
+    const target = ship.clone().addScaledVector(along, -CARRIER_SCALE * 19).addScaledVector(inward, 200).lerp(mid, 0.45).setY(20);
+    const d = 900 * Math.max(1, Math.min(1.5, 1.3 / this.camera.aspect));
+    this.flyTo(target, target.clone().addScaledVector(inward, d * 0.8).addScaledVector(along, d * 0.35).setY(d * 0.5), 900);
+    this.easeShift(true, 900);
+  }
 
   clearShips() {
     for (const v of this.ships.values()) { this.scene.remove(v.root); v.label.element.remove(); }
@@ -1557,6 +1659,7 @@ export class BattleScene {
 
   /** Glide the camera to a new target/position (instant when reduced motion is preferred). */
   flyTo(target: THREE.Vector3, position: THREE.Vector3, ms = 500) {
+    if (ms > 0 && this.controls.active) return; // never pull the view out of the player's hands
     const id = ++this.camTween;
     const t0 = this.controls.target.clone(), p0 = this.camera.position.clone();
     if (ms <= 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1744,6 +1847,7 @@ export class BattleScene {
 
   /** The original desktop view of the whole table, from the current `facing` edge. */
   resetView(ms = 500) {
+    this.onResetView?.();
     // The whole width of the table in the part of the screen the panel leaves free; down a long lane, its home end.
     const h = Math.min(H, W * 1.05);
     this.frameRect(W / 2, this.facing > 0 ? h / 2 : H - h / 2, W / 2, h / 2 + 30, this.coveredInsets(), 0.5, ms);

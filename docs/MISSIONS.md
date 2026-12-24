@@ -383,5 +383,9 @@ The squadron game is flown in open space: no board is drawn, and the edge only s
 
 - **Ambushes** (`MissionDef.ambushes`): when the tagged ship passes `at`, the player gets a round's warning, then raiders jump in
   from a flank or ahead. Escorts have two by default (`LANE_AMBUSH` in `templates.ts`; `ambush` overrides it per mission).
+- **The carrier** (`apps/web/src/carrier.ts`): in any mission with ambushes or hold-out reinforcements, a Tyrant lies just off the
+  table, drawn true to size beside the fighters (4 times its fleet-game size, about 1430 mm long). Arriving ships fly out of its
+  bays (`launchArrivals` in `scene.ts`, along the lanes in `fleet/launch.ts`). It starts on the side the first ambush comes from
+  and cruises round to the next. Presentation only: the rules still place the arriving ships.
 - **Balance**: with the AI flying both sides, 40 games each, escorts are won 18-30 times and wins take about 9-12 rounds
   (they took 4-5 before). Check this again after changing a lane, an ambush or the freighter's shields.

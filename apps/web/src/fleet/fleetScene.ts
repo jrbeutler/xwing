@@ -1,7 +1,7 @@
 // Three.js view of a fleet battle: open space, capital ships with hull zones and shields, the tactical map,
 // arcs, the maneuver tool, and the animations for moves and shots. No rules: it draws what the engine says.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { TableControls } from '../tableControls';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -212,7 +212,7 @@ export class FleetScene {
   labels = new CSS2DRenderer();
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(42, 1, 10, 30000);
-  controls: OrbitControls;
+  controls: TableControls;
   private composer: EffectComposer;
   private sky = buildSky();
   private clock = new THREE.Clock();
@@ -265,15 +265,12 @@ export class FleetScene {
     host.appendChild(this.labels.domElement);
 
     this.scene.background = new THREE.Color(0x03050a);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
+    this.controls = new TableControls(this.camera, this.renderer.domElement, host);
     this.controls.maxPolarAngle = 1.42;
     this.controls.minDistance = 120;
-    this.controls.maxDistance = 14000;
-    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-    this.controls.screenSpacePanning = false;
-    this.controls.addEventListener('start', () => { this.glideId++; });
+    this.controls.maxDistance = Math.max(W, H) * 2.5;
+    this.controls.bounds = { x: W / 2 + 200, z: H / 2 + 200 };
+    this.controls.onMove = () => { this.glideId++; this.setFree(true); };
 
     this.scene.add(new THREE.HemisphereLight(0x9bb7ff, 0x0b0b18, 0.8));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.2);
@@ -305,7 +302,7 @@ export class FleetScene {
       const t = this.clock.elapsedTime;
       this.sky.rotation.y += dt * 0.004;
       for (const v of this.views.values()) v.model.position.y = v.lift + Math.sin(t * 0.7 + v.phase) * 2;
-      this.controls.update();
+      this.controls.update(dt);
       this.drawBubbles(t);
       this.composer.render();
       this.labels.render(this.scene, this.camera);
@@ -339,7 +336,7 @@ export class FleetScene {
   camMode: 'follow' | 'tactical' = 'follow';
 
   /** Every unit still fighting in view: from straight above on the tactical map, otherwise at an angle. */
-  overview(animate = false) {
+  overview(animate = false): Promise<void> {
     const aspect = this.camera.aspect || 1.6;
     const tan = Math.tan((this.camera.fov * Math.PI) / 360);
     const units: Unit[] = [...this.shipsForPick, ...this.squadronsForPick];
@@ -357,11 +354,12 @@ export class FleetScene {
     target.x += d * tan * aspect * (1 - useW);
     target.z += d * tan * (1 - 2 * midH);
     const pos = target.clone().add(top ? new THREE.Vector3(0, d, d * 0.001) : new THREE.Vector3(0, d * 0.78, d * 0.62));
-    return animate ? this.glide(pos, target, 700) : (this.controls.target.copy(target), this.camera.position.copy(pos), this.controls.update(), Promise.resolve());
+    if (!animate) this.framed('overview');
+    return animate ? this.glide(pos, target, 700, `overview ${this.camMode}`, () => this.overview(true)) : (this.controls.target.copy(target), this.camera.position.copy(pos), this.controls.update(), Promise.resolve());
   }
 
   /** Glide close to a ship, low and from the near side, so it fills the view. */
-  focusShip(s: Unit) {
+  focusShip(s: Unit): Promise<void> {
     const v = this.views.get(s.id);
     const size = v ? v.reach * 2 : 200;
     const d = 360 + size * 2.1;
@@ -371,14 +369,14 @@ export class FleetScene {
     // A portrait phone keeps a panel along the bottom: aim below the ship so it (and its ring) sits above it.
     if ((this.camera.aspect || 1) < 1) target.z += d * 0.32;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8));
-    return this.glide(pos, target, 650);
+    return this.glide(pos, target, 650, `ship ${s.id}`, () => this.focusShip(s));
   }
 
   /**
    * Look down on a move from high above: the ship and room for its ruler at top speed, so bends are easy to read.
    * Portrait phones aim lower so the panel along the bottom doesn't cover it.
    */
-  focusMove(s: FleetShip, reach: number) {
+  focusMove(s: FleetShip, reach: number): Promise<void> {
     const v = this.views.get(s.id);
     const size = (v ? v.reach * 2 : 200) + reach;
     const ahead = reach * 0.45;
@@ -387,14 +385,14 @@ export class FleetScene {
     if (this.host.clientWidth > 900) target.x += d * 0.15;
     if ((this.camera.aspect || 1) < 1) target.z += d * 0.2;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.92, d * 0.42));
-    return this.glide(pos, target, 650);
+    return this.glide(pos, target, 650, `move ${s.id}`, () => this.focusMove(s, reach));
   }
 
   /**
    * Frame an attack from high above: the attacker and its target both in view, from the near side, so the
    * shot reads like the table rather than a close-up.
    */
-  frameAttack(a: Unit, b: Unit) {
+  frameAttack(a: Unit, b: Unit): Promise<void> {
     const va = this.views.get(a.id), vb = this.views.get(b.id);
     const pa = toV3(a.pose.x, a.pose.y, 0), pb = toV3(b.pose.x, b.pose.y, 0);
     const span = pa.distanceTo(pb) + (va?.reach ?? 60) + (vb?.reach ?? 60);
@@ -407,11 +405,24 @@ export class FleetScene {
     if (this.host.clientWidth > 900) target.x += d * 0.15;
     if (aspect < 1) target.z += d * 0.25;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.82, d * 0.6));
-    return this.glide(pos, target, 600);
+    return this.glide(pos, target, 600, `attack ${a.id} ${b.id}`, () => this.frameAttack(a, b));
   }
 
   private glideId = 0;
-  private glide(pos: THREE.Vector3, target: THREE.Vector3, ms: number) {
+  /** The player has moved the camera since the game last framed a view. */
+  free = false;
+  onFree: ((free: boolean) => void) | null = null;
+  private setFree(free: boolean) { if (free !== this.free) { this.free = free; this.onFree?.(free); } }
+  private lastFrame: { key: string; again: () => unknown } = { key: '', again: () => this.overview(true) };
+  private framed(key: string, again: () => unknown = () => this.overview(true)) { this.lastFrame = { key, again }; this.setFree(false); }
+  /** Back to the game's own view, after the player has looked around. */
+  recenter() { this.setFree(false); this.lastFrame.again(); }
+
+  /** Glide to a view, named by `key`. The player's own view is kept while they're moving it, or if this is the one they moved away from. */
+  private glide(pos: THREE.Vector3, target: THREE.Vector3, ms: number, key: string, again: () => unknown) {
+    if (this.controls.active) { this.lastFrame = { key, again }; return this.frames(ms, () => {}); }
+    if (this.free && key === this.lastFrame.key) return Promise.resolve();
+    this.framed(key, again);
     const id = ++this.glideId;
     const p0 = this.camera.position.clone(), t0 = this.controls.target.clone();
     return this.frames(ms, (t) => {
@@ -1012,6 +1023,7 @@ export class FleetScene {
     const v = this.views.get(carrier.id);
     if (!v) return;
     this.glideId++;
+    this.framed('launch');
     const p = toV3(carrier.pose.x, carrier.pose.y);
     const box = new THREE.Box3().setFromCenterAndSize(p, new THREE.Vector3(v.reach * 2, 0, v.reach * 2));
     // The nearest two: a far-off one would shrink the ship to a speck.
@@ -1273,9 +1285,9 @@ export class FleetScene {
   // ---------------- input ----------------
 
   private downAt: { x: number; y: number } | null = null;
-  private down(e: PointerEvent) { this.downAt = { x: e.clientX, y: e.clientY }; }
+  private down(e: PointerEvent) { this.downAt = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null; }
   private up(e: PointerEvent) {
-    if (!this.downAt || Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) { this.downAt = null; return; }
+    if (!this.downAt || this.controls.moved) { this.downAt = null; return; }
     this.downAt = null;
     if (this.boardFirst && this.onBoard) {
       const p = this.boardPoint(e.clientX, e.clientY);
@@ -1578,17 +1590,5 @@ export class FleetScene {
     for (const p of parts) p.m.removeFromParent();
     geos.forEach((g) => g.dispose());
     [metal, burnt, team].forEach((m) => m.dispose());
-  }
-
-  /** Glide the camera to look at a point on the table (keeps the current angle and distance). */
-  async focus(x: number, y: number) {
-    const target = toV3(x, y);
-    const offset = this.camera.position.clone().sub(this.controls.target);
-    const t0 = this.controls.target.clone();
-    await this.frames(450, (t) => {
-      const e = t * (2 - t);
-      this.controls.target.lerpVectors(t0, target, e);
-      this.camera.position.copy(this.controls.target).add(offset);
-    });
   }
 }

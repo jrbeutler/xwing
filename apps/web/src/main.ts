@@ -1,3 +1,4 @@
+import { carrierPlace } from './carrier';
 import {
   BASE_SIZE, SKIRMISH_TABLE, tableOf, edgeDistance, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
@@ -59,9 +60,16 @@ viewBtn.setAttribute('aria-label', 'Toggle overview');
 document.getElementById('hud')!.appendChild(viewBtn);
 /**
  * Phones: Overview shows the whole table; Recenter goes back to the game's own framing (following the
- * ship you are working with), after an overview or after you moved the camera yourself.
+ * ship you are working with), after an overview or after you moved the camera yourself. Desktops show only
+ * Recenter, once you have moved the camera.
  */
 viewBtn.onclick = () => {
+  if (!compact) {
+    scene.resetView(0);
+    const y = laneFocus();
+    if (y !== null) scene.slideTo(y, 0);
+    return;
+  }
   if (userOverview || camFree) { userOverview = false; camFree = false; } else userOverview = true;
   applyCamera();
 };
@@ -258,6 +266,7 @@ function startMission(m: MissionDef, cm: CampaignMission | null = null) {
   finaleFor = null;
   scene.clearShips();
   scene.setTable(tableOf(state));
+  void scene.setCarrier(carrierPlace(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices([]);
@@ -384,6 +393,7 @@ function startDeployment(setup: BattleSetup) {
   disp = structuredClone(state.ships);
   scene.clearShips();
   scene.setTable(tableOf(state));
+  void scene.setCarrier(carrierPlace(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices([]);
@@ -871,6 +881,7 @@ function enterOnlineDeployment(s: GameState, seat: string) {
   disp = structuredClone(state.ships);
   scene.clearShips();
   scene.setTable(tableOf(state));
+  void scene.setCarrier(carrierPlace(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices(state.devices);
@@ -895,6 +906,7 @@ function enterOnlineBattle(s: GameState, seat: string) {
   scene.clearShips();
   scene.setDeployZone(null);
   scene.setTable(tableOf(state));
+  void scene.setCarrier(carrierPlace(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices(state.devices);
@@ -1162,8 +1174,9 @@ async function animate(e: GameEvent) {
       const arrived = e.shipIds.map((id) => structuredClone(shipById(id)));
       disp.push(...arrived.filter((x) => !dispShip(x.id)));
       scene.syncShips(arrived);
-      showBanner(`<span class="who">Enemy reinforcements</span><b>${e.shipIds.length} INBOUND</b>`, 'crit incoming', 2000);
-      await scene.wait(900);
+      showBanner(`<span class="who">Enemy reinforcements</span><b>${e.shipIds.length} LAUNCHING</b>`, 'crit incoming', 2000);
+      await scene.launchArrivals(e.shipIds);
+      void scene.setCarrier(carrierPlace(state), true); // on to where the next ones will come from
       return;
     }
     case 'dialPeeked': {
@@ -1921,11 +1934,6 @@ const ghostPoses = (s: ShipState, i: number) => {
 };
 const myShips = () => state.ships.filter((s) => s.owner === me && !s.destroyed);
 
-function updateControls() {
-  // On touch, dragging steers the ship, so the camera must not rotate while one is selected.
-  scene.controls.enableRotate = !(selected && lastPointer !== 'mouse');
-}
-
 function selectShip(id: string | null) {
   selected = id;
   candidate = null;
@@ -1936,7 +1944,6 @@ function selectShip(id: string | null) {
     const g = snapGroups(s).find((x) => x.idx.includes(plan[id]));
     if (g) { candidate = { group: g.idx, flip: g.idx.indexOf(plan[id]) }; locked = true; }
   }
-  updateControls();
   renderPlanning();
   applyCamera();
 }
@@ -2135,7 +2142,6 @@ function executePlan() {
   if (ticker.dataset.recap) { ticker.innerHTML = ''; delete ticker.dataset.recap; }
   scene.setPlanned([]);
   scene.setMarkers([]);
-  updateControls();
   send({ type: 'setDials', playerId: me, dials });
 }
 
@@ -2170,8 +2176,9 @@ const screenDist = (p: P, x: number, y: number) => {
 const canvas = scene.renderer.domElement;
 const touches = new Set<number>();
 let multi = false; // a two-finger camera gesture is in progress
-/** A one-finger camera drag in progress (touch), with the last finger position. */
-let panning: { x: number; y: number } | null = null;
+/** Touch: a finger the current mode wants (steering) is the game's; any other drags the table (see TableControls), as does the mouse. */
+const grabs = (e: PointerEvent) => !busy && !!mode && (mode.grabs ? mode.grabs(e) : true);
+scene.controls.claims = (e) => stage !== 'battle' || grabs(e);
 canvas.addEventListener('pointerdown', (e) => {
   // A primary pointer means no other finger is down: forget any lift we may have missed,
   // so a lost pointerup can never leave every later touch treated as a two-finger gesture.
@@ -2181,23 +2188,15 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!recap.hidden) hideRecap();
   if (compact) { logEl.classList.remove('open'); missionHud.classList.remove('open'); }
   lastPointer = e.pointerType;
-  updateControls();
-  if (touches.size > 1) { multi = true; if (pointerDown) pointerDown.moved = true; panning = null; return; }
+  if (touches.size > 1) { multi = true; if (pointerDown) pointerDown.moved = true; return; }
   multi = false;
-  pointerDown = { x: e.clientX, y: e.clientY, moved: false };
-  // Touch: a finger the current mode doesn't claim (e.g. planning, away from the ship and its dots; or
-  // while it isn't our turn) drags the camera instead, so the player can look around with one finger.
-  const touch = e.pointerType !== 'mouse';
-  const grabbed = !busy && !!mode && (mode.grabs ? mode.grabs(e) : true);
-  panning = touch && !grabbed && stage === 'battle' ? { x: e.clientX, y: e.clientY } : null;
-  if (!busy && mode && touch && grabbed) { mode.press?.(e); mode.hover?.(lift(e)); }
+  // Only the left button clicks; the right one turns the view.
+  pointerDown = { x: e.clientX, y: e.clientY, moved: e.button !== 0 };
+  if (mode && e.pointerType !== 'mouse' && grabs(e)) { mode.press?.(e); mode.hover?.(lift(e)); }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (pointerDown && Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 8) pointerDown.moved = true;
-  if (panning && pointerDown && !multi) {
-    if (pointerDown.moved) { scene.panBy(e.clientX - panning.x, e.clientY - panning.y); panning = { x: e.clientX, y: e.clientY }; }
-    return;
-  }
+  if (scene.controls.moved && pointerDown) { pointerDown.moved = true; return; }
   if (busy || !mode || multi) return;
   if (e.pointerType === 'mouse' ? !pointerDown : !!pointerDown) mode.hover?.(lift(e));
 });
@@ -2205,8 +2204,7 @@ canvas.addEventListener('pointerup', (e) => {
   touches.delete(e.pointerId);
   const down = pointerDown;
   pointerDown = null;
-  const panned = panning && down?.moved;
-  panning = null;
+  const panned = scene.controls.moved;
   if (busy && down && !down.moved && !multi) scene.skipping = true; // a tap on the board skips the current animation (a drag looks around)
   if (multi) { if (touches.size === 0) multi = false; return; }
   if (panned) return; // the drag looked around; it chose nothing
@@ -2221,7 +2219,6 @@ canvas.addEventListener('pointerup', (e) => {
 canvas.addEventListener('pointercancel', (e) => {
   touches.delete(e.pointerId);
   pointerDown = null;
-  panning = null;
   if (touches.size === 0) multi = false;
 });
 addEventListener('keydown', (e) => { if (!busy && mode) mode.key?.(e); });
@@ -2352,10 +2349,13 @@ function uiInsets() {
 /** Phones: the player has moved the camera themselves, so the game leaves it alone (until Recenter, or the next round's planning). */
 let camFree = false;
 scene.onUserCamera = () => {
-  if (!compact || camFree) return;
-  camFree = true;
+  if (compact && camFree) return;
+  if (compact) camFree = true;
   viewBtn.textContent = 'Recenter';
+  viewBtn.hidden = false;
+  viewBtn.classList.add('moved');
 };
+scene.onResetView = () => viewBtn.classList.remove('moved');
 
 function applyCamera(ms = 500) {
   if (!compact || !state || scene.inAttackView) return;
