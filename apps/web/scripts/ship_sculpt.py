@@ -1,6 +1,6 @@
 # Sculpting capital ships in Blender: spline skins, armour plates that follow them, fins, pipes, machinery, lit decks,
 # and a Sculta kit's parts seated on the hull. Used by the hull scripts in apps/web/src/assets/<ship>/<ship>_hull.py
-# (lancer, cutter, warden, marauder); each of those holds only its ship's lines, armour layout and fittings.
+# (the capital ships, and the squadron ships restyled to match); each of those holds only its ship's lines, armour layout and fittings.
 #
 # Everything is collected in `buckets`, one mesh per material, and written by save(). Materials are picked by name in the
 # game (loadScultaShip in shipAsset.ts). The "hull" mesh also carries a vertex colour the texture script reads
@@ -76,18 +76,32 @@ class Pod(Skin):
         y, z = math.copysign(abs(s)**e, s) * w, math.copysign(abs(c)**e, c) * h
         return np.array([u, cy + y + lean*z, cz + z - lean*0.5*y])
 
+class Wing(Skin):
+    """One face of a wing, to be clad like a hull. v runs from root to tip (0..n) on the top face and back from tip to root on
+    the under face, so both face out; u runs from the trailing edge (0) to the leading edge (`span_u`, about its chord).
+    Stations, root to tip: (y, z, leading edge x, chord, thickness)."""
+    def __init__(self, stations, span_u, under=False):
+        self.f = pchip(range(len(stations)), stations); self.n = len(stations) - 1
+        self.x0, self.x1, self.under = 0.0, span_u, under
+    def pos(self, u, v):
+        y, z, le, ch, tk = self.f(self.n - v if self.under else v)
+        c = min(max(1 - u/self.x1, 0), 1)
+        h = tk * 3.2*(0.30*math.sqrt(c) - 0.13*c - 0.36*c*c + 0.19*c**3) + 0.012
+        return np.array([le - (1 - u/self.x1)*ch, y, z + (-h if self.under else h)])
+
 # ───────────────────────── mesh buckets, one per material
 class Bucket:
     def __init__(self): self.v, self.f, self.uv, self.col = [], [], [], []
 buckets = {}
 uv_shift, local = [0.0], [None]
+panel = [1.0]  # size of the fine panels drawn on each plate; bigger for small ships, where they'd turn to brickwork
 def emit(mat, verts, faces, uvs=None, col=TEAM):
     b = buckets.setdefault(mat, Bucket()); o = len(b.v)
     b.v += [tuple(p) for p in verts]; b.f += [tuple(i + o for i in f) for f in faces]
     b.uv += uvs if uvs is not None else [(0, 0)] * len(verts)
     if uvs is None: b.col += [col] * len(verts); return
     du, dv = local[0]; o1, o2 = rng.uniform(0, 3), rng.uniform(0, 3)  # each plate starts its panel lines somewhere else
-    b.col += [(col[0], col[1], (x + o1)/16, (y + o2)/16) for x in du for y in dv]
+    b.col += [(col[0], col[1], (x/panel[0] + o1)/16, (y/panel[0] + o2)/16) for x in du for y in dv]
 def grid_faces(nu, nv, flip):
     out = []
     for i in range(nu - 1):
@@ -251,9 +265,10 @@ def load_kit(path):
         if o.type != 'MESH' or '__' not in o.name: continue
         item, mat = o.name.split('.')[0].split('__')
         kit.setdefault(item, []).append((mat, [o.matrix_world @ v.co for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]))
-def put(item, M, scale=1.0, flip=False):
+def put(item, M, scale=1.0, turret=False):
+    """`turret`: this is the ship's swivelling gun. The game turns every turret_* part about its housing (turret_hull)."""
     for mat, V, Fc in kit[item]:
-        emit(mat, [M @ (v*scale) for v in V], Fc)
+        emit(('turret_' + {'hull_trim': 'hull'}.get(mat, mat)) if turret else mat, [M @ (v*scale) for v in V], Fc)
 def fixed(x, y, z, *rot): 
     M = Matrix.Translation((x, y, z))
     for a, ax in rot: M = M @ Matrix.Rotation(a, 4, ax)

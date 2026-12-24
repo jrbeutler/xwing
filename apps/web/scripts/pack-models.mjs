@@ -29,13 +29,13 @@ const ASSETS = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'asset
 // ---------------------------------------------------------------- models
 const jobs = [
   // file in → file out, triangle budget, what to keep
-  { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 12000 }, // UVs carry its hull textures
-  { name: 'kestrel', src: 'kestrel/kestrel.bin', out: 'kestrel/kestrel.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
-  { name: 'wasp', src: 'wasp/wasp.bin', out: 'wasp/wasp.bin', read: readBaked, budget: 14000 }, // UVs carry its hull textures
-  { name: 'anvil', src: 'anvil/anvil.bin', out: 'anvil/anvil.bin', read: readBaked, budget: 16000 }, // UVs carry its hull textures
-  { name: 'bulwark', src: 'bulwark/bulwark.bin', out: 'bulwark/bulwark.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
-  { name: 'wayfarer', src: 'wayfarer/wayfarer.bin', out: 'wayfarer/wayfarer.bin', read: readBaked, budget: 18000 }, // UVs carry its hull textures
-  { name: 'medic', src: 'medic/medic.bin', out: 'medic/medic.bin', read: readBaked, budget: 24000 }, // UVs carry its hull textures; one per game, so a larger budget keeps the bay lettering
+  { name: 'javelin', src: 'javelin/javelin.bin', out: 'javelin/javelin.bin', read: readBaked, budget: 26000 }, // as the Lancer: nothing merged
+  { name: 'kestrel', src: 'kestrel/kestrel.bin', out: 'kestrel/kestrel.bin', read: readBaked, budget: 26000 }, // as the Lancer: nothing merged
+  { name: 'wasp', src: 'wasp/wasp.bin', out: 'wasp/wasp.bin', read: readBaked, budget: 26000 }, // as the Lancer: nothing merged
+  { name: 'anvil', src: 'anvil/anvil.bin', out: 'anvil/anvil.bin', read: readBaked, budget: 26000 }, // as the Lancer: nothing merged
+  { name: 'bulwark', src: 'bulwark/bulwark.bin', out: 'bulwark/bulwark.bin', read: readBaked, budget: 40000 }, // as the Lancer: nothing merged
+  { name: 'wayfarer', src: 'wayfarer/wayfarer.bin', out: 'wayfarer/wayfarer.bin', read: readBaked, budget: 40000 }, // as the Lancer: nothing merged
+  { name: 'medic', src: 'medic/medic.bin', out: 'medic/medic.bin', read: readBaked, budget: 40000 }, // as the Lancer: nothing merged
   { name: 'lancer', src: 'lancer/lancer.bin', out: 'lancer/lancer.bin', read: readBaked, budget: 56000 }, // UVs carry its hull textures. Above what it has, so nothing is merged: that would swallow its windows
   { name: 'cutter', src: 'cutter/cutter.bin', out: 'cutter/cutter.bin', read: readBaked, budget: 56000 }, // as the Lancer
   { name: 'warden', src: 'warden/warden.bin', out: 'warden/warden.bin', read: readBaked, budget: 90000 }, // as the Lancer

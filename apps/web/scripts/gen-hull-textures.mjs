@@ -110,68 +110,77 @@ const SHIPS = {
     heightShade: [-3.4, 1.2, 0.74],
     ao: { radius: 1.0, rays: 48, strength: 0.62 },
   },
-  // Medevac Tender (the campaign's medic ship): command section forward on a braced neck, the hospital section, a
-  // drive-through rescue bay, four canted engines aft. White on the hospital and bay sections, team colour on the nose
-  // and the drive section, bare gunmetal on the neck. No rim wear (no thin wings); scorch spreads from the four nozzles.
+  // Medevac Tender: silver-white all over, team colour only on the nose and the stern. The crosses are parts of their own.
   medic: {
-    engines: [[-8.3, 0.43, 0.66], [-8.3, 0.43, -0.66], [-8.3, -0.31, 0.89], [-8.3, -0.31, -0.89]],
-    rim: { y: [100, 101], out: [100, 101], noseX: 100 }, // the band never reaches the hull: no rim wear
-    paint: (x) => (x > 3.29 && x < 4.71 ? 0 : 1),     // the neck between the command and hospital sections is bare gunmetal
-    gunmetal: 0.6,
-    white: (x) => (x > -6.36 && x < 6.86 ? 1 : 0),    // white from the drive section forward to the canopy
-    heightShade: [-1.1, 1.0, 0.8],
-    ao: { radius: 0.9, rays: 40, strength: 0.8 },
+    engines: [[-9.8, 0.56, 0.86], [-9.8, 0.56, -0.86], [-9.8, -0.44, 1.04], [-9.8, -0.44, -1.04]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.02,
+    gunmetal: 0.5,
+    heightShade: [-1.6, 0.6, 0.8],
+    ao: { radius: 0.7, rays: 48, strength: 0.6 },
   },
-  // Bulwark gunship: beaked fuselage with a raised command bridge, angled wings down to two gun pods hung below it, one
-  // engine per pod. Scorch spreads forward from the two nozzles; paint wears on the beak tip and the sponson prows; dark
-  // missile bores in the beak and the loading-ramp recess in the tail.
+  // Bulwark gunship: gunmetal scales like the Cutter's, a honed silver ram, bands of team colour.
   bulwark: {
-    engines: [[-4.65, -0.88, 2.6], [-4.65, -0.88, -2.6]],
-    rim: { y: [0.45, 0.6], out: [7.4, 7.8], noseX: 0 },
-    dark: (x, y, z) => (x > 6.0 && x < 7.1 && Math.hypot(y + 0.1, Math.abs(z) - 0.2) < 0.12 ? 0.6
-      : x < -4.25 && Math.abs(z) < 0.42 && y > -0.33 && y < 0.28 ? 0.3 : 0),
-    // two-tone: 1 = team paint (the sponsons, their tail blades and the bridge), 0 = dark gunmetal (fuselage and wings)
-    paint: (x, y, z) => (Math.abs(z) > 1.85 || (y > 0.86 && Math.abs(z) < 0.9 && x > -1.6 && x < 3.9) ? 1 : 0),
-    gunmetal: 0.75,          // shade multiplier for the unpainted gunmetal zone
-    heightShade: [-1.6, 1.4, 0.74], // y range (model space) and the shade at the bottom of it: low surfaces darker
-    ao: { radius: 1.0, rays: 48, strength: 0.85 },
+    engines: [[-8.2, -0.86, 4.36], [-8.2, -0.86, -4.36]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.02,
+    gunmetal: 0.46,
+    satin: true,
+    heightShade: [-1.9, 1.0, 0.74],
+    ao: { radius: 0.7, rays: 48, strength: 0.6 },
   },
-  // Wayfarer light freighter, built as a troop-carrying light cruiser: a long lifting body, wide at the stern, with a
-  // tapering bridge tower and a foredeck turret, two engine sponsons blended into the aft flanks, a booster on the stern, downswept stabilizers.
-  // Two-tone: team paint above the chines, bare gunmetal on the belly and the stabilizers. Paint wears on the prow;
-  // scorch spreads from the three nozzles; the missile and torpedo bores are dark.
+  // Wayfarer light freighter: silver like the Lancer, team colour on the prow, the tower's spine and the sponsons.
   wayfarer: {
-    engines: [[-5.15, -0.08, 2.2], [-5.15, -0.08, -2.2], [-5.05, 0.66, 0]],
-    rim: { y: [100, 101], out: [100, 101], noseX: 6.0 },
-    dark: (x, y, z) => (x > 4.9 && x < 5.7 && ((Math.abs(Math.abs(z) - 0.68) < 0.16 && Math.abs(y + 0.08) < 0.14) || (Math.abs(z) < 0.22 && Math.abs(y + 0.38) < 0.11)) ? 0.6 : 0),
-    paint: (x, y, z) => (y < -0.42 || Math.abs(z) > 2.85 ? 0 : 1),
-    gunmetal: 0.72,
-    heightShade: [-1.0, 1.2, 0.78],
-    ao: { radius: 1.0, rays: 48, strength: 0.85 },
+    engines: [[-8.9, 0, 3.4], [-8.9, 0, -3.4], [-8.9, 0.2, 0]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.02,
+    gunmetal: 0.5,
+    heightShade: [-1.6, 0.6, 0.74],
+    ao: { radius: 0.7, rays: 48, strength: 0.6 },
   },
+  // Javelin interceptor: as the Kestrel; team colour on the nose, the outer wings and the fins.
   javelin: {
-    engines: [[-2.45, 0.05, 0]],
-    rim: { y: [0.2, 0.26], out: [0.9, 1.2], noseX: 2.2 },
+    engines: [[-3.5, 0.08, 0]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.018,
+    gunmetal: 0.5,
+    heightShade: [-0.9, 0.5, 0.74],
+    ao: { radius: 0.6, rays: 48, strength: 0.6 },
   },
+  // Kestrel fighter: silver plates like the Lancer's, team colour on the nose, spine, nacelles and wingtips.
   kestrel: {
-    engines: [[-2.3, 0.05, 2.1], [-2.3, 0.05, -2.1]],
-    rim: { y: [0.34, 0.4], out: [1.1, 1.4], noseX: 2.6 },
-    noWear: (x, y, z) => (x > -2.2 && x < 0.35 && Math.hypot(y - 0.05, Math.abs(z) - 2.1) < 0.62 ? 1 : 0),
-    dark: (x, y, z) => (x > -0.3 && x < 0.2 && Math.hypot((y - 0.05) / 0.9, Math.abs(z) - 2.1) < 0.29 ? 0.75 : 0),
+    engines: [[-4.2, 0.04, 2.9], [-4.2, 0.04, -2.9]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.018,
+    gunmetal: 0.5,
+    heightShade: [-1.0, 0.5, 0.74],
+    ao: { radius: 0.6, rays: 48, strength: 0.6 },
   },
-  // Wasp interceptor: a stingray planform, the rounded leading edge running from the nose to the wingtips, the
-  // trailing edge cut forward to the wing roots; the cockpit at the back over twin engine nacelles; wingtips droop.
-  // Paint wears along the wings' rims and the nose.
+  // Wasp interceptor: gunmetal scales like the Cutter's, banded in team colour, honed silver tips.
   wasp: {
-    engines: [[-2.45, 0.02, 0.95], [-2.45, 0.02, -0.95]],
-    rim: { y: [0.45, 0.55], out: [1.15, 1.4], noseX: 2.4 }, // the wingtips droop, so the band reaches down to them
+    engines: [[-3.4, 0.16, 1.72], [-3.4, 0.16, -1.72]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.018,
+    gunmetal: 0.46,
+    satin: true,
+    heightShade: [-0.9, 0.5, 0.76],
+    ao: { radius: 0.6, rays: 48, strength: 0.6 },
   },
-  // Anvil bomber: two-prong "tuning fork"; paint wears along the prongs' outer edges and tips, not the rear block.
+  // Anvil bomber: as the Kestrel; team colour on the prongs' ends, the spine and the stern.
   anvil: {
-    engines: [[-4.75, 0.11, 0.75], [-4.75, 0.11, -0.75]],
-    rim: { y: [0.34, 0.42], out: [1.1, 1.45], noseX: 5.2 },
-    noWear: (x) => (x < 0.6 ? 1 : 0),
-    dark: (x, y, z) => (x > 0.55 && x < 1.6 && Math.abs(z) < 0.92 && Math.abs(y) < 0.38 ? 0.25 : 0), // fork crotch wall
+    engines: [[-6.4, 0.06, 1.02], [-6.4, 0.06, -1.02]],
+    rim: { y: [100, 101], out: [100, 101], noseX: 100 },
+    vertexPaint: true,
+    groove: 0.018,
+    gunmetal: 0.5,
+    heightShade: [-1.1, 0.7, 0.74],
+    ao: { radius: 0.6, rays: 48, strength: 0.6 },
   },
 };
 const cfg = SHIPS[ship];

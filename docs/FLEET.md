@@ -607,6 +607,19 @@ Every hull has an original model. The library models are only a fallback, for on
   the Warden 72k and 3.9 MB, the Marauder 41k and 3.0 MB, the Bastion 100k and 5.2 MB, the Tyrant 78k and 4.7 MB. Not yet tried on a
   phone.
 
+### The squadron ships, in the same style
+
+The squadron game's seven ships (also the fleet battle's fighters) are made the same way: plates over a dark hull, bare
+machinery in the gaps, swept fins.
+
+- **Coalition look** (silver, team colour in blocks, blue light): Kestrel, Javelin, Anvil, Wayfarer, Medevac Tender.
+- **Syndicate look** (lapped gunmetal scales, honed silver points, amber slits): Wasp, Bulwark.
+- **One scale**: all are modelled at about 3.2 game units to a model unit, so plates, guns and engines match from ship to
+  ship. They share `kestrel/fighter_kit.sculta` (cannon, torpedo, intake, bomb, turret), with the Lancer's or the Cutter's kit.
+- **Baked lengths are unchanged**, so sizes in play and the launch lanes are too.
+- **Swivelling turrets** (Anvil, Wayfarer): `put(..., turret=True)` names the parts `turret_*`, which the game turns with the arc.
+- `panel` in `ship_sculpt.py` sets the size of the fine panel lines: about 2 on these, or they turn to brickwork.
+
 ## Fleet Academy (the tutorial)
 
 The fleet battle's flight school (`apps/web/src/fleet/academy.ts`), reached from the top of the Fleet battle
