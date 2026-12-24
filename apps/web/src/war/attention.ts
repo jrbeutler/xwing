@@ -18,6 +18,8 @@ export function attention(w: War): Notice[] {
   if (!w.attack && w.raiders?.next && w.systems.relay.owner === 'you') out.push({ place: 'map', kind: 'news', at: w.raiders.next, text: `Raiders are heading for ${name(w.raiders.next)}.` });
   if (w.attack) return out; // everything else waits until the raiders are answered
 
+  const convoy = W.SYSTEM_IDS.find((id) => W.canFlyMission(w, id, 'convoy'));
+  if (convoy) out.push({ place: 'map', kind: 'news', at: convoy, text: `A supply convoy is passing ${name(convoy)}. Raid it for supplies.` });
   const train = w.pilots.filter((p) => p.status === 'active' && (canPromote(p) || canLearnTalent(p))).length;
   if (train) out.push({ place: 'pilots', kind: 'todo', text: `${plural(train, 'pilot')} can train.` });
   const { hangar, stock } = w.squadron;

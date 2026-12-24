@@ -1108,3 +1108,4 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   .yd-list { display: flex; gap: 16px; overflow-x: auto; margin: 0 0 12px; padding: 0 0 12px; } .yd-list div { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; flex: none; justify-content: start; }
   .yd-list small { grid-row: 1; grid-column: 1 / span 6; } .yd-list button { grid-row: 2; white-space: nowrap; min-height: 40px; }
 }
+.war-pay, .war-tag .pay { color: #ffd166; }

@@ -42,10 +42,15 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
   in the command center. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
   with plain Kestrels. The requisition limit rises at turn 10.
 - **Shipyard** (`shipyard.ts`, 3D view in `dock.ts`): two slips at Haven (`BUILD`). Finished ships wait there, help defend it, and
-  join the fleet when it is home. Refits use the fleet game's own slots and upgrades (`refit`): half their points in supplies, only for ships
-  at Haven, and what is taken off is kept in `stores`. One commander leads (`assign`): a third of their points to join, free to
-  move after that. A lost ship takes its upgrades with it; its commander escapes to Haven and needs a new ship. Enemy ships have no upgrades yet.
+  join the fleet when it is home. Refits use the fleet game's own slots and upgrades (`refit`): a third of their points in supplies, only for ships
+  at Haven, and what is taken off is kept in `stores`. One commander leads (`assign`): a quarter of their points to join, free to
+  move after that. A lost ship takes its upgrades with it; its commander escapes to Haven and needs a new ship.
+- **Supplies**: `income` is 3 a turn plus what the systems you hold pay (`pays`: Depot 2, Gate 1). Winning a mission pays a fixed reward
+  (`rewardOf`): supplies, fighter gear, or a capital ship upgrade. Each enemy capital ship destroyed is salvaged (`SALVAGE`), win or lose.
+- **Convoy raid**: destroy two freighters next door for 8 supplies. One runs every three turns (`CONVOY_EVERY`).
+- **Enemy refits** (`REFIT_TURNS`): from turn 5 their ships carry one upgrade each and Baron Krell leads Blackreef's fleet; from turn 9, two upgrades.
+  Ships called out by an alert carry none. Spies show what is fitted.
 - **Raiders** head for Haven, avoiding your fleet where they can. Your fleet defends where it is; the squadron can defend
   another system, then rests a turn; Haven has a home guard. A drawn battle goes to the defender.
 
-Not in the demo: story, upgrades for the enemy, gear as a mission reward, and playable ground battles.
+Not in the demo: story, and playable ground battles.
