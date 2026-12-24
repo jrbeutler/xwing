@@ -22,7 +22,7 @@ const TEAM = 0x57c7ff;
 export type { DeckCrew, DeckPerson } from './deckLife';
 /** What the ship shows: its header, the squadron's ships, the count on each room's tag, and who is aboard (the crew quarters'
  *  pilots and the med bay's patients; absent: the rooms keep whoever they showed). */
-export interface DeckView { title: string; sub: string; ships: HangarShip[]; badges: Partial<Record<Exclude<Room, 'bay'>, string>>; crew?: DeckCrew }
+export interface DeckView { title: string; sub: string; /** What the way out is called (default: Menu). */ back?: string; ships: HangarShip[]; badges: Partial<Record<Exclude<Room, 'bay'>, string>>; crew?: DeckCrew }
 /** The rooms' menus (filled by the campaign), and the way off the ship. */
 export interface DeckMenus {
   /** Fill a room's panel; `hull` is the ship type, for the hangar's pads. */
@@ -740,6 +740,7 @@ function build() {
     if (view.crew) life.setCrew(view.crew);
     root.querySelector('.ix-head h1')!.textContent = view.title;
     root.querySelector('.ix-head p')!.textContent = view.sub;
+    root.querySelector('.ix-back')!.textContent = view.back ?? 'Menu';
     const hulls = [...new Set(view.ships.map((s) => s.hull))].filter((h) => SHIP_TYPES[h]).slice(0, 4);
     if (modelsIn && hulls.join() !== padHulls) {
       padHulls = hulls.join();

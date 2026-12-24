@@ -1,13 +1,14 @@
 // The war map demo's screen (rules in rules.ts): the map, the selected system's choices with their stakes, and
 // the fleet. Battles are played by the fleet and squadron games through WarNav, or auto-resolved.
 import { FLEET_SHIPS, SQUADRONS } from '@xw/fleet';
-import type { CampaignMission } from '@xw/engine';
+import { SHIP_TYPES, UPGRADES, canLearnTalent, canPromote, type CampaignMission } from '@xw/engine';
+import { crewPicker, openWarDeck } from '../campaign';
 import { ask } from '../dialog';
 import { portraitImg } from '../portraits';
 import { autoFleet, autoMission } from './auto';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import * as W from './rules';
-import type { FleetFight, FleetReport, MissionKind, MissionResult, Plan, Purchase, SystemId, War } from './rules';
+import type { Crew, FleetFight, FleetReport, MissionKind, MissionResult, Plan, Purchase, SystemId, War } from './rules';
 
 export interface WarNav {
   fight(f: FleetFight, done: (r: FleetReport) => void): void;
@@ -18,7 +19,7 @@ export interface WarNav {
 const KEY = 'xw-war';
 const seed = () => (Math.random() * 2 ** 31) | 0;
 function load(): War | null {
-  try { const w = JSON.parse(localStorage.getItem(KEY) ?? 'null') as War | null; return w?.v === 2 ? w : null; } catch { return null; }
+  try { return W.restoreWar(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return null; }
 }
 const save = (w: War) => { try { localStorage.setItem(KEY, JSON.stringify(w)); } catch { /* storage unavailable: the war lasts this visit */ } };
 
@@ -29,6 +30,10 @@ const list = (types: string[]) => [...new Set(types)].map((t) => { const n = typ
 let war: War | null = null;
 /** How many log lines were there before the last action: the rest are news. */
 let seen = 0;
+/** Crews the player chose, by mission, until one can no longer fly. */
+let crews: Partial<Record<MissionKind, Crew>> = {};
+const crewOf = (w: War, kind: MissionKind): Crew => { const c = crews[kind]; return c && W.crewStands(w, kind, c) ? c : W.suggestCrew(w, kind); };
+const MISSION_NAME: Record<MissionKind, string> = { spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', defend: 'Defense' };
 
 export function openWar(nav: WarNav) {
   document.getElementById('war')?.remove();
@@ -66,9 +71,44 @@ export function openWar(nav: WarNav) {
     if (play) { close(); nav.fight(f, (r) => after(W.afterFleet(w, f, r))); } else auto(() => W.afterFleet(w, f, autoFleet(f, seed())));
   };
   const fly = (id: SystemId, kind: MissionKind, play: boolean) => {
-    const w = war!, m = W.warMission(w, id, kind);
+    const w = war!, m = W.warMission(w, id, kind, crewOf(w, kind));
     const done = (r: MissionResult) => (kind === 'defend' ? W.afterScramble(w, r) : W.afterMission(w, id, kind, r));
     if (play) { close(); nav.fly(m, (r) => after(done(r))); } else auto(() => done(autoMission(m, seed())));
+  };
+
+  /** Choose who flies a mission, then come back to the map with it still open. */
+  const chooseCrew = (kind: MissionKind) => {
+    const w = war!, c = crewOf(w, kind);
+    crewPicker({
+      title: `${MISSION_NAME[kind]}: who flies?`, ok: 'Confirm crew', roster: w.pilots, hangar: w.squadron.hangar, at: w.turn, seats: c.pilots.length, crew: c.pilots, ships: c.ships,
+      intro: `<p class="hint">Pick ${c.pilots.length} pilots and their ships. This mission suits: ${[...new Set(W.MISSION_HULLS[kind])].map((h) => { const n = W.MISSION_HULLS[kind].filter((x) => x === h).length; return `${n > 1 ? `${n} × ` : ''}${SHIP_TYPES[h].name}`; }).join(', ')}. The Medevac flies too.
+        Pilots fly bombers at 1 lower initiative. A fighter shot down is lost with its gear.</p>`,
+      back: () => {}, done: (pilots, ships) => { crews[kind] = { pilots, ships }; draw(); },
+    });
+  };
+  /** The ship bay: fit fighters, train pilots, buy gear. Everything there is saved into the war as it happens. */
+  const openBay = () => {
+    const keep = (next: War) => { war = next; save(next); };
+    close();
+    openWarDeck(() => {
+      const w = war!;
+      return { roster: w.pilots, squadron: w.squadron, at: w.turn, unit: 'turn', captured: w.prison ? `Held at ${W.SYSTEMS[w.prison.at].name} until turn ${w.prison.until}. Break them out, or take the system.` : '',
+        save: (x) => keep({ ...w, ...(x.roster ? { pilots: x.roster } : {}), ...(x.squadron ? { squadron: { ...w.squadron, hangar: x.squadron.hangar, stock: x.squadron.stock } } : {}) }) };
+    }, {
+      sub: () => `Turn ${war!.turn} of ${W.LAST_TURN} · ${war!.supplies} supplies`,
+      stores: (body, refresh) => {
+        const w = war!;
+        const item = (p: Purchase, name: string, text: string, key: string) => { const c = W.price(w, p); return `<li><button class="choice" data-buy="${key}" ${c === null || c > w.supplies ? 'disabled' : ''}><b>${name} · ${c ?? '–'} supplies</b><span>${text}</span></button></li>`; };
+        body.innerHTML = `<h2>Quartermaster</h2><p class="lead">${w.supplies} supplies · +${W.income(w)} a turn</p>
+          <p class="hint">Gear goes to the armory: fit it at a ship's pad. Buying and fitting take no time.${W.canPlay(w) ? '' : ' The stores are closed until the raiders are answered.'}</p>
+          <h3>Fighters · ${w.squadron.hangar.length} of ${W.MAX_FIGHTERS}</h3><ul class="war-stores">${Object.keys(W.FIGHTERS).map((h) => item({ kind: 'fighter', hull: h }, SHIP_TYPES[h].name, `${w.squadron.hangar.filter((x) => x.hull === h).length} in the hangar`, `fighter:${h}`)).join('')}</ul>
+          <h3>Gear</h3><ul class="war-stores">${W.GEAR.map((g) => item({ kind: 'gear', id: g }, UPGRADES[g].name, `<em>${UPGRADES[g].slot} slot${w.squadron.stock[g] ? ` · ${w.squadron.stock[g]} spare` : ''}.</em> ${UPGRADES[g].text ?? ''}`, `gear:${g}`)).join('')}</ul>`;
+        body.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
+          b.onclick = () => { const [kind, id] = b.dataset.buy!.split(':'); keep(W.buy(w, kind === 'gear' ? { kind, id } : { kind: 'fighter', hull: id })); refresh(); };
+        });
+      },
+      back: () => openWar(nav),
+    });
   };
 
   const mapView = (w: War): MapView => {
@@ -115,7 +155,7 @@ export function openWar(nav: WarNav) {
     const [lo, hi] = [5, 2].map((n) => W.landingOdds(w, id, p, n).chance);
     return `<b>${lo}–${hi}%</b> landing <span class="hint">(ground troops unknown)</span>`;
   };
-  const crewLine = (w: War, kind: MissionKind) => `<span class="war-crew">${W.crewFor(w, kind).map((p) => portraitImg(p, 26)).join('')}<span class="hint">+ medic</span></span>`;
+  const crewLine = (w: War, kind: MissionKind) => `<span class="war-crew">${crewOf(w, kind).pilots.map((id) => portraitImg(w.pilots.find((p) => p.id === id)!, 26)).join('')}<span class="hint">+ medic</span>${btn(`crew-${kind}`, 'Change crew')}</span>`;
   const mission = (w: War, id: SystemId, kind: Exclude<MissionKind, 'defend'>, title: string, lines: string[], done: string | null) => {
     if (done) return `<p class="hint">${title}: ${done}.</p>`;
     if (!W.canFlyMission(w, id, kind)) return W.fightersReady(w) ? '' : `<p class="hint">${title}: the fighters are resting this turn.</p>`;
@@ -158,8 +198,9 @@ export function openWar(nav: WarNav) {
     ${Object.entries(W.BUILD).map(([t, b]) => { const d = FLEET_SHIPS[t], c = W.price(w, { kind: 'build', typeId: t }); return option(d.name, [d.role, `Hull ${d.hull} · command ${d.command} · squadrons ${d.squadron} · ${b.turns} turns to build`], btn(`buy-build-${t}`, `Build · ${b.cost} supplies`, true, c === null || c > w.supplies)); }).join('')}
     <p class="hint">Orders take no time and can be sent from anywhere. A new hull has to wait at Haven until the fleet comes for it.</p>`;
   const pilotsPanel = (w: War) => `<h2>Pilots <small>${W.fightersReady(w) ? 'ready to fly' : 'resting this turn'}</small></h2><ul class="war-pilots">${w.pilots.filter((p) => p.status !== 'lost').map((p) => `<li>${portraitImg(p, 44)}<span><b>${p.name}</b>
-      <small>initiative ${p.initiative} · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</small>
+      <small>initiative ${p.initiative} · ${p.xp} XP${canPromote(p) || canLearnTalent(p) ? ' <b class="good">can train</b>' : ''} · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</small>
       <small class="${p.status === 'captured' ? 'war-warn' : 'hint'}">${p.status === 'captured' ? `Captured: held at ${W.SYSTEMS[w.prison!.at].name} until turn ${w.prison!.until}` : W.fitToFly(w, p) ? 'Fit to fly' : `In sickbay until turn ${p.injuredUntil}`}</small></span></li>`).join('')}</ul>
+    ${btn('bay', 'Go to the ship bay', true)}
     ${w.pilots.some((p) => p.status === 'lost') ? `<p class="hint">Lost: ${w.pilots.filter((p) => p.status === 'lost').map((p) => p.name).join(', ')}.</p>` : ''}
     <p class="hint">The Medevac flies every mission. If someone is shot down, reach their pod in time: rescued pilots spend a turn in sickbay, and pilots still adrift when a mission is lost are captured.</p>`;
   const yourPanel = (w: War, id: SystemId) => {
@@ -188,7 +229,7 @@ export function openWar(nav: WarNav) {
     root.innerHTML = `<header class="war-head"><h1>War map <small class="menu-new">demo</small></h1>
         <div class="war-stats"><span><b>Turn ${w.turn}</b> of ${W.LAST_TURN}</span><span>Supplies <b>${w.supplies}</b> (+${W.income(w)})</span><span>Troops <b>${w.troops}</b></span>
           <span class="hint">Take <b>Blackreef</b> before the Tyrant arrives at the end of turn ${W.LAST_TURN}. Don't lose <b>Haven</b>.</span></div>
-        <div class="war-headbtns"><button class="opt mini" data-act="new-ask">New war</button><button class="opt mini" data-act="back">Main menu</button></div></header>
+        <div class="war-headbtns">${w.result ? '' : '<button class="opt mini war-bay" data-act="bay">Ship bay</button>'}<button class="opt mini" data-act="new-ask">New war</button><button class="opt mini" data-act="back">Main menu</button></div></header>
       <div class="war-stage"></div>
       <aside class="war-side">${tabs}${side}</aside>
       <div class="war-foot">${news.length ? `<ul class="war-news">${news.map(line).join('')}</ul>` : ''}
@@ -205,9 +246,11 @@ export function openWar(nav: WarNav) {
     if (root.classList.contains('war-busy') && a !== 'back') return;
     const w = war!, id = picked;
     if (a === 'back') { close(); nav.back(); }
-    else if (a === 'new' || (a === 'new-ask' && await ask('Start a new war?', 'New war', 'This war will be lost.'))) { war = W.newWar(seed()); seen = 0; picked = 'haven'; save(war); draw(); }
+    else if (a === 'new' || (a === 'new-ask' && await ask('Start a new war?', 'New war', 'This war will be lost.'))) { war = W.newWar(seed()); seen = 0; crews = {}; picked = 'haven'; save(war); draw(); }
     else if (a === 'fight' || a === 'fight-auto') fight(id, a === 'fight');
     else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(w.attack ?? id, kind as MissionKind, how === 'fly'); }
+    else if (a === 'bay') openBay();
+    else if (a.startsWith('crew-')) chooseCrew(a.slice(5) as MissionKind);
     else if (a.startsWith('tab-')) { tab = a.slice(4) as typeof tab; plan = null; draw(); }
     else if (a === 'plan') { plan = W.fullPlan(w); draw(); }
     else if (a === 'plan-cancel') { plan = null; draw(); }

@@ -25,9 +25,13 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 - **Way station raid (troops):** settled by the odds shown until there is a ground game. Success adds 35% to the landing.
 - **Pilots:** the campaign's roster code, with the turn as its mission index. The Medevac flies every mission. Rescued pilots
   sit out a turn; captured ones are held at the system for five turns, and are freed by a jailbreak or by taking it.
-  Experience becomes initiative on its own.
+  The player picks each mission's crew and ships (`Crew`), or takes the suggestion.
+- **Ship bay** (`openWarDeck` in `campaign.ts`): the campaign's command ship, showing the war's squadron through the `Home` interface.
+  Fit gear at the pads, spend experience in the crew quarters, and buy fighters and gear from the quartermaster (`FIGHTERS`, `GEAR`)
+  in the command center. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
+  with plain Kestrels. The requisition limit rises at turn 10.
 - **Shipyard:** two slips at Haven (`BUILD`). Finished ships wait there, help defend it, and join the fleet when it is home.
 - **Raiders** head for Haven, avoiding your fleet where they can. Your fleet defends where it is; the squadron can defend
   another system, then rests a turn; Haven has a home guard. A drawn battle goes to the defender.
 
-Not in the demo: story, gear, choosing who flies, and playable ground battles.
+Not in the demo: story, refits and commanders for capital ships, gear as a mission reward, and playable ground battles.

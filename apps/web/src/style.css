@@ -1095,3 +1095,8 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk { display: block; font-size: 9px; }
 }
 .war-toll { list-style: none; margin: 0; padding: 0; text-align: center; font-size: 15px; line-height: 1.7; }
+
+.war-stores { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.war-stores .choice { width: 100%; }
+.war-headbtns .opt { white-space: nowrap; }
+.war-headbtns .war-bay { border-color: var(--good, #7df0c4); color: var(--good, #7df0c4); }
