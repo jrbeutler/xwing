@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fitGear } from '@xw/engine';
-import { createFleetGame } from '@xw/fleet';
+import { createFleetGame, refitProblem } from '@xw/fleet';
 import { WAR_PLAYERS, autoFleet, autoMission } from '../src/war/auto';
 import * as W from '../src/war/rules';
 import type { FleetReport, War } from '../src/war/rules';
@@ -165,14 +165,14 @@ describe('war map', () => {
   it('refits at Haven: pays once, keeps what is taken off, and carries it into battle', () => {
     const ref = { at: 'fleet', i: 1 } as const;
     let w = W.refit({ ...W.newWar(7), supplies: 9 }, ref, 'systems', 'armor-belt');
-    expect([w.supplies, W.fullHull(w.fleet.ships[1])]).toEqual([6, 6]);
+    expect([w.supplies, W.fullHull(w.fleet.ships[1])]).toEqual([7, 6]);
     expect(W.refit(w, ref, 'gunnery', 'flak-crews')).toBe(w); // a Lancer has no such slot
     expect(W.refit({ ...w, fleet: { ...w.fleet, at: 'relay' } }, ref, 'systems', null).fleet.ships[1].upgrades).toEqual(['armor-belt']);
     // Damage can't outlast the hull it was on, and the belt waits in the stores.
     w.fleet.ships[1].damage = 5;
     const off = W.refit(w, ref, 'systems', null);
-    expect([off.fleet.ships[1].damage, off.stores, off.supplies]).toEqual([4, { 'armor-belt': 1 }, 6]);
-    expect(W.refit(off, ref, 'systems', 'armor-belt')).toMatchObject({ supplies: 6, stores: {} });
+    expect([off.fleet.ships[1].damage, off.stores, off.supplies]).toEqual([4, { 'armor-belt': 1 }, 7]);
+    expect(W.refit(off, ref, 'systems', 'armor-belt')).toMatchObject({ supplies: 7, stores: {} });
     w.fleet.at = 'relay';
     const f = W.fleetFight(w, 'gate', { ...W.fullPlan(w), ships: [1, 2] });
     expect(f.setup.upgrades!.p1).toEqual([['armor-belt'], []]);
@@ -182,9 +182,9 @@ describe('war map', () => {
 
   it('one commander leads, aboard a ship that goes, and outlives the flagship', () => {
     let w = W.assign({ ...W.newWar(7), supplies: 20 }, { at: 'fleet', i: 0 }, 'reth');
-    expect(w.supplies).toBe(14);
+    expect(w.supplies).toBe(15);
     w = W.assign(w, { at: 'fleet', i: 2 }, 'reth');
-    expect([w.supplies, w.fleet.ships.map((x) => x.commander ?? null)]).toEqual([14, [null, null, 'reth']]);
+    expect([w.supplies, w.fleet.ships.map((x) => x.commander ?? null)]).toEqual([15, [null, null, 'reth']]);
     expect(W.assign(w, { at: 'fleet', i: 0 }, 'krell')).toBe(w);
     w.fleet.at = 'relay';
     expect(W.fleetFight(w, 'gate', { ...W.fullPlan(w), ships: [1, 2] }).setup.commanders!.p1).toEqual({ id: 'reth', ship: 1 });
@@ -199,11 +199,51 @@ describe('war map', () => {
     expect(W.restoreWar(old)).toMatchObject({ stores: {}, commanders: [] });
   });
 
+  it('income comes from the systems you hold', () => {
+    const w = atRelay();
+    expect(W.income(w)).toBe(3);
+    w.systems.depot.owner = 'you'; w.systems.gate.owner = 'you';
+    expect(W.income(w)).toBe(6);
+  });
+
+  it('missions pay when won: supplies, fighter gear or a ship upgrade', () => {
+    const w = atRelay(), win = { won: true, losses: 0 }, inc = W.income(w);
+    expect(W.afterMission(w, 'gate', 'spy', win).supplies).toBe(w.supplies + inc + 2);
+    expect(W.afterMission(w, 'gate', 'spy', { won: false, losses: 0 }).supplies).toBe(w.supplies + inc);
+    expect(W.afterMission(w, 'gate', 'strike', win).squadron.stock['shield-booster']).toBe((w.squadron.stock['shield-booster'] ?? 0) + 1);
+    expect(W.afterMission(w, 'gate', 'sabotage', win).stores).toEqual({ 'ion-batteries': 1 });
+  });
+
+  it('a convoy raid pays best, and the next one takes a while to come', () => {
+    const w = atRelay(), m = W.warMission(w, 'gate', 'convoy');
+    expect(m.enemy.filter((e) => e.tags?.includes('target')).map((e) => e.name)).toEqual(['Freighter 1', 'Freighter 2']);
+    let n = W.afterMission(w, 'gate', 'convoy', { won: true, losses: 0 });
+    expect(n.supplies).toBe(w.supplies + W.income(w) + 8);
+    expect(W.canFlyMission(n, 'gate', 'convoy')).toBe(false);
+    n = W.hold(W.hold(n));
+    expect(W.canFlyMission(n, 'gate', 'convoy')).toBe(true);
+  });
+
+  it('wrecks are salvaged, even from a battle you lost', () => {
+    const w = atRelay();
+    expect(W.afterFleet(w, W.fleetFight(w, 'gate'), report(w, 'gate', { won: false })).supplies).toBe(w.supplies + W.income(w) + W.SALVAGE.marauder);
+    expect(W.afterFleet(w, W.fleetFight(w, 'gate'), report(w, 'gate', { won: false, theirs: [false] })).supplies).toBe(w.supplies + W.income(w));
+  });
+
+  it('the enemy refits as the war goes on, with upgrades its ships can carry', () => {
+    const fight = (turn: number) => W.fleetFight(atRelay((n) => { n.turn = turn; n.fleet.at = 'gate'; }), 'blackreef').setup;
+    expect([1, 5, 9].map((t) => fight(t).upgrades!.p2.map((u) => u.length))).toEqual([[0, 0, 0, 0], [1, 1, 1, 0], [2, 2, 2, 0]]);
+    expect([fight(1).commanders!.p2, fight(5).commanders!.p2]).toEqual([null, { id: 'krell', ship: 0 }]);
+    const s = fight(9);
+    s.fleets.p2.forEach((t, i) => expect(refitProblem(t, s.upgrades!.p2[i])).toBeNull());
+    expect(() => createFleetGame({ ...s, seed: 1, players: WAR_PLAYERS })).not.toThrow();
+  });
+
   it('auto-resolves real battles and missions', () => {
     const w = atRelay();
     const r = autoFleet(W.fleetFight(w, 'gate'), 5);
     expect(r.mine).toHaveLength(3);
     expect(autoMission(W.warMission(w, 'gate', 'strike'), 5)).toHaveProperty('won');
-    for (const k of ['spy', 'sabotage', 'rescue', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
+    for (const k of ['spy', 'sabotage', 'rescue', 'convoy', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
   }, 30000);
 });

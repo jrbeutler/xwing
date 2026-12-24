@@ -20,12 +20,12 @@ export const ALERT_TEXT = [
   'An extra Cutter and a bomber squadron, and you must place your ships first.',
 ] as const;
 
-export interface SystemDef { id: SystemId; name: string; role: string; gives: string; x: number; y: number; links: SystemId[] }
+export interface SystemDef { id: SystemId; name: string; role: string; gives: string; /** Supplies a turn while you hold it. */ pays?: number; x: number; y: number; links: SystemId[] }
 export const SYSTEMS: Record<SystemId, SystemDef> = {
   haven: { id: 'haven', name: 'Haven', role: 'Home shipyard', gives: 'The shipyard. Cheap repairs, new squadrons and troops. If it falls, the war is lost.', x: 90, y: 200, links: ['relay', 'depot'] },
   relay: { id: 'relay', name: 'Orrin Relay', role: 'Listening post', gives: 'Shows where the raiders go next.', x: 270, y: 90, links: ['haven', 'gate'] },
-  depot: { id: 'depot', name: 'Kessa Depot', role: 'Supply depot', gives: '+2 supplies every turn.', x: 270, y: 310, links: ['haven', 'gate'] },
-  gate: { id: 'gate', name: 'Marrow Gate', role: 'Jump gate', gives: 'The only way to Blackreef. +1 supply every turn.', x: 460, y: 200, links: ['relay', 'depot', 'blackreef'] },
+  depot: { id: 'depot', name: 'Kessa Depot', role: 'Supply depot', gives: 'Their supply depot.', pays: 2, x: 270, y: 310, links: ['haven', 'gate'] },
+  gate: { id: 'gate', name: 'Marrow Gate', role: 'Jump gate', gives: 'The only way to Blackreef.', pays: 1, x: 460, y: 200, links: ['relay', 'depot', 'blackreef'] },
   blackreef: { id: 'blackreef', name: 'Blackreef', role: 'Syndicate forward base', gives: 'Take it before the Tyrant arrives and you win the war.', x: 630, y: 200, links: ['gate'] },
 };
 export const SYSTEM_IDS = Object.keys(SYSTEMS) as SystemId[];
@@ -66,6 +66,8 @@ export interface War {
   squadron: Squadron;
   /** Captured pilots are held here until the end of this turn: break them out, or take the system. */
   prison: { at: SystemId; until: number } | null;
+  /** The first turn another supply convoy can be raided. */
+  convoyOn: number;
   /** The first turn the fighters can fly again. */
   readyOn: number;
   systems: Record<SystemId, WarSystem>;
@@ -105,7 +107,7 @@ export function startingSquadron(): Squadron {
 /** A saved war, brought up to date: wars from before the hangar get the starting one. Null if it can't be used. */
 export function restoreWar(x: unknown): War | null {
   const w = x as (Omit<War, 'v'> & { v: number }) | null;
-  const old = { stores: {}, commanders: [] };
+  const old = { stores: {}, commanders: [], convoyOn: 1 };
   return w?.v === 3 ? { ...old, ...w } as War : w?.v === 2 ? { ...old, ...w, v: 3, squadron: startingSquadron() } : null;
 }
 
@@ -116,7 +118,7 @@ export function newWar(seed: number): War {
   const w: War = {
     v: 3, rng: seed || 1, turn: 1,
     fleet: { at: 'haven', ships: [{ typeId: 'warden', damage: 0 }, { typeId: 'lancer', damage: 0 }, { typeId: 'lancer', damage: 0 }], squadrons: ['kestrelSq', 'javelinSq', 'anvilSq'] },
-    troops: 5, supplies: 8, readyOn: 1, yard: [], reserve: [], stores: {}, commanders: [], pilots: crew.roster, recruited: crew.recruited, squadron: startingSquadron(), prison: null,
+    troops: 5, supplies: 8, readyOn: 1, convoyOn: 1, yard: [], reserve: [], stores: {}, commanders: [], pilots: crew.roster, recruited: crew.recruited, squadron: startingSquadron(), prison: null,
     systems: {
       haven: sys('you'), relay: sys('you'),
       depot: sys('enemy', { ships: ['cutter'], squadrons: ['waspSq', 'waspSq'], garrison: 2 }),
@@ -176,20 +178,35 @@ export const planProblem = (w: War, p: Plan): string | null => !p.ships.length ?
 // ---- the fleet battle ----
 /** Where an enemy ship or squadron in a battle comes from: only the standing defense and the raiders remember losses. */
 type From = 'garrison' | 'raiders' | 'alert';
-interface Unit { typeId: string; from: From }
+interface Unit { typeId: string; from: From; upgrades?: string[]; commander?: string }
 export interface Defense { ships: Unit[]; squadrons: Unit[]; raiders: boolean }
+
+/** The Syndicate refits its ships as the war goes on: one upgrade each from the first of these turns, two from the second. */
+export const REFIT_TURNS = [5, 9];
+const ENEMY_FIT: Record<string, string[]> = { cutter: ['siege-missiles', 'master-gunner'], marauder: ['ion-batteries', 'master-gunner'] };
+/** An enemy ship as it fights now. Ships called out by an alert come as they are. */
+const enemyShip = (w: War, from: From) => (typeId: string): Unit => {
+  const upgrades = from === 'alert' ? [] : (ENEMY_FIT[typeId] ?? []).slice(0, REFIT_TURNS.filter((t) => w.turn >= t).length);
+  return { typeId, from, ...(upgrades.length ? { upgrades } : {}) };
+};
+/** Blackreef's fleet is led from its biggest ship once the refits begin. */
+const ENEMY_LEADER = 'krell';
 
 /** Everything the enemy would fight with if you attacked this system now. */
 export function defenseOf(w: War, id: SystemId, approach: Approach = 'direct'): Defense {
   const s = w.systems[id], r = w.raiders;
   const from = (f: From) => (typeId: string): Unit => ({ typeId, from: f });
-  let ships = s.ships.map(from('garrison')), squadrons = s.squadrons.map(from('garrison'));
+  let ships = s.ships.map(enemyShip(w, 'garrison')), squadrons = s.squadrons.map(from('garrison'));
   if (s.alert === 0) { if (ships.length > 1) ships = ships.slice(0, -1); else squadrons = squadrons.slice(0, -1); }
   // A defense that was beaten in orbit has nothing left to call out.
   if (s.alert >= 2 && ships.length) ships.push({ typeId: 'cutter', from: 'alert' });
   if (s.alert >= 3 && ships.length) squadrons.push({ typeId: 'hammerSq', from: 'alert' });
   const near = !!r && approach !== 'feint' && (r.at === id || (!s.cut && SYSTEMS[id].links.includes(r.at)));
-  if (near) { ships.push(...r!.ships.map(from('raiders'))); squadrons.push(...r!.squadrons.map(from('raiders'))); }
+  if (near) { ships.push(...r!.ships.map(enemyShip(w, 'raiders'))); squadrons.push(...r!.squadrons.map(from('raiders'))); }
+  if (id === 'blackreef' && w.turn >= REFIT_TURNS[0]) {
+    const flag = ships.filter((x) => x.from === 'garrison').sort((a, b) => hullOf(b.typeId) - hullOf(a.typeId))[0];
+    if (flag) flag.commander = ENEMY_LEADER;
+  }
   return { ships, squadrons, raiders: near };
 }
 
@@ -200,13 +217,14 @@ export function fleetFight(w: War, id: SystemId, chosen?: Plan): FleetFight {
   const defending = w.attack === id, here = w.fleet.at === id;
   const r = w.raiders;
   const enemy: Defense = defending
-    ? { ships: r!.ships.map((typeId) => ({ typeId, from: 'raiders' as const })), squadrons: r!.squadrons.map((typeId) => ({ typeId, from: 'raiders' as const })), raiders: true }
+    ? { ships: r!.ships.map(enemyShip(w, 'raiders')), squadrons: r!.squadrons.map((typeId) => ({ typeId, from: 'raiders' as const })), raiders: true }
     : defenseOf(w, id, chosen?.approach);
   const plan = !defending && chosen ? chosen : fullPlan(w);
   const guard = defending && !here;
   const mine: { ships: WarShip[]; squadrons: string[] } = guard ? { ships: [{ typeId: 'warden', damage: 0 }, { typeId: 'lancer', damage: 0 }, ...w.reserve], squadrons: ['kestrelSq', 'javelinSq'] }
     : { ships: plan.ships.map((i) => w.fleet.ships[i]), squadrons: plan.squadrons.map((i) => w.fleet.squadrons[i]) };
   const flagship = mine.ships.findIndex((x) => x.commander);
+  const led = enemy.ships.findIndex((x) => x.commander);
   const s = w.systems[id], alert = s.alert;
   // Sabotage cripples the biggest ship of the standing defense.
   const hulls = enemy.ships.map((x) => (x.from === 'garrison' ? hullOf(x.typeId) : 0)), big = hulls.indexOf(Math.max(...hulls));
@@ -219,8 +237,8 @@ export function fleetFight(w: War, id: SystemId, chosen?: Plan): FleetFight {
       fleets: { p1: mine.ships.map((x) => x.typeId), p2: enemy.ships.map((x) => x.typeId) },
       squadrons: { p1: [...mine.squadrons], p2: enemy.squadrons.map((x) => x.typeId) },
       damage: { p1: mine.ships.map((x) => x.damage), p2: hulls.map((h, i) => (crippled && i === big ? Math.floor(h / 2) : 0)) },
-      upgrades: { p1: mine.ships.map((x) => [...(x.upgrades ?? [])]), p2: enemy.ships.map(() => []) },
-      commanders: { p1: flagship < 0 ? null : { id: mine.ships[flagship].commander!, ship: flagship }, p2: null },
+      upgrades: { p1: mine.ships.map((x) => [...(x.upgrades ?? [])]), p2: enemy.ships.map((x) => [...(x.upgrades ?? [])]) },
+      commanders: { p1: flagship < 0 ? null : { id: mine.ships[flagship].commander!, ship: flagship }, p2: led < 0 ? null : { id: enemy.ships[led].commander!, ship: led } },
       obstacles: true, deploy: true,
       ...(defending || !first ? {} : { deployFirst: first }),
     },
@@ -244,7 +262,12 @@ export function fleetReport(s: FleetState, withdrew = false): FleetReport {
   };
 }
 
+/** Supplies stripped from each enemy capital ship destroyed, win or lose. */
+export const SALVAGE: Record<string, number> = { cutter: 1, marauder: 2, tyrant: 5 };
+
 function takeLosses(w: War, f: FleetFight, r: FleetReport) {
+  const scrap = f.enemy.ships.reduce((n, u, i) => n + (r.theirs[i] ? SALVAGE[u.typeId] ?? 0 : 0), 0);
+  if (scrap) { w.supplies += scrap; note(w, `Salvage from their wrecks: +${scrap} ${scrap === 1 ? 'supply' : 'supplies'}.`, true); }
   const led = leader(w);
   if (f.kind !== 'guard') {
     const { ships, squadrons, approach } = f.plan;
@@ -347,18 +370,40 @@ function fall(w: War, id: SystemId) {
 }
 
 // ---- the squadron's missions ----
-export type MissionKind = 'spy' | 'strike' | 'sabotage' | 'rescue' | 'defend';
+export type MissionKind = 'spy' | 'strike' | 'sabotage' | 'rescue' | 'convoy' | 'defend';
 /** The hulls each mission is flown in; the medic always comes too. */
 export const MISSION_HULLS: Record<MissionKind, string[]> = {
   spy: ['javelin', 'javelin', 'kestrel'], strike: ['kestrel', 'kestrel', 'javelin', 'anvil'], sabotage: ['kestrel', 'anvil', 'anvil', 'javelin'],
-  rescue: ['kestrel', 'kestrel', 'javelin', 'kestrel'], defend: ['kestrel', 'kestrel', 'javelin', 'anvil'],
+  rescue: ['kestrel', 'kestrel', 'javelin', 'kestrel'], convoy: ['kestrel', 'javelin', 'javelin', 'anvil'], defend: ['kestrel', 'kestrel', 'javelin', 'anvil'],
 };
+/** What winning a mission brings home: supplies, a part for the fighters, or an upgrade for a capital ship. */
+export interface Reward { supplies?: number; gear?: string; fit?: string }
+const LOOT: Partial<Record<SystemId, Partial<Record<MissionKind, Reward>>>> = {
+  depot: { strike: { gear: 'concussion-missiles' }, sabotage: { fit: 'damage-control-chief' } },
+  gate: { strike: { gear: 'shield-booster' }, sabotage: { fit: 'ion-batteries' } },
+  blackreef: { strike: { gear: 'proton-torpedoes' }, sabotage: { fit: 'master-gunner' } },
+};
+const PAY: Partial<Record<MissionKind, Reward>> = { spy: { supplies: 2 }, strike: { supplies: 2 }, sabotage: { supplies: 2 }, convoy: { supplies: 8 }, defend: { supplies: 2 } };
+/** Fixed for each system and mission, so it can be shown before flying. A jailbreak's reward is the pilots. */
+export const rewardOf = (id: SystemId, kind: MissionKind): Reward | null => LOOT[id]?.[kind] ?? PAY[kind] ?? null;
+export const rewardText = (x: Reward) => x.supplies ? `+${x.supplies} supplies` : x.gear ? `${UPGRADES[x.gear].name} (fighter gear)` : `${FLEET_UPGRADES[x.fit!].name} (for a capital ship)`;
+function payOut(w: War, id: SystemId, kind: MissionKind) {
+  const x = rewardOf(id, kind);
+  if (!x) return;
+  if (x.supplies) w.supplies += x.supplies;
+  if (x.gear) Object.assign(w.squadron, applyGrant(w.squadron, { upgrades: [x.gear], note: '' }, w.turn));
+  if (x.fit) store(w, x.fit, 1);
+  note(w, `Brought home: ${rewardText(x)}.`, true);
+}
+/** Turns between convoys worth raiding. */
+export const CONVOY_EVERY = 3;
+
 /** How far the mission reaches: spies slip past one more system than the rest. */
 const jumps = (a: SystemId, b: SystemId) => { const d: Partial<Record<SystemId, number>> = { [a]: 0 }; const q = [a]; for (const x of q) for (const y of SYSTEMS[x].links) if (d[y] === undefined) { d[y] = d[x]! + 1; q.push(y); } return d[b]!; };
 export function canFlyMission(w: War, id: SystemId, kind: Exclude<MissionKind, 'defend'>): boolean {
   const s = w.systems[id];
   if (!canPlay(w) || !fightersReady(w) || s.owner !== 'enemy' || jumps(w.fleet.at, id) > (kind === 'spy' ? 2 : 1)) return false;
-  return kind === 'spy' ? !s.spied : kind === 'strike' ? !s.struck : kind === 'sabotage' ? !s.sabotaged && s.ships.length > 0 : w.prison?.at === id;
+  return kind === 'spy' ? !s.spied : kind === 'strike' ? !s.struck : kind === 'sabotage' ? !s.sabotaged && s.ships.length > 0 : kind === 'convoy' ? w.turn >= w.convoyOn : w.prison?.at === id;
 }
 /** Who flies it: the officer, then the best pilots fit to fly. */
 export const crewFor = (w: War, kind: MissionKind): RosterPilot[] => defaultCrew(w.pilots, w.turn, MISSION_HULLS[kind].length).map((id) => w.pilots.find((p) => p.id === id)!);
@@ -374,6 +419,12 @@ export function suggestCrew(w: War, kind: MissionKind): Crew {
 /** Whether a crew chosen earlier can still fly. */
 export const crewStands = (w: War, kind: MissionKind, c: Crew) => c.pilots.length === suggestCrew(w, kind).pilots.length && c.ships.length === c.pilots.length
   && c.pilots.every((id) => w.pilots.some((p) => p.id === id && canFly(p, w.turn))) && c.ships.every((id) => w.squadron.hangar.some((h) => h.id === id));
+
+/** A strike on two freighters: the last escort becomes the second. */
+const convoyRaid = (m: CampaignMission): CampaignMission => ({
+  ...m, objectives: m.objectives.map((o) => ({ ...o, label: 'Destroy both freighters' })),
+  enemy: m.enemy.map((e, i) => (i === m.enemy.length - 1 ? { ...e, name: 'Freighter 2', tags: ['target'] } : e)),
+});
 
 export function warMission(w: War, id: SystemId, kind: MissionKind, crew: Crew = suggestCrew(w, kind)): CampaignMission {
   const name = SYSTEMS[id].name, warned = w.systems[id].alert >= 2;
@@ -391,6 +442,8 @@ export function warMission(w: War, id: SystemId, kind: MissionKind, crew: Crew =
       briefing: [`A munitions ship is loading the biggest warship at ${name}. Blow it up alongside and the warship goes into battle at half hull.`, medic] })
     : kind === 'rescue' ? rescue({ ...base(`Jailbreak at ${name}`),
       briefing: [`${listed(held(w).map((p) => p.name)) || 'Our pilots'}: held aboard a prison barge at ${name}. Destroy its guards and the barge surrenders.`, medic] })
+    : kind === 'convoy' ? convoyRaid(strike({ ...base(`Convoy off ${name}`), enemy: [...guards, 'wayfarer'], target: { hull: 'wayfarer', name: 'Freighter 1' },
+      briefing: [`Two Syndicate freighters are running supplies past ${name}. Destroy both, and what spills out is ours.`, medic] }))
     : defend({ ...base(`Hold ${name}`), enemy: ['wasp', 'javelin', 'wasp', 'bulwark'], rounds: 8,
       briefing: [`The fleet can't reach ${name} in time. Hold the raiders off until the end of round 8 and they will turn back.`, medic] });
   return { ...m, player: withMedic(crewShips(m.player, m.player.map((_, i) => i), crew.pilots.map((x) => w.pilots.find((p) => p.id === x)!), new Map(crew.pilots.map((x, i) => [x, w.squadron.hangar.find((h) => h.id === crew.ships[i])!]))), m.table!) };
@@ -454,10 +507,15 @@ export function afterMission(w: War, id: SystemId, kind: Exclude<MissionKind, 'd
       if (r.won) s.crippled = true;
       if (!clean) raise(n, id, 1);
       note(n, r.won ? `The biggest ship at ${name} is crippled${clean ? '. They think it was an accident.' : ', but the alarm went up.'}` : `The sabotage at ${name} failed, and it has been warned.`, r.won);
+    } else if (kind === 'convoy') {
+      n.convoyOn = n.turn + CONVOY_EVERY;
+      if (!clean) raise(n, id, 1);
+      note(n, r.won ? `The convoy off ${name} is ours${clean ? '.' : ', but the alarm went up.'}` : `The convoy off ${name} got through, and the system has been warned.`, r.won);
     } else {
       if (r.won) freePilots(n); else note(n, `The jailbreak at ${name} failed.`, false);
       raise(n, id, 1);
     }
+    if (r.won) payOut(n, id, kind);
     debrief(n, id, r);
     enemyTurn(n);
   });
@@ -516,7 +574,9 @@ export function buy(w: War, p: Purchase): War {
     } else n.troops++;
   });
 }
-export const income = (w: War) => 3 + (w.systems.depot.owner === 'you' ? 2 : 0) + (w.systems.gate.owner === 'you' ? 1 : 0);
+/** Supplies at the end of each turn: Haven's own, and what the systems you hold pay. */
+export const BASE_INCOME = 3;
+export const income = (w: War) => SYSTEM_IDS.reduce((n, id) => n + (w.systems[id].owner === 'you' ? SYSTEMS[id].pays ?? 0 : 0), BASE_INCOME);
 
 // ---- the shipyard: refits and commanders ----
 export const shipAt = (w: War, ref: ShipRef): WarShip | undefined => (ref.at === 'fleet' ? w.fleet.ships : w.reserve)[ref.i];
@@ -525,8 +585,8 @@ export const leader = (w: War) => [...w.fleet.ships, ...w.reserve].find((x) => x
 /** Whether the ship is in the dock: refits are done at Haven only, and not in the middle of an attack. */
 export const inDock = (w: War, ref: ShipRef) => canPlay(w) && !!shipAt(w, ref) && (ref.at === 'reserve' || atHome(w));
 /** Supplies for an upgrade (none if there is one in the stores) or a commander (none once they have joined). */
-export const refitCost = (w: War, id: string) => (w.stores[id] ? 0 : Math.ceil(FLEET_UPGRADES[id].points / 2));
-export const commanderCost = (w: War, id: string) => (w.commanders.includes(id) ? 0 : Math.ceil(COMMANDERS[id].points / 3));
+export const refitCost = (w: War, id: string) => (w.stores[id] ? 0 : Math.ceil(FLEET_UPGRADES[id].points / 3));
+export const commanderCost = (w: War, id: string) => (w.commanders.includes(id) ? 0 : Math.ceil(COMMANDERS[id].points / 4));
 
 const store = (w: War, id: string, by: number) => { w.stores[id] = (w.stores[id] ?? 0) + by; if (!w.stores[id]) delete w.stores[id]; };
 /** Put an upgrade in its slot, or empty the slot (`id` null). What was there goes to the stores. Takes no time. */
@@ -595,7 +655,7 @@ export function afterScramble(w: War, r: MissionResult): War {
     const id = n.attack!;
     n.readyOn = n.turn + 2;
     debrief(n, id, r);
-    if (r.won) { note(n, `Your squadron held ${SYSTEMS[id].name}. The fighters need a turn to rest.`, true); driveBack(n); } else fall(n, id);
+    if (r.won) { note(n, `Your squadron held ${SYSTEMS[id].name}. The fighters need a turn to rest.`, true); payOut(n, id, 'defend'); driveBack(n); } else fall(n, id);
     endTurn(n);
   });
 }
@@ -616,6 +676,7 @@ function endTurn(w: War) {
   }
   w.supplies += income(w);
   w.turn++;
+  if (REFIT_TURNS.includes(w.turn)) note(w, w.turn === REFIT_TURNS[0] ? 'The Syndicate is refitting its warships: each now carries an upgrade, and a commander has reached Blackreef.' : 'The Syndicate\'s warships now carry two upgrades each.', false);
   for (const b of w.yard.filter((x) => x.ready <= w.turn)) { w.reserve.push({ typeId: b.typeId, damage: 0 }); note(w, `A new ${FLEET_SHIPS[b.typeId].name} is ready at Haven.`, true); }
   w.yard = w.yard.filter((x) => x.ready > w.turn);
   if (atHome(w)) while (w.reserve.length && w.fleet.ships.length < MAX_SHIPS) w.fleet.ships.push(w.reserve.shift()!);

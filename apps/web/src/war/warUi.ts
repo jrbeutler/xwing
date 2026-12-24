@@ -38,7 +38,7 @@ let seen = 0;
 let crews: Partial<Record<MissionKind, Crew>> = {};
 const crewOf = (w: War, kind: MissionKind): Crew => { const c = crews[kind]; return c && W.crewStands(w, kind, c) ? c : W.suggestCrew(w, kind); };
 const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Hangar', pilots: 'Pilots', shipyard: 'Shipyard' };
-const MISSION_NAME: Record<MissionKind, string> = { spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', defend: 'Defense' };
+const MISSION_NAME: Record<MissionKind, string> = { spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', convoy: 'Convoy raid', defend: 'Defense' };
 
 /** Where the war in progress stands, for the main menu; null if there is none. */
 export function warStatus(): string | null {
@@ -172,7 +172,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
         const fighters = s.owner === 'you' ? '' : intel === 2 ? list(s.squadrons) : intel ? `${s.squadrons.length} squadron${s.squadrons.length === 1 ? '' : 's'}, type unknown` : 'No reports';
         const marks = [s.cut && 'Relays down', s.crippled && 'Ship crippled', s.foothold && 'Way station held', w.prison?.at === id && 'Pilots held here'].filter(Boolean).join(' · ');
         return { id, x: d.x, y: d.y, owner: s.owner, known: intel > 0, picked: id === picked, near: W.reachable(w, id), hit: w.attack === id, groups,
-          label: `<b>${d.name}</b><span class="a${s.owner === 'you' || !intel ? 1 : s.alert}">${s.owner === 'you' ? d.role : intel ? W.ALERT_NAME[s.alert] : 'Unknown'}</span>${fighters ? `<small>${fighters}</small>` : ''}${marks ? `<small class="mk">${marks}</small>` : ''}` };
+          label: `<b>${d.name}</b><span class="a${s.owner === 'you' || !intel ? 1 : s.alert}">${s.owner === 'you' ? d.role : intel ? W.ALERT_NAME[s.alert] : 'Unknown'}</span>${d.pays ? `<small class="pay">+${d.pays} a turn</small>` : ''}${fighters ? `<small>${fighters}</small>` : ''}${marks ? `<small class="mk">${marks}</small>` : ''}` };
       }),
     };
   };
@@ -189,7 +189,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     const intel = W.intelOf(w, id), s = w.systems[id];
     if (!intel) return '<p>Nobody has looked. Send spies, or move closer.</p>';
     const d = W.defenseOf(w, id, plan?.approach), from = (f: string) => (f === 'raiders' ? ' <span class="war-warn">raiders</span>' : f === 'alert' ? ' <span class="hint">on alert</span>' : '');
-    const ships = d.ships.map((x) => { const h = FLEET_SHIPS[x.typeId].hull; return `<li><span>${nameOf(x.typeId)}${from(x.from)}</span>${pips(h, h)}</li>`; }).join('');
+    const ships = d.ships.map((x) => { const h = FLEET_SHIPS[x.typeId].hull; const own = intel === 2 ? fitted(x) : ''; return `<li><span>${nameOf(x.typeId)}${from(x.from)}${own}</span>${pips(h, h)}</li>`; }).join('');
     const sq = intel === 2 ? d.squadrons.map((x) => { const q = SQUADRONS[x.typeId]; return `<li><span>${q.name}${from(x.from)}</span><small>hull ${q.hull} · speed ${q.speed} · fighters ${dice(q.antiSquadron)} ships ${dice(q.battery)}</small></li>`; }).join('')
       : `<li><span>${d.squadrons.length} squadron${d.squadrons.length === 1 ? '' : 's'}</span><small>type unknown</small></li>`;
     return `<ul class="war-units">${ships}${sq}<li><span>Ground troops</span><small>${intel === 2 ? `${s.garrison} companies` : 'unknown'}</small></li></ul>
@@ -205,10 +205,11 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const mission = (w: War, id: SystemId, kind: Exclude<MissionKind, 'defend'>, title: string, lines: string[], done: string | null) => {
     if (done) return `<p class="hint">${title}: ${done}.</p>`;
     if (!W.canFlyMission(w, id, kind)) return W.fightersReady(w) ? '' : `<p class="hint">${title}: the fighters are resting this turn.</p>`;
-    return option(title, lines, btn(`fly-${kind}`, 'Fly it', true) + btn(`auto-${kind}`, 'Auto-resolve') + crewLine(w, kind));
+    const pay = W.rewardOf(id, kind);
+    return option(title, [...lines, ...(pay ? [`<span class="war-pay">Reward: ${W.rewardText(pay)}</span>`] : [])], btn(`fly-${kind}`, 'Fly it', true) + btn(`auto-${kind}`, 'Auto-resolve') + crewLine(w, kind));
   };
   /** What a ship carries into battle: its commander and upgrades. */
-  const fitted = (x: W.WarShip) => { const g = [...(x.commander ? [`★ ${COMMANDERS[x.commander].name}`] : []), ...(x.upgrades ?? []).map((u) => FLEET_UPGRADES[u].name)]; return g.length ? `<small class="yd-fit">${g.join(', ')}</small>` : ''; };
+  const fitted = (x: Pick<W.WarShip, 'commander' | 'upgrades'>) => { const g = [...(x.commander ? [`★ ${COMMANDERS[x.commander].name}`] : []), ...(x.upgrades ?? []).map((u) => FLEET_UPGRADES[u].name)]; return g.length ? `<small class="yd-fit">${g.join(', ')}</small>` : ''; };
   const planPanel = (w: War, id: SystemId, p: Plan) => {
     const check = (what: string, i: number, on: boolean, label: string) => `<button class="war-pick ${on ? 'on' : ''}" aria-pressed="${on}" data-act="plan-${what}-${i}">${label}</button>`;
     const bad = W.planProblem(w, p);
@@ -219,22 +220,25 @@ export function openWar(nav: WarNav, start: WarPlace) {
       <div class="war-opt"><b>They will have</b>${forces(w, id)}</div>
       ${bad ? `<p class="war-warn">${bad}</p>` : ''}<div class="war-btns">${btn('fight', 'Launch the attack', true, !!bad)}${btn('fight-auto', 'Auto-resolve', false, !!bad)}${btn('plan-cancel', 'Back')}</div>`;
   };
+  /** What holding a system is worth, so it can be weighed before attacking. */
+  const worth = (id: SystemId) => { const d = W.SYSTEMS[id]; return `<p>${d.gives}${d.pays ? ` <span class="war-pay">Pays +${d.pays} ${d.pays === 1 ? 'supply' : 'supplies'} a turn to whoever holds it.</span>` : ''}</p>`; };
   const enemyPanel = (w: War, id: SystemId) => {
     const s = w.systems[id], near = W.reachable(w, id), intel = W.intelOf(w, id);
     if (plan) return planPanel(w, id, plan);
     const jail = w.prison?.at === id ? mission(w, id, 'rescue', 'Break out the prisoners', [`${W.listed(W.held(w).map((p) => p.name))}: gone for good after turn ${w.prison.until}.`, 'Taking the system frees them too.'], null) || `<p class="war-warn">${W.listed(W.held(w).map((p) => p.name))} held here until turn ${w.prison.until}.</p>` : '';
-    return `${intel ? `<p class="war-level a${s.alert}"><b>${W.ALERT_NAME[s.alert]}.</b> ${W.ALERT_TEXT[s.alert]}</p>` : ''}${forces(w, id)}${jail}
-      ${near ? (W.needsBattle(w, id) ? option('Attack with the fleet', [`Win: your troops land. ${landing(w, id)}`, 'Lose: its alert rises, and your ships keep their damage.'], btn('plan', 'Plan the attack', true))
+    return `${intel ? `<p class="war-level a${s.alert}"><b>${W.ALERT_NAME[s.alert]}.</b> ${W.ALERT_TEXT[s.alert]}</p>` : ''}${worth(id)}${forces(w, id)}${jail}
+      ${near ? (W.needsBattle(w, id) ? option('Attack with the fleet', [`Win: your troops land. ${landing(w, id)}`, 'Lose: its alert rises, and your ships keep their damage.', `<span class="war-pay">Salvage for each ship destroyed: Cutter +${W.SALVAGE.cutter}, Marauder +${W.SALVAGE.marauder}.</span>`], btn('plan', 'Plan the attack', true))
         : option('Land the troops', ['Its orbit is undefended.', landing(w, id), 'Fail: you lose a third of your companies.'], btn('land', 'Land', true, !w.troops))) : ''}
       ${mission(w, id, 'spy', 'Spy flight', ['Win: see every fighter and company for 4 turns, +20% landing, and they place their ships first.', 'Lose, or leave a pilot behind: its alert rises.'], s.spied ? (intel === 2 ? 'done, the report is above' : 'done, and out of date') : null)}
       ${mission(w, id, 'sabotage', 'Sabotage', ['Win: its biggest ship starts the battle at half hull.', 'Lose, or leave a pilot behind: its alert rises.'], s.sabotaged ? (s.crippled ? 'done, its biggest ship is crippled' : 'done, and it failed') : null)}
       ${mission(w, id, 'strike', 'Strike the relays', ['Win: raiders next door can\'t reinforce it, and its alert drops.', 'Lose, or leave a pilot behind: its alert <b>rises</b> instead.'], s.struck ? (s.cut ? 'done, its calls for help are cut off' : 'done, and it failed') : null)}
+      ${mission(w, id, 'convoy', 'Raid a supply convoy', ['Win: destroy both freighters and take their cargo.', 'Lose, or leave a pilot behind: its alert rises.'], w.turn < w.convoyOn ? `the next one runs on turn ${w.convoyOn}` : null)}
       ${s.raided ? `<p class="hint">Way station raid: done${s.foothold ? ', you hold it (+35% landing)' : ', and it failed'}.</p>`
         : near ? (() => { const o = W.raidOdds(w, id); return option('Troops take the way station', [`<b>${o.clean}%</b> unseen: +35% landing, and its alert drops.`, `<b>${o.seen}%</b> seen: +35% landing, but its alert rises.`, `<b>${o.fail}%</b> beaten: lose a company, and its alert rises.`], btn('raid', 'Send them', true, !w.troops)); })() : ''}
-      <p class="hint">${near ? 'Each choice takes the whole turn. Each mission can be tried once here.' : 'Too far for the fleet. Spies can reach two systems away; everything else needs you next door.'}</p>`;
+      <p class="hint">${near ? 'Each choice takes the whole turn. Each mission can be tried once here; convoys run every few turns.' : 'Too far for the fleet. Spies can reach two systems away; everything else needs you next door.'}</p>`;
   };
   const yourPanel = (w: War, id: SystemId) => {
-    const gives = `<p>${W.SYSTEMS[id].gives}</p>`;
+    const gives = worth(id);
     if (w.fleet.at === id) return `${gives}${option('Hold here', ['End the turn without moving. Your fleet defends this system.'], btn('hold', 'End turn', true))}<p class="hint">To act, pick a system joined to this one.</p>`;
     return gives + (W.reachable(w, id) ? option('Move the fleet here', ['Takes the turn. Your fleet defends the system it is at.'], btn('move', 'Move', true)) : '<p class="hint">Out of reach this turn: the fleet moves one system at a time.</p>');
   };
