@@ -8,9 +8,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SHIP_TYPES, type HangarShip } from '@xw/engine';
+import { cleanPass } from './cleanPass';
 import { buildShip } from './visuals';
 import { shipModelsReady } from './shipAsset';
 import { DeckLife, type DeckCrew, type HangarFloor, type RoomSlots } from './deckLife';
@@ -22,14 +22,15 @@ const TEAM = 0x57c7ff;
 export type { DeckCrew, DeckPerson } from './deckLife';
 /** What the ship shows: its header, the squadron's ships, the count on each room's tag, and who is aboard (the crew quarters'
  *  pilots and the med bay's patients; absent: the rooms keep whoever they showed). */
-export interface DeckView { title: string; sub: string; /** What the way out is called (default: Menu). */ back?: string; ships: HangarShip[]; badges: Partial<Record<Exclude<Room, 'bay'>, string>>; crew?: DeckCrew }
+export interface DeckView { title: string; sub: string; /** Another name for the command center's window. */ cmdName?: string; ships: HangarShip[]; badges: Partial<Record<Exclude<Room, 'bay'>, string>>; crew?: DeckCrew }
 /** The rooms' menus (filled by the campaign), and the way off the ship. */
 export interface DeckMenus {
   /** Fill a room's panel; `hull` is the ship type, for the hangar's pads. */
   render(room: Room, hull: string | undefined, body: HTMLElement): void;
   /** Fill the overlay drawn over the 3D view while a hangar pad is open (the ship's stats). */
   overlay?(hull: string, el: HTMLElement): void;
-  back(): void;
+  /** A room was opened from the ship itself, or closed (null). */
+  moved?(room: Room | null): void;
 }
 /** Build the ship: its renderer, scene, rooms, walk graph and people. Only on first open (memoized below), so that
  *  importing this module has no side effects: the single-chunk artifact build inlines it into the start-up bundle. */
@@ -45,7 +46,7 @@ function build() {
   root.id = 'command-ship';
   root.innerHTML = `
     <div class="ix-stage"><div class="ix-tags"></div><div class="ix-over" hidden></div>
-      <header class="ix-head"><div><h1></h1><p></p></div><button class="ix-back">Menu</button></header>
+      <header class="ix-head"><div><h1></h1><p></p></div></header>
       <p class="ix-hint">Loading the hangar…</p>
     </div>
     <aside class="ix-panel" hidden><button class="ix-close" aria-label="Close">&times;</button><div class="ix-body"></div></aside>`;
@@ -93,15 +94,7 @@ function build() {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  // Clamp HDR and drop NaN/Inf before bloom (as the battle view does): on some GPUs one bad pixel otherwise
-  // spreads through the bloom's downsampling until the whole frame is black.
-  composer.addPass(new ShaderPass({
-    uniforms: { tDiffuse: { value: null } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-      void main() { vec4 c = texture2D(tDiffuse, vUv); bool nan = !(c.r >= -1.0 && c.g >= -1.0 && c.b >= -1.0);
-        gl_FragColor = vec4(nan ? vec3(0.0) : clamp(c.rgb, 0.0, 32.0), 1.0); }`,
-  }));
+  composer.addPass(cleanPass());
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.4, 0.92);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
@@ -544,7 +537,7 @@ function build() {
   function placeTags() {
     tagsEl.innerHTML = pickables.map((p, i) => {
       const badge = badgeOf(p);
-      return `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}${badge ? '' : ' solo'}" data-i="${i}"><b><span class="lg">${esc(p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${SHORT[p.room]}</span>` : ''}</b>${badge ? `<i>${badge}</i>` : ''}</button>`;
+      return `<button class="ix-tag${p.room === 'bay' ? ' ship' : ''}${badge ? '' : ' solo'}" data-i="${i}"><b><span class="lg">${esc((p.room === 'cmd' && view.cmdName) || p.label)}</span>${SHORT[p.room] && p.room !== 'bay' ? `<span class="sm">${esc((p.room === 'cmd' && view.cmdName) || SHORT[p.room]!)}</span>` : ''}</b>${badge ? `<i>${badge}</i>` : ''}</button>`;
     }).join('');
     tagEls = Array.from(tagsEl.children) as HTMLElement[];
   }
@@ -578,7 +571,6 @@ function build() {
   tagsEl.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); if (b) openRoom(pickables[+b.dataset.i!]); });
   tagsEl.addEventListener('pointerover', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]'); setHover(b ? pickables[+b.dataset.i!] : null); });
   root.querySelector('.ix-close')!.addEventListener('click', () => closeRoom());
-  root.querySelector('.ix-back')!.addEventListener('click', () => { const m = menus; closeCommandShip(); m?.back(); });
   addEventListener('keydown', (e) => { if (shown && e.key === 'Escape' && !document.querySelector('dialog[open]')) closeRoom(); });
 
   // the camera eases toward whatever is open, and leans a little with the pointer
@@ -598,6 +590,7 @@ function build() {
     else { goal.at.set(a.x, a.y - 3, BACK); goal.pos.set(a.x * 0.8, a.y + 0.5, BACK + 22); }
     panel.hidden = false; root.classList.add('open');
     fill();
+    menus?.moved?.(p.room);
   }
   /** Draw the open room's menu again (after something in it changed), keeping its scroll. */
   function fill() {
@@ -620,14 +613,16 @@ function build() {
   /** The overlay sits at the bottom of the 3D view: just above the phone's sheet, or the screen's bottom edge beside the side panel. */
   function placeOverlay() {
     if (over.hidden) return;
-    const sheet = matchMedia('(max-width: 760px)').matches;
+    const sheet = matchMedia('(max-width: 900px)').matches;
     over.style.bottom = `${sheet ? panel.offsetHeight + 10 : 16}px`;
   }
   new ResizeObserver(placeOverlay).observe(panel);
   function closeRoom() {
+    const was = open;
     open?.drop(); open = null; panel.hidden = true; root.classList.remove('open');
     over.hidden = true; over.innerHTML = '';
     goal.pos.copy(HOME.pos); goal.at.copy(HOME.at);
+    if (was) menus?.moved?.(null);
   }
 
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -740,7 +735,6 @@ function build() {
     if (view.crew) life.setCrew(view.crew);
     root.querySelector('.ix-head h1')!.textContent = view.title;
     root.querySelector('.ix-head p')!.textContent = view.sub;
-    root.querySelector('.ix-back')!.textContent = view.back ?? 'Menu';
     const hulls = [...new Set(view.ships.map((s) => s.hull))].filter((h) => SHIP_TYPES[h]).slice(0, 4);
     if (modelsIn && hulls.join() !== padHulls) {
       padHulls = hulls.join();
@@ -751,7 +745,8 @@ function build() {
 
   /** Open the ship over everything else (optionally with a room open). */
   function openCommandShip(next: DeckView, rooms: DeckMenus, room?: Room) {
-    menus = rooms;
+    menus = null; // opening is the caller's doing: `moved` is for the player's
+    const was = shown;
     if (!shown) {
       document.body.appendChild(root);
       shown = true;
@@ -759,10 +754,14 @@ function build() {
       last = performance.now();
       if (!raf) raf = requestAnimationFrame(frame);
     }
-    refreshCommandShip(next);
     closeRoom();
-    if (room) { const p = pickables.find((x) => x.room === room); if (p) openRoom(p); }
-    camPos.copy(goal.pos); camAt.copy(goal.at); // arrive at rest, not gliding in
+    view = next;
+    const p = room && pickables.find((x) => x.room === room);
+    if (p) openRoom(p);
+    menus = rooms;
+    refreshCommandShip(next);
+    // From room to room the camera glides; coming aboard it only settles the last few steps.
+    if (!was) { camAt.copy(goal.at); camPos.copy(goal.pos); if (!reduce) camPos.lerp(goal.at, -0.12); }
     void modelsLoaded.then(() => {
       if (!shown) return;
       if (!hint.classList.contains('bad')) hint.textContent = 'Choose a ship or a lit window';
@@ -773,10 +772,10 @@ function build() {
   /** Leave the ship: it stops drawing until it opens again. */
   function closeCommandShip() {
     if (!shown) return;
+    menus = null;
     closeRoom();
     setHover(null);
     shown = false;
-    menus = null;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     root.remove();

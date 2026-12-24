@@ -1,0 +1,44 @@
+@import url('https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Barlow:wght@400;600&display=swap');
+/* The command bar, and the one look every place and menu shares. Battles keep their own. */
+:root { --bar-top: 0px; --bar-bottom: 0px; }
+body.has-bar { --bar-top: calc(56px + env(safe-area-inset-top, 0px)); }
+#cmdbar { position: fixed; inset: 0 0 auto; height: var(--bar-top); padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); box-sizing: border-box; z-index: 22;
+  display: flex; align-items: stretch; justify-content: space-between; gap: 12px; background: #070c14; border-bottom: 1px solid #223040; color: #e9eef5; font: 600 14px Barlow, system-ui, sans-serif; }
+#cmdbar nav { display: flex; gap: 2px; }
+#cmdbar nav button { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 16px; border: 0; background: none; color: #9fb0c3; font: 700 14px Oxanium, system-ui, sans-serif; letter-spacing: .02em; cursor: pointer; transition: color .15s, background .15s; }
+#cmdbar nav button::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: #57c7ff; transform: scaleX(0); transition: transform .2s; }
+#cmdbar nav button:hover { color: #fff; background: #0f1824; } #cmdbar nav .on { color: #fff; } #cmdbar nav .on::after { transform: none; }
+#cmdbar button:focus-visible, #cmdbar summary:focus-visible { outline: 2px solid #a9e1ff; outline-offset: -3px; border-radius: 6px; }
+#cmdbar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; } #cmdbar .on svg { color: #57c7ff; }
+#cmdbar nav i { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; display: grid; place-items: center; border-radius: 9px; background: #57c7ff; color: #04131d; font: 700 11.5px Barlow, sans-serif; }
+#cmdbar nav i.bad { background: #ff5d5d; color: #fff; }
+.cb-side { display: flex; align-items: center; gap: 14px; }
+.cb-side ul { display: flex; gap: 18px; list-style: none; margin: 0; padding: 0; color: #9fb0c3; white-space: nowrap; } .cb-side b { color: #fff; font-family: Oxanium, sans-serif; } .cb-side b small { color: #7cf0c5; font-size: 12px; }
+.cb-menu { position: relative; } .cb-menu summary { list-style: none; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; font-size: 18px; border-radius: 8px; } .cb-menu summary::-webkit-details-marker { display: none; } .cb-menu summary:hover { background: #0f1824; }
+.cb-menu div { position: absolute; right: 0; top: 48px; min-width: 170px; padding: 6px; background: #0b131e; border: 1px solid #223040; border-radius: 10px; box-shadow: 0 10px 30px #000a; display: grid; }
+.cb-menu div button { min-height: 44px; padding: 0 14px; text-align: left; border: 0; border-radius: 6px; background: none; color: #e9eef5; font: 600 15px Barlow, system-ui, sans-serif; cursor: pointer; } .cb-menu div button:hover { background: #16222f; }
+@media (max-width: 1000px) { /* a tablet: names without their icons, so the numbers and the menu fit */
+  #cmdbar nav svg { display: none; } #cmdbar nav button { padding: 0 9px; } .cb-side ul { gap: 12px; } #cmdbar { gap: 6px; }
+}
+@media (max-width: 900px) {
+  /* A phone: places along the bottom under the thumb, the numbers and the menu along the top. */
+  body.has-bar { --bar-top: calc(40px + env(safe-area-inset-top, 0px)); --bar-bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  #cmdbar { justify-content: flex-end; } .cb-side { flex: 1; justify-content: space-between; } .cb-side ul { gap: 16px; font-size: 13.5px; } .cb-menu summary { width: 44px; height: 40px; } .cb-menu div { top: 42px; }
+  #cmdbar nav { position: fixed; inset: auto 0 0; height: var(--bar-bottom); padding: 0 4px env(safe-area-inset-bottom, 0px); box-sizing: border-box; background: #070c14; border-top: 1px solid #223040; }
+  #cmdbar nav svg { display: block; }
+  #cmdbar nav button { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 0; font-size: 11px; } #cmdbar nav button::after { bottom: auto; top: 0; border-radius: 0 0 3px 3px; }
+  #cmdbar nav i { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 16px; height: 16px; font-size: 10.5px; }
+}
+#veil { position: fixed; inset: var(--bar-top) 0 var(--bar-bottom); z-index: 22; background: #020308; opacity: 0; pointer-events: none; transition: opacity .17s; } #veil.on { opacity: 1; transition-duration: .15s; }
+
+/* Menus and panels: one accent, one pair of typefaces. */
+.war-screen, .menu-screen, .ix-panel { --accent: #57c7ff; --line: #223040; --panel: rgba(13, 21, 31, .92); font-family: Barlow, system-ui, sans-serif; }
+.menu-screen button, .ix-panel button, .war-screen button { font-family: inherit; }
+.menu-screen h1, .menu-screen h2, .menu-screen h3, .menu-choice b { font-family: Oxanium, system-ui, sans-serif; }
+.ix-panel .go, .war-side .go { min-height: 44px; font-size: 15px; font-weight: 600; color: #04131d; }
+.ix-panel .go:disabled { background: #1b2836; color: #8c98aa; }
+.menu-screen .menu-choice.primary, .menu-screen .choice.rec, .menu-screen .choice.on, .ix-panel .choice.rec, .ix-panel .choice.on { background: #0d2536; }
+.war-side p, .war-side .war-opt p { font-size: 14px; } .war-side .war-opt { background: #111a25; } .war-side .war-opt > b { font: 700 16px Oxanium, system-ui, sans-serif; }
+.war-side .war-pick, .war-side .war-units { font-family: inherit; font-size: 14px; } .war-side .war-pick.on { background: #57c7ff1f; }
+.menu-back { align-self: center; min-height: 40px; }
+#start { background: linear-gradient(#020308cc, #020308f2); }

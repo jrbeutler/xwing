@@ -10,6 +10,7 @@ import {
   type CampaignMission, type CampaignProgress, type Grant, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
 import { ask } from './dialog';
+import { hideBar, showBar } from './shell';
 import type { DeckPerson, DeckView, Room } from './commandShip';
 import { ACTION_NAMES } from './setup';
 import { portraitHtml, portraitImg } from './portraits';
@@ -88,40 +89,37 @@ function campaignStatus(p: Progress) {
   return 'Train as a new officer in nine short missions, then lead a squadron where every choice counts.';
 }
 
-/** The start menu: the campaign or a skirmish (the squad builder). */
-export function openStart(go: { campaign(): void; skirmish(): void; quick(): void; fleet(): void; war(): void }) {
+/** The training button: enrol first, then the lessons in order, then any of them again. */
+export function openSchool(go: CampaignNav) {
   const p = loadProgress();
-  const { root, close } = overlay('start', `
-    <h1 class="menu-title">Squadron Tactics</h1>
-    <p class="hint menu-sub">Starfighter battles, one maneuver at a time.</p>
-    <div class="menu-choices">
-      <button class="menu-choice primary" id="st-campaign">
-        <b>${p.officer ? 'Continue campaign' : 'Start campaign'}</b>
-        <span>${campaignStatus(p)}</span>
-      </button>
-      <button class="menu-choice" id="st-quick">
-        <b>Quick battle</b>
-        <span>Straight into a fight against the AI: your last squad, or a random one.</span>
-      </button>
-      <button class="menu-choice" id="st-skirmish">
-        <b>Skirmish</b>
-        <span>Build a squad and fight the AI, a friend on this device, or online.</span>
-      </button>
-      <button class="menu-choice" id="st-fleet">
-        <b>Fleet battle <small class="menu-new">prototype</small></b>
-        <span>Capital ships: hull zones, shields and defense tokens. Against the AI or a friend on this device.</span>
-      </button>
-      <button class="menu-choice" id="st-war">
-        <b>War map <small class="menu-new">demo</small></b>
-        <span>Fleet and squadron battles in one short war. Choose what to attack, and how much to prepare.</span>
-      </button>
-    </div>`);
-  root.querySelector<HTMLButtonElement>('#st-war')!.onclick = () => { close(); go.war(); };
-  root.querySelector<HTMLButtonElement>('#st-campaign')!.onclick = () => { close(); go.campaign(); };
-  root.querySelector<HTMLButtonElement>('#st-skirmish')!.onclick = () => { close(); go.skirmish(); };
-  root.querySelector<HTMLButtonElement>('#st-quick')!.onclick = () => { close(); go.quick(); };
-  root.querySelector<HTMLButtonElement>('#st-fleet')!.onclick = () => { close(); go.fleet(); };
-  root.querySelector<HTMLButtonElement>('#st-campaign')!.focus();
+  if (!p.officer) return openNaming(go);
+  openTraining(go, trainingDone(p));
+}
+
+/** The main menu. `war` is where the war in progress stands, if there is one. */
+export function openStart(go: { campaign(): void; school(): void; skirmish(): void; quick(): void; fleet(): void; war(): void }, war: string | null) {
+  const p = loadProgress(), lessons = TRAINING.filter((m) => p.done.includes(m.id)).length;
+  const { root, close } = overlay('start', '');
+  const page = (sub: string, choices: [string, string, string, (() => void) | null, boolean?][], back?: () => void) => {
+    root.querySelector('.menu-inner')!.innerHTML = `<h1 class="menu-title">Squadron Tactics</h1><p class="hint menu-sub">${sub}</p>
+      <div class="menu-choices">${choices.map(([id, name, text, , main]) => `<button class="menu-choice${main ? ' primary' : ''}" id="st-${id}"><b>${name}</b><span>${text}</span></button>`).join('')}</div>
+      ${back ? '<button class="opt mini menu-back">Back</button>' : ''}`;
+    for (const [id, , , act] of choices) root.querySelector<HTMLButtonElement>(`#st-${id}`)!.onclick = () => { if (act) { close(); act(); } else battles(); };
+    if (back) root.querySelector<HTMLButtonElement>('.menu-back')!.onclick = back;
+    root.querySelector<HTMLButtonElement>('.menu-choice')!.focus();
+  };
+  const home = () => page('Fly the fighters. Command the fleet. Win the war.', [
+    ['war', war ? 'Continue the war' : 'Start a war', war ?? 'Command a task force: scout, prepare, and fight fleet and squadron battles over five systems.', go.war, true],
+    ['campaign', p.campaign ? 'Continue campaign' : 'Campaign', campaignStatus(p), go.campaign],
+    ['battles', 'Quick battle', 'One fight: a random squad, one you build, or a fleet.', null],
+    ['school', 'Training', p.officer ? (trainingDone(p) ? 'Fly any of the nine lessons again.' : `Nine short lessons · ${lessons} done`) : 'Learn to fly in nine short lessons.', go.school],
+  ]);
+  const battles = () => page('Quick battle', [
+    ['quick', 'Fly now', 'Straight in against the AI: your last squad, or a random one.', go.quick, true],
+    ['skirmish', 'Build a squad', 'Choose ships, pilots and gear. Fight the AI, a friend on this device, or online.', go.skirmish],
+    ['fleet', 'Fleet battle', 'Capital ships, against the AI or a friend on this device.', go.fleet],
+  ], home);
+  home();
 }
 
 export interface CampaignNav {
@@ -200,7 +198,7 @@ function openNaming(go: CampaignNav) {
 }
 
 /** The training track: done, next up, or locked. `replay`: opened from the board, to fly a lesson again. */
-function openTraining(go: CampaignNav, replay = false) {
+export function openTraining(go: CampaignNav, replay = false) {
   const p = loadProgress();
   const next = replay ? undefined : TRAINING.find((m) => !p.done.includes(m.id) && unlocked(m, p));
   const row = (m: MissionDef) => {
@@ -218,7 +216,7 @@ function openTraining(go: CampaignNav, replay = false) {
       : `Cadet ${esc(p.officer)}: each mission teaches one new rule. Win it to unlock the next, and graduate after the last. Already know how to play? Skip ahead.`}</p>
     <ol class="mission-list">${TRAINING.map(row).join('')}</ol>
     ${replay ? '' : '<div class="row"><button class="opt mini" id="cp-skip">Skip training and graduate</button></div>'}`);
-  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); replay ? openDeck(go, 'cmd') : go.back(); };
+  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); replay && p.campaign ? openDeck(go, 'cmd') : go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-skip')?.addEventListener('click', async () => {
     if (!await ask('Skip the training missions and graduate now?', 'Skip training', 'You can still replay any lesson later from the mission board.')) return;
     saveProgress({ ...loadProgress(), skipped: true });
@@ -459,11 +457,11 @@ function deckView(): DeckView {
   });
 }
 /** The ship with a squadron aboard: its fighters on the pads, and a count on each room with something waiting. */
-function squadronView(h: Home, head: { title: string; sub: string; cmd?: string; back?: string }): DeckView {
+function squadronView(h: Home, head: { title: string; sub: string; cmd?: string; cmdName?: string }): DeckView {
   const active = h.roster.filter((x) => x.status === 'active'), fit = active.filter((x) => canFly(x, h.at)), hurt = active.filter((x) => !canFly(x, h.at));
   const train = active.filter(canSpend).length;
   return {
-    title: head.title, sub: head.sub, back: head.back, ships: h.squadron.hangar,
+    title: head.title, sub: head.sub, cmdName: head.cmdName, ships: h.squadron.hangar,
     badges: { crew: train ? String(train) : undefined, med: hurt.length ? String(hurt.length) : undefined, cmd: head.cmd },
     // who the rooms show: fit pilots in the crew quarters, the injured in the med bay's beds. Standing pilots get a
     // woman's body for a woman's face; anyone lying down (a bunk, a bed) or in the bacta pod uses the one patient
@@ -474,40 +472,67 @@ function squadronView(h: Home, head: { title: string; sub: string; cmd?: string;
 const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY_SEX.female.includes(portraitOf(x)) });
 
 /** The command ship during a war: the same rooms, with the war's squadron and a quartermaster in the command center. */
-export function openWarDeck(home: () => Home, o: { sub(): string; stores(body: HTMLElement, refresh: () => void): void; back(): void }, room?: Room) {
-  void import('./commandShip').then((ship) => {
-    const view = () => squadronView(home(), { title: 'The Long Watch', sub: o.sub(), back: 'War map' });
-    const refresh = () => ship.refreshCommandShip(view());
-    ship.openCommandShip(view(), {
-      back: () => { ship.closeCommandShip(); o.back(); },
-      render: (r, hull, body) => {
-        if (r === 'cmd') return o.stores(body, refresh);
-        if (r === 'crew') return crewRoom(body, refresh, home());
-        if (r === 'med') return medBay(body, home());
+export interface WarDeck { room(r?: Room): void; refresh(): void; close(): void }
+export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, refresh: () => void): void; changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
+  let ship: typeof import('./commandShip') | null = null, gone = false;
+  const view = () => squadronView(home(), { title: 'The Long Watch', sub: '', cmdName: 'Quartermaster' });
+  const refresh = () => { ship?.refreshCommandShip(view()); o.changed(); };
+  const show = (r?: Room) => {
+    room = r;
+    ship?.openCommandShip(view(), {
+      moved: o.moved,
+      render: (x, hull, body) => {
+        if (x === 'cmd') return o.stores(body, refresh);
+        if (x === 'crew') return crewRoom(body, refresh, home());
+        if (x === 'med') return medBay(body, home());
         if (hull) shipBay(body, hull, refresh, home());
       },
       overlay: (hull, el) => hullOverlay(el, hull),
-    }, room);
-  }, (e) => { console.error(e); o.back(); });
+    }, r);
+  };
+  void import('./commandShip').then((m) => { if (gone) return; ship = m; show(room); }, (e) => { console.error(e); if (!gone) o.failed(); });
+  return { room: show, refresh, close: () => { gone = true; ship?.closeCommandShip(); } };
 }
 
-/** The command ship, with a room open if given. */
+const ROOM_PLACE: Record<Room, string> = { cmd: 'missions', crew: 'pilots', med: 'med', bay: 'hangar' };
+/** The command ship, with a room open if given. The command bar goes with it. */
 function openDeck(go: CampaignNav, room?: Room) {
   document.getElementById('campaign')?.remove();
   void import('./commandShip').then((ship) => {
     go.deck?.(true);
-    const leave = () => { ship.closeCommandShip(); go.deck?.(false); };
-    const refresh = () => ship.refreshCommandShip(deckView());
-    ship.openCommandShip(deckView(), {
-      back: () => { go.deck?.(false); go.back(); },
-      render: (r, hull, body) => {
-        if (r === 'cmd') return commandRoom(body, go, leave);
-        if (r === 'crew') return crewRoom(body, refresh);
-        if (r === 'med') return medBay(body);
-        if (hull) shipBay(body, hull, refresh);
-      },
-      overlay: (hull, el) => hullOverlay(el, hull),
-    }, room);
+    const leave = () => { hideBar(); ship.closeCommandShip(); go.deck?.(false); };
+    const bar = (r: Room | null) => {
+      const { c } = deckState(), v = deckView();
+      showBar({
+        on: r ? ROOM_PLACE[r] : 'hangar',
+        places: [
+          { id: 'missions', label: 'Missions', icon: 'missions', ...(v.badges.cmd ? { badge: v.badges.cmd, why: 'Missions to fly' } : {}) },
+          { id: 'hangar', label: 'Hangar', icon: 'hangar' },
+          { id: 'pilots', label: 'Pilots', icon: 'pilots', ...(v.badges.crew ? { badge: v.badges.crew, why: 'Pilots who can train' } : {}) },
+          { id: 'med', label: 'Med bay', icon: 'med', ...(v.badges.med ? { badge: v.badges.med, why: 'Pilots recovering' } : {}) },
+        ],
+        stats: campaignOver(c) ? [] : [{ label: 'Mission', value: String(stage(c) + 1) }],
+        menu: [{ label: 'Flight school', act: () => { leave(); openTraining(go, true); } }, { label: 'Main menu', act: () => { leave(); go.back(); } }],
+        go: (id) => { const r = (Object.keys(ROOM_PLACE) as Room[]).find((x) => ROOM_PLACE[x] === id)!; show(r === 'bay' ? undefined : r); },
+      });
+    };
+    const refresh = () => { ship.refreshCommandShip(deckView()); bar(here); };
+    let here: Room | null = room ?? null;
+    const moved = (r: Room | null) => { here = r; bar(r); };
+    const show = (r?: Room) => {
+      ship.openCommandShip(deckView(), {
+        moved,
+        render: (x, hull, body) => {
+          if (x === 'cmd') return commandRoom(body, go, leave);
+          if (x === 'crew') return crewRoom(body, refresh);
+          if (x === 'med') return medBay(body);
+          if (hull) shipBay(body, hull, refresh);
+        },
+        overlay: (hull, el) => hullOverlay(el, hull),
+      }, r);
+      moved(r ?? null);
+    };
+    show(room);
   }, (e) => { console.error(e); go.back(); });
 }
 

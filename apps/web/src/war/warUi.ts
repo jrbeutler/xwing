@@ -1,11 +1,15 @@
-// The war map demo's screen (rules in rules.ts): the map, the selected system's choices with their stakes, and
-// the fleet. Battles are played by the fleet and squadron games through WarNav, or auto-resolved.
-import { FLEET_SHIPS, SQUADRONS } from '@xw/fleet';
-import { SHIP_TYPES, UPGRADES, canLearnTalent, canPromote, type CampaignMission } from '@xw/engine';
-import { crewPicker, openWarDeck } from '../campaign';
+// The war's places (rules in rules.ts), under one command bar: the bridge, the star map, the hangar, the pilots and the
+// shipyard. The bridge and the map share a view: the map is the hologram on the bridge's table. Battles are played by
+// the fleet and squadron games through WarNav, or auto-resolved.
+import { COMMANDERS, FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS } from '@xw/fleet';
+import { SHIP_TYPES, UPGRADES, type CampaignMission } from '@xw/engine';
+import { crewPicker, openWarDeck, type WarDeck } from '../campaign';
 import { ask } from '../dialog';
 import { portraitImg } from '../portraits';
+import { hideBar, showBar, travel } from '../shell';
+import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission } from './auto';
+import { hullPips as pips, openShipyard, shipNames } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import * as W from './rules';
 import type { Crew, FleetFight, FleetReport, MissionKind, MissionResult, Plan, Purchase, SystemId, War } from './rules';
@@ -33,23 +37,66 @@ let seen = 0;
 /** Crews the player chose, by mission, until one can no longer fly. */
 let crews: Partial<Record<MissionKind, Crew>> = {};
 const crewOf = (w: War, kind: MissionKind): Crew => { const c = crews[kind]; return c && W.crewStands(w, kind, c) ? c : W.suggestCrew(w, kind); };
+const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Hangar', pilots: 'Pilots', shipyard: 'Shipyard' };
 const MISSION_NAME: Record<MissionKind, string> = { spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', defend: 'Defense' };
 
-export function openWar(nav: WarNav) {
+/** Where the war in progress stands, for the main menu; null if there is none. */
+export function warStatus(): string | null {
+  const w = war ?? load();
+  return !w || w.result ? null : `Turn ${w.turn} of ${W.LAST_TURN} · the fleet is at ${W.SYSTEMS[w.fleet.at].name}${w.attack ? ` · raiders at ${W.SYSTEMS[w.attack].name}!` : ''}`;
+}
+
+export function openWar(nav: WarNav, start: WarPlace) {
   document.getElementById('war')?.remove();
-  war ??= load() ?? W.newWar(seed());
+  if (!war) { war = load() ?? W.newWar(seed()); seen = war.log.length; }
   seen = Math.min(seen, war.log.length);
   const root = document.createElement('div');
   root.id = 'war';
   root.className = 'war-screen';
-  document.body.appendChild(root);
+  let place: WarPlace = start, deck: WarDeck | null = null, yard: { close(): void } | null = null;
+  const onDeck = (p: WarPlace) => p === 'hangar' || p === 'pilots', atTable = (p: WarPlace) => p === 'bridge' || p === 'map';
   let picked: SystemId = war.attack ?? war.fleet.at;
-  /** The attack being planned at `picked`, and which side panel is open. */
-  let plan: Plan | null = null, tab: 'system' | 'yard' | 'pilots' = 'system';
+  /** The attack being planned at `picked`. */
+  let plan: Plan | null = null;
   const map = warMap();
-  map.onPick = (id) => { if (war!.attack || war!.result) return; picked = id as SystemId; plan = null; tab = 'system'; draw(); };
+  map.onPick = (id) => { if (war!.attack || war!.result) return; picked = id as SystemId; plan = null; draw(); };
+  map.onTable = () => goTo('map');
 
-  const close = () => root.remove();
+  /** The bar, brought up to date with the war. */
+  const bar = () => {
+    const w = war!, todo = attention(w), on = (id: WarPlace) => badgeFor(todo, id);
+    showBar({
+      on: place,
+      places: [
+        { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'hangar', label: 'Hangar', icon: 'hangar', ...on('hangar') },
+        { id: 'pilots', label: 'Pilots', icon: 'pilots', ...on('pilots') }, { id: 'shipyard', label: 'Shipyard', icon: 'shipyard', ...on('shipyard') },
+      ],
+      stats: [{ label: 'Turn', value: `${w.turn}/${W.LAST_TURN}` }, { label: 'Supplies', value: `${w.supplies} <small>+${W.income(w)}</small>` }, { label: 'Troops', value: String(w.troops) }],
+      menu: [{ label: 'New war', act: () => void act('new-ask') }, { label: 'Main menu', act: () => { close(); nav.back(); } }],
+      go: (id) => goTo(id as WarPlace),
+    });
+  };
+  /** Take the current place off the screen. */
+  const leave = () => { root.remove(); deck?.close(); deck = null; yard?.close(); yard = null; };
+  /** Off to a battle. */
+  const close = () => { gone = true; leave(); hideBar(); };
+  let gone = false;
+  const keep = (next: War) => { war = next; save(next); };
+  function enter() {
+    if (atTable(place)) { document.body.append(root); map.look(place as 'bridge' | 'map', false); draw(); }
+    else if (onDeck(place)) openBay();
+    else yard = openShipyard({ get: () => war!, keep: (next) => { keep(next); bar(); } });
+    bar();
+  }
+  /** To another place: one camera move where the two share a view, otherwise a short fade. */
+  function goTo(to: WarPlace) {
+    if (to === place || root.classList.contains('war-busy')) return;
+    const from = place;
+    place = to;
+    if (atTable(from) && atTable(to)) { if (to === 'bridge') plan = null; map.look(to as 'bridge' | 'map', true); draw(); }
+    else if (onDeck(from) && onDeck(to)) { deck?.room(to === 'pilots' ? 'crew' : undefined); bar(); }
+    else { bar(); travel(() => { if (!gone) { leave(); enter(); } }); }
+  }
   const commit = (next: War) => {
     seen = war!.log.length;
     war = next;
@@ -59,7 +106,7 @@ export function openWar(nav: WarNav) {
   };
   /** Apply a change here, or after a battle (which closes this screen and opens it again). */
   const here = (next: War) => { commit(next); draw(); };
-  const after = (next: War) => { commit(next); openWar(nav); };
+  const after = (next: War) => { commit(next); openWar(nav, 'map'); };
   /** The AI plays both sides; the browser gets a moment to show that it's working. */
   const auto = (work: () => War) => {
     root.querySelector('.war-side')!.innerHTML = '<p class="hint">Resolving the battle…</p>';
@@ -88,14 +135,11 @@ export function openWar(nav: WarNav) {
   };
   /** The ship bay: fit fighters, train pilots, buy gear. Everything there is saved into the war as it happens. */
   const openBay = () => {
-    const keep = (next: War) => { war = next; save(next); };
-    close();
-    openWarDeck(() => {
+    deck = openWarDeck(() => {
       const w = war!;
       return { roster: w.pilots, squadron: w.squadron, at: w.turn, unit: 'turn', captured: w.prison ? `Held at ${W.SYSTEMS[w.prison.at].name} until turn ${w.prison.until}. Break them out, or take the system.` : '',
         save: (x) => keep({ ...w, ...(x.roster ? { pilots: x.roster } : {}), ...(x.squadron ? { squadron: { ...w.squadron, hangar: x.squadron.hangar, stock: x.squadron.stock } } : {}) }) };
     }, {
-      sub: () => `Turn ${war!.turn} of ${W.LAST_TURN} · ${war!.supplies} supplies`,
       stores: (body, refresh) => {
         const w = war!;
         const item = (p: Purchase, name: string, text: string, key: string) => { const c = W.price(w, p); return `<li><button class="choice" data-buy="${key}" ${c === null || c > w.supplies ? 'disabled' : ''}><b>${name} · ${c ?? '–'} supplies</b><span>${text}</span></button></li>`; };
@@ -107,13 +151,16 @@ export function openWar(nav: WarNav) {
           b.onclick = () => { const [kind, id] = b.dataset.buy!.split(':'); keep(W.buy(w, kind === 'gear' ? { kind, id } : { kind: 'fighter', hull: id })); refresh(); };
         });
       },
-      back: () => openWar(nav),
-    });
+      changed: bar,
+      moved: (r) => { place = r === 'crew' || r === 'med' ? 'pilots' : 'hangar'; bar(); },
+      failed: () => goTo('bridge'),
+    }, place === 'pilots' ? 'crew' : undefined);
   };
 
   const mapView = (w: War): MapView => {
     const raidersAt = W.raidersSeen(w) ? w.attack ?? w.raiders!.at : null;
     return {
+      here: { at: w.fleet.at, ships: w.fleet.ships.map((x) => x.typeId) },
       lanes: W.SYSTEM_IDS.flatMap((a) => W.SYSTEMS[a].links.filter((b) => a < b).map((b): [string, string] => [a, b])),
       next: raidersAt && !w.attack && w.raiders!.next && w.systems.relay.owner === 'you' ? [raidersAt, w.raiders!.next] : null,
       systems: W.SYSTEM_IDS.map((id) => {
@@ -136,7 +183,6 @@ export function openWar(nav: WarNav) {
   const btn = (act: string, label: string, main = false, off = false) => `<button class="${main ? 'go' : 'opt mini'}" data-act="${act}" ${off ? 'disabled' : ''}>${label}</button>`;
   const oddsText = (o: ReturnType<typeof W.landingOdds>) => `<b>${o.chance}%</b> landing <span class="hint">(${o.parts.map((p) => `${p.label} ${p.value >= 0 ? '+' : ''}${p.value}`).join(', ')})</span>`;
 
-  const pips = (n: number, of: number) => `<i class="war-pips" title="Hull ${n} of ${of}">${'<u class="f"></u>'.repeat(n)}${'<u></u>'.repeat(of - n)}</i>`;
   const dice = (d: Partial<Record<string, number>>) => Object.entries(d).map(([c, n]) => `<i class="war-die ${c}">${n}</i>`).join('');
   /** What is known to be there: hull for ships; hull, speed and guns (against fighters, against ships) for squadrons. */
   const forces = (w: War, id: SystemId) => {
@@ -161,10 +207,12 @@ export function openWar(nav: WarNav) {
     if (!W.canFlyMission(w, id, kind)) return W.fightersReady(w) ? '' : `<p class="hint">${title}: the fighters are resting this turn.</p>`;
     return option(title, lines, btn(`fly-${kind}`, 'Fly it', true) + btn(`auto-${kind}`, 'Auto-resolve') + crewLine(w, kind));
   };
+  /** What a ship carries into battle: its commander and upgrades. */
+  const fitted = (x: W.WarShip) => { const g = [...(x.commander ? [`★ ${COMMANDERS[x.commander].name}`] : []), ...(x.upgrades ?? []).map((u) => FLEET_UPGRADES[u].name)]; return g.length ? `<small class="yd-fit">${g.join(', ')}</small>` : ''; };
   const planPanel = (w: War, id: SystemId, p: Plan) => {
     const check = (what: string, i: number, on: boolean, label: string) => `<button class="war-pick ${on ? 'on' : ''}" aria-pressed="${on}" data-act="plan-${what}-${i}">${label}</button>`;
     const bad = W.planProblem(w, p);
-    return `<div class="war-opt"><b>Who goes</b><div class="war-shop">${w.fleet.ships.map((x, i) => { const h = FLEET_SHIPS[x.typeId].hull; return check('ship', i, p.ships.includes(i), `${nameOf(x.typeId)} ${pips(h - x.damage, h)}`); }).join('')}
+    return `<div class="war-opt"><b>Who goes</b><div class="war-shop">${w.fleet.ships.map((x, i) => { const h = W.fullHull(x); return check('ship', i, p.ships.includes(i), `${shipNames(w).fleet[i]} ${pips(h - x.damage, h)}${fitted(x)}`); }).join('')}
         ${w.fleet.squadrons.map((t, i) => check('sq', i, p.squadrons.includes(i), nameOf(t))).join('')}</div><p class="hint">Whoever stays behind is safe.</p></div>
       <div class="war-opt"><b>How you come in</b><div class="war-approach">${(Object.keys(W.APPROACHES) as W.Approach[]).map((a) => `<button class="war-pick ${p.approach === a ? 'on' : ''}" aria-pressed="${p.approach === a}" data-act="plan-how-${a}"><b>${W.APPROACHES[a].name}</b><small>${W.APPROACHES[a].text}</small></button>`).join('')}</div></div>
       <div class="war-opt"><b>Landing force</b><div class="war-btns">${btn('plan-troops-down', '−', false, p.troops < 1)}<b>${p.troops}</b> of ${w.troops} companies${btn('plan-troops-up', '+', false, p.troops >= w.troops)}</div><p>${landing(w, id, p)}</p><p class="hint">A failed landing costs a third of them.</p></div>
@@ -185,27 +233,9 @@ export function openWar(nav: WarNav) {
         : near ? (() => { const o = W.raidOdds(w, id); return option('Troops take the way station', [`<b>${o.clean}%</b> unseen: +35% landing, and its alert drops.`, `<b>${o.seen}%</b> seen: +35% landing, but its alert rises.`, `<b>${o.fail}%</b> beaten: lose a company, and its alert rises.`], btn('raid', 'Send them', true, !w.troops)); })() : ''}
       <p class="hint">${near ? 'Each choice takes the whole turn. Each mission can be tried once here.' : 'Too far for the fleet. Spies can reach two systems away; everything else needs you next door.'}</p>`;
   };
-  const shop = (w: War) => {
-    const item = (p: Purchase, label: string, act: string) => { const c = W.price(w, p); return c === null ? '' : `<button class="opt mini" data-act="${act}" ${c > w.supplies ? 'disabled' : ''}>${label} <em>${c}</em></button>`; };
-    const items = w.fleet.ships.map((x, i) => item({ kind: 'repair', ship: i }, `Repair ${nameOf(x.typeId)}`, `buy-repair-${i}`)).join('') + item({ kind: 'troops' }, '+ Company', 'buy-troops')
-      + Object.values(SQUADRONS).filter((q) => q.faction === 'coalition').map((q) => item({ kind: 'squadron', typeId: q.id }, `+ ${q.name}`, `buy-squadron-${q.id}`)).join('');
-    return items ? `<div class="war-opt"><b>Spend supplies <span class="hint">takes no time</span></b><div class="war-shop">${items}</div></div>` : '';
-  };
-  const yardPanel = (w: War) => `<h2>Shipyard <small>Haven</small></h2>
-    ${w.yard.map((b) => `<div class="war-slip"><b>${nameOf(b.typeId)}</b><span>ready turn ${b.ready}</span><progress max="${W.BUILD[b.typeId].turns}" value="${W.BUILD[b.typeId].turns - (b.ready - w.turn)}"></progress></div>`).join('')}
-    ${'<div class="war-slip empty">Empty slip</div>'.repeat(W.SLIPS - w.yard.length)}
-    ${w.reserve.length ? `<p>Waiting at Haven: ${list(w.reserve.map((x) => x.typeId))}. They help defend it, and join the fleet when it ends a turn there (up to ${W.MAX_SHIPS} ships).</p>` : ''}
-    ${Object.entries(W.BUILD).map(([t, b]) => { const d = FLEET_SHIPS[t], c = W.price(w, { kind: 'build', typeId: t }); return option(d.name, [d.role, `Hull ${d.hull} · command ${d.command} · squadrons ${d.squadron} · ${b.turns} turns to build`], btn(`buy-build-${t}`, `Build · ${b.cost} supplies`, true, c === null || c > w.supplies)); }).join('')}
-    <p class="hint">Orders take no time and can be sent from anywhere. A new hull has to wait at Haven until the fleet comes for it.</p>`;
-  const pilotsPanel = (w: War) => `<h2>Pilots <small>${W.fightersReady(w) ? 'ready to fly' : 'resting this turn'}</small></h2><ul class="war-pilots">${w.pilots.filter((p) => p.status !== 'lost').map((p) => `<li>${portraitImg(p, 44)}<span><b>${p.name}</b>
-      <small>initiative ${p.initiative} · ${p.xp} XP${canPromote(p) || canLearnTalent(p) ? ' <b class="good">can train</b>' : ''} · ${p.kills} kill${p.kills === 1 ? '' : 's'} · ${p.missions} mission${p.missions === 1 ? '' : 's'}</small>
-      <small class="${p.status === 'captured' ? 'war-warn' : 'hint'}">${p.status === 'captured' ? `Captured: held at ${W.SYSTEMS[w.prison!.at].name} until turn ${w.prison!.until}` : W.fitToFly(w, p) ? 'Fit to fly' : `In sickbay until turn ${p.injuredUntil}`}</small></span></li>`).join('')}</ul>
-    ${btn('bay', 'Go to the ship bay', true)}
-    ${w.pilots.some((p) => p.status === 'lost') ? `<p class="hint">Lost: ${w.pilots.filter((p) => p.status === 'lost').map((p) => p.name).join(', ')}.</p>` : ''}
-    <p class="hint">The Medevac flies every mission. If someone is shot down, reach their pod in time: rescued pilots spend a turn in sickbay, and pilots still adrift when a mission is lost are captured.</p>`;
   const yourPanel = (w: War, id: SystemId) => {
     const gives = `<p>${W.SYSTEMS[id].gives}</p>`;
-    if (w.fleet.at === id) return `${gives}${shop(w)}${option('Hold here', ['End the turn without moving. Your fleet defends this system.'], btn('hold', 'End turn'))}<p class="hint">To act, pick a system joined to this one.</p>`;
+    if (w.fleet.at === id) return `${gives}${option('Hold here', ['End the turn without moving. Your fleet defends this system.'], btn('hold', 'End turn', true))}<p class="hint">To act, pick a system joined to this one.</p>`;
     return gives + (W.reachable(w, id) ? option('Move the fleet here', ['Takes the turn. Your fleet defends the system it is at.'], btn('move', 'Move', true)) : '<p class="hint">Out of reach this turn: the fleet moves one system at a time.</p>');
   };
   const attackPanel = (w: War) => {
@@ -217,41 +247,44 @@ export function openWar(nav: WarNav) {
       ${option('Let it fall', [`You lose ${name} without a fight. You can take it back.`], btn('abandon', 'Pull out'))}`;
   };
 
+  const line = (l: War['log'][number], text = l.text) => `<li class="${l.good === undefined ? '' : l.good ? 'good' : 'bad'}">${text}</li>`;
+  const endPanel = (w: War) => `<h2 class="war-end ${w.result}">${w.result === 'won' ? 'War won' : 'War lost'}</h2><p>${w.why}</p>${btn('new', 'Start a new war', true)}`;
+  const fleetCard = (w: War) => `<ul class="war-units">${w.fleet.ships.map((x, i) => { const h = W.fullHull(x); return `<li><span>${shipNames(w).fleet[i]}${x.commander ? ` <small>★ ${COMMANDERS[x.commander].name}</small>` : ''}</span>${pips(h - x.damage, h)}</li>`; }).join('')}<li><span>${list(w.fleet.squadrons)}</span></li></ul>`;
+  /** The bridge: the war at a glance, and what needs doing, each a way to the place that does it. */
+  const bridgePanel = (w: War) => {
+    const todo = attention(w);
+    return `<h2>${w.turn === 1 && !w.log.length ? 'Welcome aboard' : `Turn ${w.turn}`}</h2>
+      <p class="lead">Take <b>Blackreef</b> before the Tyrant arrives at the end of turn ${W.LAST_TURN}. Don't lose <b>Haven</b>.</p>
+      ${btn('go-map', 'Open the star map', true)}
+      <h3>Needs your attention</h3>
+      ${todo.length ? `<ul class="war-todo">${todo.map((n, i) => `<li><button class="${n.kind}" data-act="todo-${i}"><span>${n.text}</span><small>${PLACE_NAME[n.place]} ›</small></button></li>`).join('')}</ul>` : '<p class="ix-empty">Nothing waiting. The next move is yours.</p>'}
+      <h3>Your fleet <small>at ${W.SYSTEMS[w.fleet.at].name}</small></h3>${fleetCard(w)}
+      ${w.log.length ? `<h3>War log</h3><ul class="war-log">${[...w.log].reverse().map((l) => line(l, `<small>Turn ${l.turn}</small> ${l.text}`)).join('')}</ul>` : ''}`;
+  };
+
   function draw() {
-    const w = war!, sys = W.SYSTEMS[picked], s = w.systems[picked];
-    const news = w.log.slice(seen);
-    const line = (l: War['log'][number]) => `<li class="${l.good === undefined ? '' : l.good ? 'good' : 'bad'}">${l.text}</li>`;
-    const panel = w.result ? `<h2 class="war-end ${w.result}">${w.result === 'won' ? 'War won' : 'War lost'}</h2><p>${w.why}</p>${btn('new', 'Start a new war', true)}`
-      : `<h2>${plan ? `Plan: ${sys.name}` : w.attack ? `Raiders attack ${sys.name}` : sys.name} <small>${w.attack ? 'answer it to end the turn' : s.owner === 'you' ? 'yours' : sys.role}</small></h2>${w.attack ? attackPanel(w) : s.owner === 'you' ? yourPanel(w, picked) : enemyPanel(w, picked)}`;
-    const side = w.result || w.attack || tab === 'system' ? panel : tab === 'yard' ? yardPanel(w) : pilotsPanel(w);
-    const tabs = w.result || w.attack ? '' : `<nav class="war-tabs">${([['system', sys.name], ['yard', `Shipyard${w.yard.length ? ` (${w.yard.length})` : ''}`], ['pilots', `Pilots${w.prison ? ' !' : ''}`]] as const).map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" aria-pressed="${tab === k}" data-act="tab-${k}">${l}</button>`).join('')}</nav>`;
+    const w = war!, sys = W.SYSTEMS[picked], s = w.systems[picked], news = place === 'map' ? w.log.slice(seen) : [];
+    const panel = w.result ? endPanel(w) : place === 'bridge' ? bridgePanel(w)
+      : `<h2>${plan ? `Plan: ${sys.name}` : w.attack ? `Raiders attack ${sys.name}` : sys.name}</h2><p class="lead">${w.attack ? 'Answer it to end the turn' : `${sys.role}${s.owner === 'you' ? ' · yours' : ''}`}</p>${w.attack ? attackPanel(w) : s.owner === 'you' ? yourPanel(w, picked) : enemyPanel(w, picked)}`;
     const scroll = root.querySelector('.war-side')?.scrollTop ?? 0;
-    root.innerHTML = `<header class="war-head"><h1>War map <small class="menu-new">demo</small></h1>
-        <div class="war-stats"><span><b>Turn ${w.turn}</b> of ${W.LAST_TURN}</span><span>Supplies <b>${w.supplies}</b> (+${W.income(w)})</span><span>Troops <b>${w.troops}</b></span>
-          <span class="hint">Take <b>Blackreef</b> before the Tyrant arrives at the end of turn ${W.LAST_TURN}. Don't lose <b>Haven</b>.</span></div>
-        <div class="war-headbtns">${w.result ? '' : '<button class="opt mini war-bay" data-act="bay">Ship bay</button>'}<button class="opt mini" data-act="new-ask">New war</button><button class="opt mini" data-act="back">Main menu</button></div></header>
-      <div class="war-stage"></div>
-      <aside class="war-side">${tabs}${side}</aside>
-      <div class="war-foot">${news.length ? `<ul class="war-news">${news.map(line).join('')}</ul>` : ''}
-        <div class="war-force"><b>Your fleet</b> <span class="hint">at ${W.SYSTEMS[w.fleet.at].name}</span>
-          <ul>${w.fleet.ships.map((x) => { const h = FLEET_SHIPS[x.typeId].hull; return `<li>${nameOf(x.typeId)} ${pips(h - x.damage, h)}</li>`; }).join('')}<li>${list(w.fleet.squadrons)}</li></ul>
-          ${w.log.length ? `<details class="war-log"><summary>War log</summary><ul>${[...w.log].reverse().map((l) => line({ ...l, text: `Turn ${l.turn}: ${l.text}` })).join('')}</ul></details>` : ''}</div></div>`;
+    root.innerHTML = `<div class="war-stage"></div><header class="ix-head"><div><h1>${place === 'bridge' ? 'The Long Watch' : 'Star map'}</h1><p>${place === 'bridge' ? 'Bridge' : ''}</p></div></header>
+      <aside class="ix-panel war-side">${news.length ? `<ul class="war-news">${news.map((l) => line(l)).join('')}</ul>` : ''}${panel}</aside>`;
     root.querySelector('.war-stage')!.append(map.el);
     root.querySelector('.war-side')!.scrollTop = plan ? scroll : 0;
     map.show(mapView(w));
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => { b.onclick = () => void act(b.dataset.act!); });
+    bar();
   }
 
   async function act(a: string) {
-    if (root.classList.contains('war-busy') && a !== 'back') return;
+    if (root.classList.contains('war-busy')) return;
     const w = war!, id = picked;
-    if (a === 'back') { close(); nav.back(); }
-    else if (a === 'new' || (a === 'new-ask' && await ask('Start a new war?', 'New war', 'This war will be lost.'))) { war = W.newWar(seed()); seen = 0; crews = {}; picked = 'haven'; save(war); draw(); }
+    if (a === 'go-map') goTo('map');
+    else if (a.startsWith('todo-')) { const n = attention(w)[Number(a.slice(5))]; if (n?.at) picked = n.at; if (n) goTo(n.place); }
+    else if (a === 'new' || (a === 'new-ask' && await ask('Start a new war?', 'New war', 'This war will be lost.'))) { war = W.newWar(seed()); seen = 0; crews = {}; plan = null; picked = 'haven'; save(war); leave(); place = 'bridge'; enter(); }
     else if (a === 'fight' || a === 'fight-auto') fight(id, a === 'fight');
     else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(w.attack ?? id, kind as MissionKind, how === 'fly'); }
-    else if (a === 'bay') openBay();
     else if (a.startsWith('crew-')) chooseCrew(a.slice(5) as MissionKind);
-    else if (a.startsWith('tab-')) { tab = a.slice(4) as typeof tab; plan = null; draw(); }
     else if (a === 'plan') { plan = W.fullPlan(w); draw(); }
     else if (a === 'plan-cancel') { plan = null; draw(); }
     else if (a.startsWith('plan-') && plan) {
@@ -268,10 +301,6 @@ export function openWar(nav: WarNav) {
     else if (a === 'move') here(W.move(w, id));
     else if (a === 'hold') here(W.hold(w));
     else if (a === 'abandon') here(W.abandon(w));
-    else if (a.startsWith('buy-build-')) here(W.buy(w, { kind: 'build', typeId: a.slice(10) }));
-    else if (a === 'buy-troops') here(W.buy(w, { kind: 'troops' }));
-    else if (a.startsWith('buy-repair-')) here(W.buy(w, { kind: 'repair', ship: Number(a.slice(11)) }));
-    else if (a.startsWith('buy-squadron-')) here(W.buy(w, { kind: 'squadron', typeId: a.slice(13) }));
   }
-  draw();
+  enter();
 }

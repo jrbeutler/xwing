@@ -7,20 +7,25 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FLEET_SHIPS, SQUADRONS } from '@xw/fleet';
+import { cleanPass } from '../cleanPass';
 import { TableControls } from '../tableControls';
 import { loadFleetModels } from '../fleet/fleetScene';
 import { shipModelsReady } from '../shipAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
+import { Bridge } from './bridge';
 
 export interface MapGroup { side: 'you' | 'enemy' | 'raiders'; /** Capital ships; null when nobody has looked. */ ships: string[] | null; squadrons: string[] }
 export interface MapSystem { id: string; x: number; y: number; owner: 'you' | 'enemy'; known: boolean; picked: boolean; near: boolean; hit: boolean; label: string; groups: MapGroup[] }
-export interface MapView { systems: MapSystem[]; lanes: [string, string][]; next: [string, string] | null }
+/** `here`: the system the fleet is at and its ships, for the bridge's window. */
+export interface MapView { here: { at: string; ships: string[] }; systems: MapSystem[]; lanes: [string, string][]; next: [string, string] | null }
 
 const COLOR = { you: 0x57c7ff, enemy: 0xff9f43, raiders: 0xff5a5a };
 /** Map units per unit of a system's x/y. */
 const K = 1.5;
 const place = (s: { x: number; y: number }) => new THREE.Vector3((s.x - 360) * K, 0, (s.y - 200) * K * 1.12);
-const clock = { value: 0 };
+/** Seconds, shared by every hologram; whichever view is drawing moves it on. */
+export const holoClock = { value: 0 };
+const clock = holoClock;
 
 /** Projected light: bright at the edges of the shape, scanlines running up it, and a slight flicker. */
 const holoMaterials = new Map<string, THREE.ShaderMaterial>();
@@ -42,7 +47,7 @@ function holo(color: number, strength = 1) {
     fragmentShader: /* glsl */ `
       uniform vec3 uColor; uniform float uK; uniform float uTime; varying vec3 vN; varying vec3 vV; varying float vY;
       void main() {
-        float rim = pow(1.0 - abs(dot(normalize(vN), vV)), 1.6);
+        float rim = pow(max(0.0, 1.0 - abs(dot(normalize(vN), vV))), 1.6); // multisampling can push the dot past 1
         float lines = 0.72 + 0.28 * sin(vY * 1.5 - uTime * 4.0);
         float sweep = smoothstep(0.96, 1.0, sin(vY * 0.06 - uTime * 1.1));
         float flicker = 0.95 + 0.05 * sin(uTime * 23.0 + vY);
@@ -59,7 +64,7 @@ const ring = (r: number, color: number, opacity: number, width = 1) => {
   return m;
 };
 /** A hologram of a ship, `length` long, nose along +x, centred on its middle. */
-function shipHolo(typeId: string, length: number, color: number) {
+export function shipHolo(typeId: string, length: number, color: number) {
   const { model } = buildShip(typeId, color, 'blue');
   const mat = holo(color);
   model.traverse((o) => {
@@ -74,13 +79,18 @@ function shipHolo(typeId: string, length: number, color: number) {
   return g;
 }
 
+/** What the side panel covers of a view this wide (`.ix-panel`); on a phone it is a sheet below the map instead. */
+const panelWidth = (w: number) => (w > 900 ? 420 : 0);
+
 export class WarMap {
   readonly el = document.createElement('div');
   onPick: (id: string) => void = () => {};
+  /** A press on the bridge's table. */
+  onTable: () => void = () => {};
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private labels = new CSS2DRenderer();
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(38, 1, 5, 9000);
+  private camera = new THREE.PerspectiveCamera(38, 1, 5, 16000);
   private composer: EffectComposer;
   private controls: TableControls;
   private content = new THREE.Group();
@@ -96,6 +106,13 @@ export class WarMap {
   private last = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  private bridge = new Bridge(this.calm);
+  private at: 'bridge' | 'map' = 'map';
+  /** The camera on its way between the bridge and the map: where it left from, and how far it has come (0 to 1). */
+  private trip: { from: { pos: THREE.Vector3; at: THREE.Vector3; fov: number }; k: number } | null = null;
+  private lean = new THREE.Vector2();
+  private leaned = new THREE.Vector2();
+
   constructor() {
     this.el.className = 'war-holo';
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -103,20 +120,25 @@ export class WarMap {
     this.labels.domElement.className = 'war-tags';
     this.el.append(this.renderer.domElement, this.labels.domElement);
     this.scene.background = new THREE.Color(0x02060c);
-    this.composer = new EffectComposer(this.renderer);
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(cleanPass());
     this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.35));
     this.composer.addPass(new OutputPass());
     this.controls = new TableControls(this.camera, this.renderer.domElement, this.el);
     Object.assign(this.controls, { minDistance: 260, maxDistance: 2600, maxPolarAngle: 1.3, bounds: { x: 520, z: 320 } });
     this.controls.onMove = () => { this.touched = true; };
     this.renderer.domElement.addEventListener('click', (e) => {
+      if (this.trip) { this.trip.k = 1; return; } // a press ends the camera's move
+      if (this.at === 'bridge') { this.onTable(); return; }
       if (this.controls.moved) return;
       const p = this.controls.ground(e.clientX, e.clientY);
       const hit = this.targets.map((t) => ({ t, d: t.at.distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
       if (hit && hit.d < 105) this.onPick(hit.t.id);
     });
-    this.scene.add(this.table(), this.content);
+    this.el.addEventListener('pointermove', (e) => { const r = this.el.getBoundingClientRect(); this.lean.set((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5); });
+    this.scene.add(this.table(), this.content, this.bridge.group);
     void Promise.all([loadFleetModels(), shipModelsReady]).then(() => { this.ready = true; this.drawn = ''; if (this.view) this.show(this.view); });
     const frame = (t: number) => { requestAnimationFrame(frame); if (this.el.isConnected) this.frame(t); };
     requestAnimationFrame(frame);
@@ -151,8 +173,21 @@ export class WarMap {
     return g;
   }
 
+  /** Stand on the bridge, or lean in to the map. `glide`: move the camera there; otherwise cut. */
+  look(at: 'bridge' | 'map', glide: boolean) {
+    if (at === this.at && !this.trip) { if (!glide && at === 'map') { this.touched = false; this.size = ''; } return; }
+    const from = { pos: this.camera.position.clone(), at: this.controls.target.clone(), fov: this.camera.fov };
+    this.at = at;
+    this.touched = false;
+    this.size = '';
+    this.trip = glide && !this.calm ? { from, k: 0 } : { from, k: 1 };
+    this.controls.enabled = false;
+    this.el.classList.toggle('on-bridge', at === 'bridge');
+  }
+
   show(v: MapView) {
     this.view = v;
+    this.bridge.scene(v.here.at, v.here.ships, this.ready);
     // Picking a system or opening a menu redraws the screen; the holograms are rebuilt only when they change.
     const key = JSON.stringify([v, this.ready]);
     if (key === this.drawn) return;
@@ -274,14 +309,44 @@ export class WarMap {
 
   /** Fit the five systems into the part of the screen the panels leave free. */
   private fit(w: number, h: number) {
-    const right = w > 860 ? Math.min(420, w * 0.36) : 0, free = w - right, wide = w > 860, up = wide ? 45 : 0;
+    const right = panelWidth(w), wide = right > 0, up = wide ? 45 : 0;
     this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, right / 2, up, w, h);
-    if (this.touched) return;
-    const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-    const d = Math.max(530 / (half * (free / h)), 330 / half * (wide ? 1.12 : 1));
-    this.controls.target.set(0, 0, 0);
-    this.camera.position.set(0, d * 0.7, d * 0.714);
+    if (this.touched || this.trip || this.at === 'bridge') return;
+    const g = this.goal(w, h);
+    this.controls.target.copy(g.at);
+    this.camera.position.copy(g.pos);
+  }
+
+  /** Where the camera rests, on the bridge or over the map, for a view of this size. */
+  private goal(w: number, h: number) {
+    const wide = panelWidth(w) > 0, free = w - panelWidth(w);
+    if (this.at === 'bridge') {
+      // Eye height, behind the table: back far enough to see all of it.
+      const fov = free / h < 1 ? 56 : 44, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(2500, 1150 / (half * (free / h)));
+      return { pos: new THREE.Vector3(this.leaned.x * 260, 470 - this.leaned.y * 120, d), at: new THREE.Vector3(0, 90, -500), fov };
+    }
+    const fov = 38, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(530 / (half * (free / h)), 330 / half * (wide ? 1.12 : 1));
+    return { pos: new THREE.Vector3(0, d * 0.7, d * 0.714), at: new THREE.Vector3(), fov };
+  }
+
+  /** The bridge's camera, and the move between it and the map. The house lights go down as the camera leans in. */
+  private steer(dt: number, w: number, h: number) {
+    this.leaned.lerp(this.lean, 1 - Math.exp(-dt * 3));
+    if (!this.trip && this.at === 'map') return;
+    if (this.calm) this.leaned.set(0, 0);
+    const g = this.goal(w, h);
+    let k = 1;
+    if (this.trip) {
+      this.trip.k = Math.min(1, this.trip.k + dt / 1.1);
+      k = this.trip.k * this.trip.k * (3 - 2 * this.trip.k);
+      g.pos.lerpVectors(this.trip.from.pos, g.pos, k); g.at.lerpVectors(this.trip.from.at, g.at, k);
+      g.fov = THREE.MathUtils.lerp(this.trip.from.fov, g.fov, k);
+      if (this.trip.k === 1) { this.trip = null; this.controls.enabled = this.at === 'map'; }
+    }
+    this.camera.position.copy(g.pos); this.controls.target.copy(g.at);
+    if (this.camera.fov !== g.fov) { this.camera.fov = g.fov; this.camera.updateProjectionMatrix(); }
+    this.bridge.dim(this.at === 'bridge' ? k : 1 - k);
   }
 
   private frame(t: number) {
@@ -301,6 +366,8 @@ export class WarMap {
       for (const s of this.spin) s.o.rotation.y += s.rate * dt;
       for (const b of this.bob) b.o.position.y = b.y + Math.sin(clock.value * 1.1 + b.phase) * 1.8;
     }
+    this.steer(dt, w, h);
+    this.bridge.update(dt, clock.value);
     this.controls.update(dt);
     this.composer.render();
     this.labels.render(this.scene, this.camera);
