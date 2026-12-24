@@ -1042,8 +1042,9 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 
 /* ---------- war map demo (war/warUi.ts) ---------- */
 #war { place-items: start center; background: rgba(3, 6, 12, .93); }
-.war-screen { position: fixed; inset: 0; z-index: 22; background: #02060c; overflow: hidden; }
+.war-screen { position: fixed; inset: var(--bar-top) 0 var(--bar-bottom); z-index: 21; background: #02060c; color: #e9eef5; overflow: hidden; }
 .war-stage, .war-holo, .war-holo > * { position: absolute !important; inset: 0; }
+.war-stage { z-index: 0; } /* the labels number their own layers: this keeps them inside the map, under the panel */
 .war-tags { pointer-events: none; }
 .war-tag { pointer-events: auto; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; max-width: 190px; padding: 4px 10px; border: 1px solid #57c7ff44; border-radius: 6px; background: #04101cb8; color: #bfe6ff; font: 12px system-ui, sans-serif; }
 .war-tag.enemy { border-color: #ff9f4344; color: #ffdcb8; background: #160d06b8; }
@@ -1051,27 +1052,18 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-tag b { font-size: 14px; letter-spacing: .04em; } .war-tag small { color: var(--muted); font-size: 11px; } .war-tag .mk { color: var(--accent); }
 .war-tag .a0 { color: var(--accent); } .war-tag .a2 { color: #ffd166; } .war-tag .a3 { color: #ff7a7a; }
 .war-unknown { color: #ffb36b; font: 700 24px system-ui, sans-serif; text-shadow: 0 0 10px #ff9f43; pointer-events: none; }
-.war-head { position: absolute; inset: 0 0 auto 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 10px 16px; background: linear-gradient(#02060ce6, #02060c00); pointer-events: none; }
-.war-head button { pointer-events: auto; }
-.war-head h1 { margin: 0; font-size: 22px; color: var(--accent); }
-.war-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; } .war-stats .hint { margin: 0; font-size: 13px; } .war-stats .hint b { color: var(--text); }
-.war-headbtns { display: flex; gap: 8px; }
-.war-side, .war-force, .war-news { background: #060e1ad9; border: 1px solid #2b5170; border-radius: 12px; padding: 12px 14px; margin: 0; backdrop-filter: blur(6px); }
-.war-side { position: absolute; right: 14px; top: 62px; width: 380px; max-height: calc(100% - 76px); overflow-y: auto; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; }
-.war-foot { position: absolute; left: 14px; bottom: 14px; width: 290px; z-index: 2; display: flex; flex-direction: column; gap: 8px; }
-.war-side h2 { margin: 0; font-size: 18px; } .war-side h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.war-news { background: #060e1ad9; border: 1px solid #2b5170; border-radius: 10px; padding: 12px 14px; margin: 0; backdrop-filter: blur(6px); }
+.war-side.ix-panel { position: absolute; right: 0; top: 0; bottom: 0; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; }
+.war-side > * { flex: none; }
+.war-side.ix-panel h2, .war-side.ix-panel .lead, .war-side.ix-panel h3 { margin: 0; } .war-side.ix-panel h3 { margin-top: 10px; } .war-side h3 small { color: #8c98aa; font: 13px Barlow, system-ui, sans-serif; }
 .war-side p { margin: 0; font-size: 13px; } .war-side .hint { margin: 0; }
-.war-tabs { display: flex; gap: 4px; } .war-tabs button { flex: 1; padding: 8px 6px; border: 0; border-bottom: 2px solid #2b5170; background: none; color: var(--muted); font: 600 13px system-ui, sans-serif; cursor: pointer; }
-.war-tabs .on { color: var(--accent); border-color: var(--accent); }
-.war-units, .war-pilots { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
-.war-units li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; } .war-units small { color: var(--muted); }
+.war-units { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.war-units li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; } .war-units small { color: var(--muted); }
 .war-pips { display: inline-flex; gap: 2px; vertical-align: middle; } .war-pips u { width: 6px; height: 9px; border: 1px solid #ffd166; border-radius: 1px; box-sizing: border-box; } .war-pips .f { background: #ffd166; }
 .war-die { display: inline-block; min-width: 15px; margin-right: 3px; border-radius: 3px; text-align: center; font-style: normal; font-weight: 700; color: #fff; } .war-die.red { background: #b3302f; } .war-die.blue { background: #2563c4; } .war-die.black { background: #111; outline: 1px solid #667; }
 .war-pick { cursor: pointer; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); font: 13px system-ui, sans-serif; text-align: left; }
 .war-pick.on { border-color: var(--accent); color: var(--text); background: #7cf0c51a; } .war-pick:not(.on) .war-pips { opacity: .4; }
 .war-approach { display: flex; flex-direction: column; gap: 6px; } .war-approach b, .war-approach small { display: block; }
-.war-slip { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; padding: 8px 12px; border: 1px solid #2b5170; border-radius: 8px; font-size: 13px; } .war-slip progress { width: 100%; height: 6px; accent-color: var(--accent); } .war-slip.empty { border-style: dashed; color: var(--muted); }
-.war-pilots li { display: flex; gap: 10px; align-items: center; } .war-pilots small { display: block; color: var(--muted); } .war-pilots .war-warn { color: #ffb36b; }
 .war-crew { display: inline-flex; align-items: center; gap: 3px; }
 .war-opt { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
 .war-opt p { font-size: 13px; }
@@ -1081,17 +1073,38 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-shop button:disabled { opacity: .45; }
 .war-level.a0 b { color: var(--accent); } .war-level.a2 b { color: #ffd166; } .war-level.a3 b { color: #ff7a7a; }
 .war-warn { color: #ffb36b; }
-.war-log ul { max-height: 160px; overflow-y: auto; }
-.war-news, .war-log ul { list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.war-news { border-color: #41598a; } .war-log ul { padding: 8px 0 0; margin: 0; font-size: 12px; }
-.war-screen .good { color: var(--accent); } .war-screen .bad { color: #ff9a9a; }
-.war-force ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.war-news, .war-log { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; } .war-log { padding: 0; } .war-log small { color: #8c98aa; margin-right: 4px; }
+.war-screen .good, .ix-panel .good { color: #7cf0c5; } .war-screen .bad { color: #ff9a9a; }
 .war-end { font-size: 26px !important; } .war-end.won { color: var(--accent); } .war-end.lost { color: #ff7a7a; }
-@media (max-width: 860px) {
-  .war-screen { overflow-y: auto; display: flex; flex-direction: column; }
-  .war-stats { order: 3; flex-basis: 100%; } .war-head h1 { flex: 1; }
-  .war-head, .war-side, .war-foot { position: static; width: auto; max-height: none; flex: none; } .war-side, .war-foot { margin: 0 10px 10px; } .war-side { overflow: visible; }
-  .war-stage { position: relative !important; inset: auto; width: 100%; height: 46vh; min-height: 300px; flex: none; }
+@media (max-width: 900px) {
+  /* The map keeps the top of a phone's screen; the panel is a sheet under it, as in the hangar and the shipyard. */
+  .war-stage { inset: 0 0 52% !important; }
+  .war-side.ix-panel { top: 48%; left: 0; max-height: none; }
+  #shipyard .ix-tag.on { display: none; } /* the sheet has its name */
   .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk { display: block; font-size: 9px; }
 }
 .war-toll { list-style: none; margin: 0; padding: 0; text-align: center; font-size: 15px; line-height: 1.7; }
+
+.war-stores { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.war-stores .choice { width: 100%; }
+.yd-list { display: grid; gap: 8px; margin: 0 0 18px; padding: 0 0 16px; border-bottom: 1px solid #223040; }
+.yd-list div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .yd-list small { flex: 0 0 100%; color: #8c98aa; font-size: 12.5px; }
+.yd-tag { flex-direction: column; align-items: flex-start; gap: 0; } .yd-tag small { color: #9fb0c3; font-size: 12px; } .yd-tag.building small { color: #ffb36b; } .yd-tag.empty { border-style: dashed; }
+.yd-list button { padding: 7px 10px; border: 1px solid #223040; border-radius: 6px; background: #111a25; color: #c9d3e0; font: 600 13px Barlow, system-ui, sans-serif; cursor: pointer; }
+.yd-list button.on { border-color: #57c7ff; color: #fff; }
+.yd-slot { margin: 0 0 10px; } .yd-slot > small { display: block; margin-bottom: 3px; color: var(--muted); font-size: 12px; } .yd-slot > .hint { margin: 4px 0 0; }
+.yd-slot span small { display: block; color: var(--muted); }
+#shipyard .war-warn { color: #ffb36b; } #shipyard .ix-btn:disabled { opacity: .4; cursor: default; }
+.yd-fit { display: block; color: var(--muted); font-size: 11.5px; }
+.war-holo.on-bridge .war-tags { display: none; } .war-holo.on-bridge canvas { cursor: pointer; }
+.war-todo { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.war-todo button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 14px; text-align: left; cursor: pointer;
+  color: #e9eef5; background: #111a25; border: 1px solid #223040; border-left: 3px solid #57c7ff; border-radius: 8px; font: 15px/1.35 Barlow, system-ui, sans-serif; }
+.war-todo button:hover, .war-todo button:focus-visible { border-color: #57c7ff; outline: none; }
+.war-todo .alarm { border-left-color: #ff5d5d; background: #2a1216; } .war-todo .news { border-left-color: #33475c; }
+.war-todo small { flex: none; color: #8fd4ff; font-weight: 600; }
+@media (max-width: 900px) {
+  /* One row to swipe, so the chosen ship's own details start near the top of the sheet. */
+  .yd-list { display: flex; gap: 16px; overflow-x: auto; margin: 0 0 12px; padding: 0 0 12px; } .yd-list div { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; flex: none; justify-content: start; }
+  .yd-list small { grid-row: 1; grid-column: 1 / span 6; } .yd-list button { grid-row: 2; white-space: nowrap; min-height: 40px; }
+}

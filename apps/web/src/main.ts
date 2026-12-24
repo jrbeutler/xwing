@@ -7,7 +7,7 @@ import {
 import { BattleScene, SHOT_TIMING, healthBars, toV3, type AttackAngle } from './scene';
 import { openSetup, quickSetup, type BattleSetup } from './setup';
 import { ask } from './dialog';
-import { campaignBriefing, currentRoster, markDone, nextMission, officerName, openBriefing, openCampaign, openStart, recordCampaign } from './campaign';
+import { campaignBriefing, currentRoster, markDone, nextMission, officerName, openBriefing, openCampaign, openSchool, openStart, recordCampaign, type CampaignNav } from './campaign';
 import { portraitImg, type PortraitState } from './portraits';
 import { handoff, hideHandoff } from './handoff';
 import { hostGame, joinGame, newCode, newSeatToken, normalizeCode, saveGuest, savedGuest, saveHost, savedHost, type Link, type Msg, type SavedHost } from './online';
@@ -15,7 +15,9 @@ import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
 import { badge, grantItems, itemIcon, lootGrid } from './upgradeIcons';
 import { fightWarBattle, openFleet } from './fleet/fleetUi';
-import { openWar } from './war/warUi';
+import { hideBar } from './shell';
+import type { WarPlace } from './war/attention';
+import { openWar, warStatus } from './war/warUi';
 import { missionResult, type MissionResult } from './war/rules';
 import type { RadialItem } from './scene';
 
@@ -206,7 +208,8 @@ function showStart() {
   hideRecap();
   document.getElementById('setup')?.remove();
   scene.paused = false;
-  openStart({ campaign: showCampaign, skirmish: () => newGame(), quick: quickBattle, fleet: showFleet, war: showWar });
+  hideBar();
+  openStart({ campaign: showCampaign, school: () => openSchool(campaignNav), skirmish: () => newGame(), quick: quickBattle, fleet: showFleet, war: () => showWar('bridge') }, warStatus());
 }
 
 /** A fleet battle: its own view over the squadron table, which stops drawing meanwhile. */
@@ -221,8 +224,8 @@ function showFleet() {
   });
 }
 
-/** The war map demo: it hands its battles to the fleet and squadron games, and gets their results back. */
-function showWar() {
+/** The war: it hands its battles to the fleet and squadron games, and gets their results back. */
+function showWar(place: WarPlace) {
   leaveMission();
   hideFinale();
   scene.paused = true;
@@ -230,10 +233,10 @@ function showWar() {
     fight: (f, done) => fightWarBattle(f, done),
     fly: (m, done) => openBriefing(m, { kicker: 'War map · squadron mission' }, {
       begin: () => { scene.paused = false; startMission(m); warDone = (r) => { scene.paused = true; done(r); }; },
-      back: showWar,
+      back: () => showWar('map'),
     }),
     back: showStart,
-  });
+  }, place);
 }
 
 /** Straight into a fight: the last squad flown (or a random one) against a fresh AI squad, deployed automatically. */
@@ -247,9 +250,10 @@ function quickBattle() {
   startDeployment(quickSetup());
 }
 
+const campaignNav: CampaignNav = { train: (m) => briefMission(m), fly: (m) => flyMission(m), back: () => showStart(), deck: (on) => { scene.paused = on; } };
 function showCampaign() {
   hideFinale();
-  openCampaign({ train: briefMission, fly: flyMission, back: showStart, deck: (on) => { scene.paused = on; } });
+  openCampaign(campaignNav);
 }
 
 /** A training mission's briefing. */

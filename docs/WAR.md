@@ -4,10 +4,21 @@ A short war that joins the fleet and squadron games. It tests one question: is c
 to prepare, fun? It is separate from the campaign and saves under its own key (`xw-war`).
 
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
-- `apps/web/src/war/warUi.ts`: the panels (system, attack plan, shipyard, pilots).
+- `apps/web/src/war/warUi.ts`: the panels (system, attack plan, pilots).
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
 - `fightWarBattle` in `fleet/fleetUi.ts` and `showWar` in `main.ts` run the battles and hand back the results.
+
+## Places
+- `apps/web/src/shell.ts`, `shell.css`: the command bar, the fade between places (`travel`), and the look every menu and panel shares.
+  It runs along the top, or the bottom of a phone. The campaign's command ship uses it too (Missions, Hangar, Pilots, Med bay).
+- The war's places are Bridge, Map, Hangar, Pilots and Shipyard, switched by `goTo` in `warUi.ts`. A war opens on the bridge; a battle returns to the map.
+- `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
+  Hangar and Pilots are likewise one scene.
+- `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
+- A hologram always means the star map. In the shipyard a ship in dock is solid, a ship away leaves its berth empty, and one being built is plated
+  as far as the work has reached, with bare frames beyond.
+- One place per job: orders and battles on the map, fighters and gear in the hangar, training in Pilots, ships, repairs and recruiting in the shipyard.
 
 ## Rules
 - Five systems. Take Blackreef by the end of turn 14 (`LAST_TURN`) to win. Losing Haven loses the war.
@@ -25,9 +36,16 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 - **Way station raid (troops):** settled by the odds shown until there is a ground game. Success adds 35% to the landing.
 - **Pilots:** the campaign's roster code, with the turn as its mission index. The Medevac flies every mission. Rescued pilots
   sit out a turn; captured ones are held at the system for five turns, and are freed by a jailbreak or by taking it.
-  Experience becomes initiative on its own.
-- **Shipyard:** two slips at Haven (`BUILD`). Finished ships wait there, help defend it, and join the fleet when it is home.
+  The player picks each mission's crew and ships (`Crew`), or takes the suggestion.
+- **Ship bay** (`openWarDeck` in `campaign.ts`): the campaign's command ship, showing the war's squadron through the `Home` interface.
+  Fit gear at the pads, spend experience in the crew quarters, and buy fighters and gear from the quartermaster (`FIGHTERS`, `GEAR`)
+  in the command center. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
+  with plain Kestrels. The requisition limit rises at turn 10.
+- **Shipyard** (`shipyard.ts`, 3D view in `dock.ts`): two slips at Haven (`BUILD`). Finished ships wait there, help defend it, and
+  join the fleet when it is home. Refits use the fleet game's own slots and upgrades (`refit`): half their points in supplies, only for ships
+  at Haven, and what is taken off is kept in `stores`. One commander leads (`assign`): a third of their points to join, free to
+  move after that. A lost ship takes its upgrades with it; its commander escapes to Haven and needs a new ship. Enemy ships have no upgrades yet.
 - **Raiders** head for Haven, avoiding your fleet where they can. Your fleet defends where it is; the squadron can defend
   another system, then rests a turn; Haven has a home guard. A drawn battle goes to the defender.
 
-Not in the demo: story, gear, choosing who flies, and playable ground battles.
+Not in the demo: story, upgrades for the enemy, gear as a mission reward, and playable ground battles.

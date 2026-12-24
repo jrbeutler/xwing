@@ -10,6 +10,7 @@ import {
   type CampaignMission, type CampaignProgress, type Grant, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
 import { ask } from './dialog';
+import { hideBar, showBar } from './shell';
 import type { DeckPerson, DeckView, Room } from './commandShip';
 import { ACTION_NAMES } from './setup';
 import { portraitHtml, portraitImg } from './portraits';
@@ -88,40 +89,37 @@ function campaignStatus(p: Progress) {
   return 'Train as a new officer in nine short missions, then lead a squadron where every choice counts.';
 }
 
-/** The start menu: the campaign or a skirmish (the squad builder). */
-export function openStart(go: { campaign(): void; skirmish(): void; quick(): void; fleet(): void; war(): void }) {
+/** The training button: enrol first, then the lessons in order, then any of them again. */
+export function openSchool(go: CampaignNav) {
   const p = loadProgress();
-  const { root, close } = overlay('start', `
-    <h1 class="menu-title">Squadron Tactics</h1>
-    <p class="hint menu-sub">Starfighter battles, one maneuver at a time.</p>
-    <div class="menu-choices">
-      <button class="menu-choice primary" id="st-campaign">
-        <b>${p.officer ? 'Continue campaign' : 'Start campaign'}</b>
-        <span>${campaignStatus(p)}</span>
-      </button>
-      <button class="menu-choice" id="st-quick">
-        <b>Quick battle</b>
-        <span>Straight into a fight against the AI: your last squad, or a random one.</span>
-      </button>
-      <button class="menu-choice" id="st-skirmish">
-        <b>Skirmish</b>
-        <span>Build a squad and fight the AI, a friend on this device, or online.</span>
-      </button>
-      <button class="menu-choice" id="st-fleet">
-        <b>Fleet battle <small class="menu-new">prototype</small></b>
-        <span>Capital ships: hull zones, shields and defense tokens. Against the AI or a friend on this device.</span>
-      </button>
-      <button class="menu-choice" id="st-war">
-        <b>War map <small class="menu-new">demo</small></b>
-        <span>Fleet and squadron battles in one short war. Choose what to attack, and how much to prepare.</span>
-      </button>
-    </div>`);
-  root.querySelector<HTMLButtonElement>('#st-war')!.onclick = () => { close(); go.war(); };
-  root.querySelector<HTMLButtonElement>('#st-campaign')!.onclick = () => { close(); go.campaign(); };
-  root.querySelector<HTMLButtonElement>('#st-skirmish')!.onclick = () => { close(); go.skirmish(); };
-  root.querySelector<HTMLButtonElement>('#st-quick')!.onclick = () => { close(); go.quick(); };
-  root.querySelector<HTMLButtonElement>('#st-fleet')!.onclick = () => { close(); go.fleet(); };
-  root.querySelector<HTMLButtonElement>('#st-campaign')!.focus();
+  if (!p.officer) return openNaming(go);
+  openTraining(go, trainingDone(p));
+}
+
+/** The main menu. `war` is where the war in progress stands, if there is one. */
+export function openStart(go: { campaign(): void; school(): void; skirmish(): void; quick(): void; fleet(): void; war(): void }, war: string | null) {
+  const p = loadProgress(), lessons = TRAINING.filter((m) => p.done.includes(m.id)).length;
+  const { root, close } = overlay('start', '');
+  const page = (sub: string, choices: [string, string, string, (() => void) | null, boolean?][], back?: () => void) => {
+    root.querySelector('.menu-inner')!.innerHTML = `<h1 class="menu-title">Squadron Tactics</h1><p class="hint menu-sub">${sub}</p>
+      <div class="menu-choices">${choices.map(([id, name, text, , main]) => `<button class="menu-choice${main ? ' primary' : ''}" id="st-${id}"><b>${name}</b><span>${text}</span></button>`).join('')}</div>
+      ${back ? '<button class="opt mini menu-back">Back</button>' : ''}`;
+    for (const [id, , , act] of choices) root.querySelector<HTMLButtonElement>(`#st-${id}`)!.onclick = () => { if (act) { close(); act(); } else battles(); };
+    if (back) root.querySelector<HTMLButtonElement>('.menu-back')!.onclick = back;
+    root.querySelector<HTMLButtonElement>('.menu-choice')!.focus();
+  };
+  const home = () => page('Fly the fighters. Command the fleet. Win the war.', [
+    ['war', war ? 'Continue the war' : 'Start a war', war ?? 'Command a task force: scout, prepare, and fight fleet and squadron battles over five systems.', go.war, true],
+    ['campaign', p.campaign ? 'Continue campaign' : 'Campaign', campaignStatus(p), go.campaign],
+    ['battles', 'Quick battle', 'One fight: a random squad, one you build, or a fleet.', null],
+    ['school', 'Training', p.officer ? (trainingDone(p) ? 'Fly any of the nine lessons again.' : `Nine short lessons · ${lessons} done`) : 'Learn to fly in nine short lessons.', go.school],
+  ]);
+  const battles = () => page('Quick battle', [
+    ['quick', 'Fly now', 'Straight in against the AI: your last squad, or a random one.', go.quick, true],
+    ['skirmish', 'Build a squad', 'Choose ships, pilots and gear. Fight the AI, a friend on this device, or online.', go.skirmish],
+    ['fleet', 'Fleet battle', 'Capital ships, against the AI or a friend on this device.', go.fleet],
+  ], home);
+  home();
 }
 
 export interface CampaignNav {
@@ -200,7 +198,7 @@ function openNaming(go: CampaignNav) {
 }
 
 /** The training track: done, next up, or locked. `replay`: opened from the board, to fly a lesson again. */
-function openTraining(go: CampaignNav, replay = false) {
+export function openTraining(go: CampaignNav, replay = false) {
   const p = loadProgress();
   const next = replay ? undefined : TRAINING.find((m) => !p.done.includes(m.id) && unlocked(m, p));
   const row = (m: MissionDef) => {
@@ -218,7 +216,7 @@ function openTraining(go: CampaignNav, replay = false) {
       : `Cadet ${esc(p.officer)}: each mission teaches one new rule. Win it to unlock the next, and graduate after the last. Already know how to play? Skip ahead.`}</p>
     <ol class="mission-list">${TRAINING.map(row).join('')}</ol>
     ${replay ? '' : '<div class="row"><button class="opt mini" id="cp-skip">Skip training and graduate</button></div>'}`);
-  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); replay ? openDeck(go, 'cmd') : go.back(); };
+  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); replay && p.campaign ? openDeck(go, 'cmd') : go.back(); };
   root.querySelector<HTMLButtonElement>('#cp-skip')?.addEventListener('click', async () => {
     if (!await ask('Skip the training missions and graduate now?', 'Skip training', 'You can still replay any lesson later from the mission board.')) return;
     saveProgress({ ...loadProgress(), skipped: true });
@@ -425,6 +423,23 @@ function actionChips(t: ShipType) {
   return `<ul class="ix-chips">${t.actions.map((a) => `<li>${a.linked ? `${name(a)} → ${name(a.linked)}` : name(a)}</li>`).join('')}</ul>`;
 }
 
+/** The squadron the ship's rooms show and change: the campaign's, or the war's. */
+export interface Home {
+  roster: RosterPilot[]; squadron: Squadron;
+  /** The mission (or turn) it is now: who is fit, and each ship's requisition limit. */
+  at: number; unit: 'mission' | 'turn';
+  /** What a captured pilot can hope for. */
+  captured: string;
+  save(change: { roster?: RosterPilot[]; squadron?: Pick<Squadron, 'hangar' | 'stock'> }): void;
+}
+const campaignHome = (): Home => {
+  const { p, c, at } = deckState();
+  return {
+    roster: c.roster, squadron: c, at, unit: 'mission', captured: 'A rescue may come up on the board: their only chance.',
+    save: (x) => saveProgress({ ...p, campaign: { ...c, ...(x.roster ? { roster: x.roster } : {}), ...(x.squadron ? { hangar: x.squadron.hangar, stock: x.squadron.stock } : {}) } }),
+  };
+};
+
 /** The campaign as the ship shows it, with the roster and hangar filled in. */
 function deckState() {
   const p = loadProgress();
@@ -434,39 +449,90 @@ function deckState() {
 
 /** What the ship shows: the squadron's ships, and a count on each room with something waiting. */
 function deckView(): DeckView {
-  const { p, c, at } = deckState(), over = campaignOver(c);
-  const active = c.roster.filter((x) => x.status === 'active');
-  const train = active.filter(canSpend).length, hurt = active.filter((x) => !canFly(x, at)).length;
-  return {
+  const { p, c } = deckState(), over = campaignOver(c);
+  return squadronView(campaignHome(), {
     title: 'The Long Watch',
     sub: `Lieutenant ${p.officer}${over ? '' : ` · ${actLine(c)}`}`,
-    ships: c.hangar,
-    badges: { crew: train ? String(train) : undefined, med: hurt ? String(hurt) : undefined, cmd: over ? undefined : '!' },
+    cmd: over ? undefined : '!',
+  });
+}
+/** The ship with a squadron aboard: its fighters on the pads, and a count on each room with something waiting. */
+function squadronView(h: Home, head: { title: string; sub: string; cmd?: string; cmdName?: string }): DeckView {
+  const active = h.roster.filter((x) => x.status === 'active'), fit = active.filter((x) => canFly(x, h.at)), hurt = active.filter((x) => !canFly(x, h.at));
+  const train = active.filter(canSpend).length;
+  return {
+    title: head.title, sub: head.sub, cmdName: head.cmdName, ships: h.squadron.hangar,
+    badges: { crew: train ? String(train) : undefined, med: hurt.length ? String(hurt.length) : undefined, cmd: head.cmd },
     // who the rooms show: fit pilots in the crew quarters, the injured in the med bay's beds. Standing pilots get a
     // woman's body for a woman's face; anyone lying down (a bunk, a bed) or in the bacta pod uses the one patient
     // model, a man's body, whatever their face: there is no woman's patient model yet.
-    crew: { fit: active.filter((x) => canFly(x, at)).map(aboard), hurt: active.filter((x) => !canFly(x, at)).map(aboard) },
+    crew: { fit: fit.map(aboard), hurt: hurt.map(aboard) },
   };
 }
 const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY_SEX.female.includes(portraitOf(x)) });
 
-/** The command ship, with a room open if given. */
+/** The command ship during a war: the same rooms, with the war's squadron and a quartermaster in the command center. */
+export interface WarDeck { room(r?: Room): void; refresh(): void; close(): void }
+export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, refresh: () => void): void; changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
+  let ship: typeof import('./commandShip') | null = null, gone = false;
+  const view = () => squadronView(home(), { title: 'The Long Watch', sub: '', cmdName: 'Quartermaster' });
+  const refresh = () => { ship?.refreshCommandShip(view()); o.changed(); };
+  const show = (r?: Room) => {
+    room = r;
+    ship?.openCommandShip(view(), {
+      moved: o.moved,
+      render: (x, hull, body) => {
+        if (x === 'cmd') return o.stores(body, refresh);
+        if (x === 'crew') return crewRoom(body, refresh, home());
+        if (x === 'med') return medBay(body, home());
+        if (hull) shipBay(body, hull, refresh, home());
+      },
+      overlay: (hull, el) => hullOverlay(el, hull),
+    }, r);
+  };
+  void import('./commandShip').then((m) => { if (gone) return; ship = m; show(room); }, (e) => { console.error(e); if (!gone) o.failed(); });
+  return { room: show, refresh, close: () => { gone = true; ship?.closeCommandShip(); } };
+}
+
+const ROOM_PLACE: Record<Room, string> = { cmd: 'missions', crew: 'pilots', med: 'med', bay: 'hangar' };
+/** The command ship, with a room open if given. The command bar goes with it. */
 function openDeck(go: CampaignNav, room?: Room) {
   document.getElementById('campaign')?.remove();
   void import('./commandShip').then((ship) => {
     go.deck?.(true);
-    const leave = () => { ship.closeCommandShip(); go.deck?.(false); };
-    const refresh = () => ship.refreshCommandShip(deckView());
-    ship.openCommandShip(deckView(), {
-      back: () => { go.deck?.(false); go.back(); },
-      render: (r, hull, body) => {
-        if (r === 'cmd') return commandRoom(body, go, leave);
-        if (r === 'crew') return crewRoom(body, refresh);
-        if (r === 'med') return medBay(body);
-        if (hull) shipBay(body, hull, refresh);
-      },
-      overlay: (hull, el) => hullOverlay(el, hull),
-    }, room);
+    const leave = () => { hideBar(); ship.closeCommandShip(); go.deck?.(false); };
+    const bar = (r: Room | null) => {
+      const { c } = deckState(), v = deckView();
+      showBar({
+        on: r ? ROOM_PLACE[r] : 'hangar',
+        places: [
+          { id: 'missions', label: 'Missions', icon: 'missions', ...(v.badges.cmd ? { badge: v.badges.cmd, why: 'Missions to fly' } : {}) },
+          { id: 'hangar', label: 'Hangar', icon: 'hangar' },
+          { id: 'pilots', label: 'Pilots', icon: 'pilots', ...(v.badges.crew ? { badge: v.badges.crew, why: 'Pilots who can train' } : {}) },
+          { id: 'med', label: 'Med bay', icon: 'med', ...(v.badges.med ? { badge: v.badges.med, why: 'Pilots recovering' } : {}) },
+        ],
+        stats: campaignOver(c) ? [] : [{ label: 'Mission', value: String(stage(c) + 1) }],
+        menu: [{ label: 'Flight school', act: () => { leave(); openTraining(go, true); } }, { label: 'Main menu', act: () => { leave(); go.back(); } }],
+        go: (id) => { const r = (Object.keys(ROOM_PLACE) as Room[]).find((x) => ROOM_PLACE[x] === id)!; show(r === 'bay' ? undefined : r); },
+      });
+    };
+    const refresh = () => { ship.refreshCommandShip(deckView()); bar(here); };
+    let here: Room | null = room ?? null;
+    const moved = (r: Room | null) => { here = r; bar(r); };
+    const show = (r?: Room) => {
+      ship.openCommandShip(deckView(), {
+        moved,
+        render: (x, hull, body) => {
+          if (x === 'cmd') return commandRoom(body, go, leave);
+          if (x === 'crew') return crewRoom(body, refresh);
+          if (x === 'med') return medBay(body);
+          if (hull) shipBay(body, hull, refresh);
+        },
+        overlay: (hull, el) => hullOverlay(el, hull),
+      }, r);
+      moved(r ?? null);
+    };
+    show(room);
   }, (e) => { console.error(e); go.back(); });
 }
 
@@ -521,8 +587,8 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
 }
 
 /** Crew quarters: each pilot's record, and experience to spend on initiative or talents. */
-function crewRoom(body: HTMLElement, refresh: () => void) {
-  const { p, c, at } = deckState();
+function crewRoom(body: HTMLElement, refresh: () => void, home = campaignHome()) {
+  const { at } = home, c = home;
   const row = (x: RosterPilot) => {
     const why = unfitReason(x, at);
     const promo = x.initiative >= MAX_INITIATIVE ? '' : `<button class="${canPromote(x) ? 'go' : 'opt'} mini" data-promote="${x.id}" ${canPromote(x) ? '' : 'disabled'}>Initiative ${x.initiative + 1} · ${promoteCost(x)} XP</button>`;
@@ -546,33 +612,33 @@ function crewRoom(body: HTMLElement, refresh: () => void) {
     <p class="lead">Pilots earn experience for coming home: 2 XP, +1 for a win, +1 per kill (you +1 for leading). Spend it on initiative (twice the new value)
       or on talents (${TALENT_COST} XP; one slot at initiative 3, a second at 5).</p>
     <ul class="pilot-list">${active.map(row).join('')}</ul>`;
-  const save = (roster: RosterPilot[]) => { saveProgress({ ...p, campaign: { ...c, roster } }); refresh(); };
+  const save = (roster: RosterPilot[]) => { home.save({ roster }); refresh(); };
   body.querySelectorAll<HTMLButtonElement>('[data-promote]').forEach((b) => { b.onclick = () => save(promote(c.roster, b.dataset.promote!)); });
   body.querySelectorAll<HTMLButtonElement>('[data-learn]').forEach((b) => { b.onclick = () => save(learnTalent(c.roster, b.dataset.learn!, b.dataset.talent!)); });
 }
 
 /** The med bay: pilots recovering from being shot down, and those lost or missing. */
-function medBay(body: HTMLElement) {
-  const { c, at } = deckState();
+function medBay(body: HTMLElement, home = campaignHome()) {
+  const { at } = home, c = home;
   const hurt = c.roster.filter((x) => x.status === 'active' && !canFly(x, at));
   const gone = c.roster.filter((x) => x.status !== 'active');
   const left = (x: RosterPilot) => Math.max(1, (x.injuredUntil ?? 0) - at);
   body.innerHTML = `
     <h2>Med bay</h2>
-    <p class="lead">Pilots shot down eject. Picked up by the medic, they recover here and sit out the next mission.</p>
+    <p class="lead">Pilots shot down eject. Picked up by the medic, they recover here and sit out the next ${home.unit}.</p>
     ${hurt.length ? `<ul class="pilot-list">${hurt.map((x) => `<li class="pilot-row has-face">
       ${portraitImg(x, 52, 'injured')}
       <div class="pilot-body">
         <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">Recovering</span></div>
         <div class="ix-bar hurt"><i style="width:${left(x) > 1 ? 25 : 60}%"></i></div>
-        <span class="hint">Sits out the next ${left(x) > 1 ? `${left(x)} missions` : 'mission'}.</span>
+        <span class="hint">Sits out the next ${left(x) > 1 ? `${left(x)} ${home.unit}s` : home.unit}.</span>
       </div>
     </li>`).join('')}</ul>` : '<p class="ix-empty">Every bed is empty: the whole squadron is fit to fly.</p>'}
     ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map((x) => `<li class="pilot-row has-face unfit">
       ${portraitImg(x, 52)}
       <div class="pilot-body">
         <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">${x.status === 'captured' ? 'Captured' : 'Lost'}</span></div>
-        ${x.status === 'captured' ? '<span class="hint">A rescue may come up on the board: their only chance.</span>' : ''}
+        ${x.status === 'captured' ? `<span class="hint">${esc(home.captured)}</span>` : ''}
         ${pilotStats(x)}
       </div>
     </li>`).join('')}</ul>` : ''}`;
@@ -597,8 +663,8 @@ function armoryHtml(c: Squadron) {
 }
 
 /** A pad in the hangar: every ship of that hull, to name and fit with gear from the armory. */
-function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
-  const { p, c, at } = deckState();
+function shipBay(body: HTMLElement, hull: string, refresh: () => void, home = campaignHome()) {
+  const { at } = home, c = home.squadron;
   const ships = c.hangar.filter((h) => h.hull === hull);
   const t = SHIP_TYPES[hull];
   body.innerHTML = `
@@ -606,13 +672,13 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void) {
     <p class="lead">${t.class[0].toUpperCase()}${t.class.slice(1)} · ${t.size} base · ${ships.length} in the hangar</p>
     ${actionChips(t)}
     <h3>Your ships</h3>
-    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : '<p class="hint">No spare gear in the armory fits these ships. Win missions to earn more.</p>'}
+    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : `<p class="hint">No spare gear in the armory fits these ships. ${home.unit === 'turn' ? 'The quartermaster in the command center sells more.' : 'Win missions to earn more.'}</p>`}
     <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
     ${armoryHtml(c)}
     <details class="talents how"><summary>How gear works</summary><p class="hint">Gear is limited: each set goes on one ship. Fit spares from the armory
       to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
-      Missions won bring spares.</p></details>`;
-  const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { saveProgress({ ...p, campaign: { ...c, hangar: st.hangar, stock: st.stock } }); refresh(); };
+      ${home.unit === 'turn' ? 'The quartermaster sells spares.' : 'Missions won bring spares.'}</p></details>`;
+  const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { home.save({ squadron: st }); refresh(); };
   body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c, b.dataset.fit!, b.dataset.gear!, at)); }; });
   body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c, b.dataset.unfit!, b.dataset.gear!)); }; });
   body.querySelectorAll<HTMLDetailsElement>('details[data-ship]').forEach((d) => { d.ontoggle = () => { if (d.open) openShip = d.dataset.ship; else if (openShip === d.dataset.ship) openShip = undefined; }; });
@@ -639,23 +705,37 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
   const joined = roster.slice(had), newShips = hangar.slice(hadShips);
   const keep = chosenCrew?.length === seats && chosenCrew.every((id) => roster.some((x) => x.id === id && canFly(x, at)))
     && (!officerMust || chosenCrew.some((id) => roster.find((x) => x.id === id)?.officer));
-  const picked = new Set(keep ? chosenCrew : crew);
-  // Each picked pilot's ship: the last choice if it still stands, else the default for their seat.
-  const shipOf = new Map<string, string>();
-  const order = keep ? chosenCrew! : crew, given = keep && chosenShips?.length === order.length ? chosenShips : ships;
-  order.forEach((id, i) => { if (given[i] && hangar.some((h) => h.id === given[i])) shipOf.set(id, given[i]); });
-  const freeShip = () => hangar.find((h) => ![...shipOf.values()].includes(h.id))?.id;
-  for (const id of picked) if (!shipOf.has(id)) { const f = freeShip(); if (f) shipOf.set(id, f); }
-  const { root, close } = overlay('campaign', `
-    <div class="setup-head"><h1>${esc(m.title)}: who flies?</h1><button class="opt mini" id="cp-back">Back</button></div>
-    <p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerMust ? `Command wants you in the cockpit for this one: you fly, and pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.`
+  crewPicker({
+    title: `${m.title}: who flies?`, ok: 'Briefing', roster, hangar, at, seats, officerMust,
+    crew: keep ? chosenCrew! : crew, ships: keep && chosenShips?.length === seats ? chosenShips : ships,
+    intro: `<p class="hint">${seats} ship${seats === 1 ? '' : 's'} to crew. ${officerMust ? `Command wants you in the cockpit for this one: you fly, and pick ${seats - 1} wingm${seats - 1 === 1 ? 'a' : 'e'}n.`
       : officerFlies ? `Pick ${seats} pilot${seats === 1 ? '' : 's'}. You can fly, or stay aboard and give a wingman the seat (and the experience).` : `You are a prisoner: pick ${seats} pilots to come and get you.`}
       Choose each pilot's ship from the hangar. Your pilots are fighter pilots: in a bomber or freighter they fly at 1 lower initiative.
       Your medic ship flies with you. Pilots shot down eject: the medic has ${POD_LIFE} rounds to pick them up, or they are lost (captured, if the mission is lost).</p>
     ${joined.length ? `<p class="hint note face-note">Replacements joined the squadron: ${joined.map((x) => `<span class="face-tag">${portraitImg(x, 28)}${esc(x.name)}</span>`).join(' ')}</p>` : ''}
-    ${newShips.length ? `<p class="hint note">Standard Kestrels arrived to fill the hangar: ${newShips.map((x) => esc(x.name)).join(', ')}.</p>` : ''}
+    ${newShips.length ? `<p class="hint note">Standard Kestrels arrived to fill the hangar: ${newShips.map((x) => esc(x.name)).join(', ')}.</p>` : ''}`,
+    back: () => openDeck(go, 'cmd'),
+    done: (c, s) => { chosenCrew = c; chosenShips = s; go.fly(m); },
+  });
+}
+
+/** Choose who flies and in which ship; `done` gets roster ids (the officer first) and hangar ids in the same order. */
+export function crewPicker(o: {
+  title: string; intro: string; ok: string; roster: RosterPilot[]; hangar: HangarShip[]; at: number; seats: number; officerMust?: boolean;
+  crew: string[]; ships: string[]; back(): void; done(crew: string[], ships: string[]): void;
+}) {
+  const { roster, hangar, at, seats, officerMust } = o;
+  const picked = new Set(o.crew);
+  // Each picked pilot's ship: the last choice if it still stands, else the default for their seat.
+  const shipOf = new Map<string, string>();
+  o.crew.forEach((id, i) => { if (o.ships[i] && hangar.some((h) => h.id === o.ships[i])) shipOf.set(id, o.ships[i]); });
+  const freeShip = () => hangar.find((h) => ![...shipOf.values()].includes(h.id))?.id;
+  for (const id of picked) if (!shipOf.has(id)) { const f = freeShip(); if (f) shipOf.set(id, f); }
+  const { root, close } = overlay('campaign', `
+    <div class="setup-head"><h1>${esc(o.title)}</h1><button class="opt mini" id="cp-back">Back</button></div>
+    ${o.intro}
     <ul class="pilot-list" id="cp-pilots"></ul>
-    <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">Briefing</button></div>`);
+    <div class="row"><span class="hint" id="cp-count"></span><button class="go" id="cp-go">${esc(o.ok)}</button></div>`);
   const list = root.querySelector<HTMLElement>('#cp-pilots')!;
   const count = root.querySelector<HTMLElement>('#cp-count')!, ok = root.querySelector<HTMLButtonElement>('#cp-go')!;
   const render = () => {
@@ -699,14 +779,13 @@ function openCrew(m: CampaignMission, go: CampaignNav) {
     });
   };
   render();
-  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); openDeck(go, 'cmd'); };
+  root.querySelector<HTMLButtonElement>('#cp-back')!.onclick = () => { close(); o.back(); };
   ok.onclick = () => {
     const officer = roster.find((x) => x.officer)!.id;
     const wingmen = roster.filter((x) => picked.has(x.id) && x.id !== officer).map((x) => x.id);
-    chosenCrew = picked.has(officer) ? [officer, ...wingmen] : wingmen;
-    chosenShips = chosenCrew.map((id) => shipOf.get(id)!);
+    const crew = picked.has(officer) ? [officer, ...wingmen] : wingmen;
     close();
-    go.fly(m);
+    o.done(crew, crew.map((id) => shipOf.get(id)!));
   };
   ok.focus();
 }
