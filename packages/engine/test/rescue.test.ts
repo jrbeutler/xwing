@@ -166,7 +166,8 @@ describe('played out by the AI', () => {
         const g = playOut(game(id, seed * 97));
         expect(g.phase, `${id} ${seed}`).toBe('over');
         for (const x of roster(g).filter((s) => s.destroyed && !s.fled)) expect(g.pods?.some((p) => p.shipId === x.id), `${id} ${seed} ${x.name}`).toBe(true);
-        expect(podsOut(g), `${id} ${seed}`).toHaveLength(0);
+        // Won with the medic lost, there is nobody to pick them up: those pilots are captured (missionReport).
+        if (activeMedic(g, 'p1')) expect(podsOut(g), `${id} ${seed}`).toHaveLength(0);
         pods += g.pods?.length ?? 0;
         saved += g.pods?.filter((p) => p.status === 'aboard').length ?? 0;
       }

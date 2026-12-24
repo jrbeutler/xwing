@@ -28,7 +28,7 @@ built, including the flight-school lesson for the medic, rising threat and missi
 
 | Layer | What it is | Where |
 |---|---|---|
-| Squadron battle | The current game: fighters on a 3'×3' table | `packages/engine` |
+| Squadron battle | The current game: fighters in open space (table sizes below) | `packages/engine` |
 | Fleet battle (later, `docs/FLEET.md`) | Capital ships: hull zones and shields per arc, command dials set ahead, speed changes, squadrons as tokens | new `packages/fleet`, sharing dice, RNG, the event log, `viewFor` and the effects-as-data system |
 | Campaign | Picks the next mission, sets it up from campaign state, reads the result back; never runs a battle itself | new `packages/campaign` |
 
@@ -366,3 +366,22 @@ Earned per mission, by pilots who come home:
 ## Open questions (for later steps)
 
 - Fleet layer: planned in `docs/FLEET.md` (Armada scale on its own table, built stand-alone first).
+
+## Table sizes and ambushes
+
+The squadron game is flown in open space: no board is drawn, and the edge only shows when a chosen move comes near it
+(amber) or crosses it (red). `GameState.table` holds the size in mm; a game saved without one plays on the old 914×914.
+
+| Battle | Table | Rounds |
+| --- | --- | --- |
+| Skirmish | 1200×1200 | 16 |
+| Most campaign missions | 1200×1200 | 12-16 (hold-outs 7-8, recon 8 + 3 per buoy) |
+| Escorts | 1200×2000 lane | 20 |
+| Downed Pilot | 1200×1600 | 13 |
+| Escort lesson | 1000×1600 | 16 |
+| Other lessons | 914×914 | as before: their coaching depends on the distances |
+
+- **Ambushes** (`MissionDef.ambushes`): when the tagged ship passes `at`, the player gets a round's warning, then raiders jump in
+  from a flank or ahead. Escorts have two by default (`LANE_AMBUSH` in `templates.ts`; `ambush` overrides it per mission).
+- **Balance**: with the AI flying both sides, 40 games each, escorts are won 18-30 times and wins take about 9-12 rounds
+  (they took 4-5 before). Check this again after changing a lane, an ambush or the freighter's shields.

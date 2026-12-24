@@ -3,21 +3,24 @@
 // objectives and a default briefing; the caller brings the story (titles, summary, stakes, outcome, flags).
 // The rescue mission for captured pilots is one of them.
 import type { CampaignMission } from './campaign';
-import { PILOTS } from './content';
+import { PILOTS, SHIP_TYPES } from './content';
 import { generateObstacles, type SquadEntry } from './game';
 import { polygonDistance } from './geometry';
 import { OFFICER_TAG } from './training';
 import { FULL_RULES } from './rules';
 import { nextFloat } from './rng';
-import type { Marker, ObstacleKind, Zone } from './types';
+import { acrossOn, BATTLE_TABLE, farEdge, LANE_TABLE, scaledCount, type Table } from './maneuvers';
+import type { Ambush, Marker, ObstacleKind } from './types';
 
 const N = Math.PI / 2, S = -Math.PI / 2;
 const at = (x: number, y: number, h: number) => ({ x, y, h });
-const FAR_EDGE: Zone = { id: 'far-edge', label: 'Far edge', x0: 0, y0: 830, x1: 914, y1: 914 };
 
 /** Spread `n` ships across an edge. */
 export const spread = (n: number): number[] => ({ 1: [457], 2: [380, 540], 3: [300, 457, 614], 4: [220, 380, 540, 700], 5: [140, 300, 457, 614, 774] } as Record<number, number[]>)[n]
   ?? Array.from({ length: n }, (_, i) => Math.round(((i + 1) * 914) / (n + 1)));
+
+/** The same, on a table of any width. */
+const row = (n: number, t: Table) => spread(n).map((x) => acrossOn(x, t));
 
 /** The call-sign pilot who flies a hull (players' seats and enemy ships alike). */
 const CALLSIGN: Record<string, string> = { kestrel: 'vale-nine', wasp: 'grunt-seven', javelin: 'lance-four', anvil: 'rook-twelve', bulwark: 'hauler-three', wayfarer: 'scout-two' };
@@ -51,22 +54,26 @@ export interface TemplateBase {
   /** Obstacles on the table. Default three asteroids. */
   obstacles?: Partial<Record<ObstacleKind, number>>;
   maxRounds?: number;
+  /** Default 1200 x 1200; an escort's lane is 2000 long. */
+  table?: Table;
 }
 
 /** The parts every template fills the same way. */
 function mission(b: TemplateBase, teaches: string, rest: Pick<CampaignMission, 'briefing' | 'objectives'> & Partial<CampaignMission>, enemyDefault: string[]): CampaignMission {
   const hulls = b.hulls ?? ['kestrel', 'kestrel'];
-  const xs = spread(hulls.length);
+  const t = b.table ?? BATTLE_TABLE;
+  const mix = Object.fromEntries(Object.entries(b.obstacles ?? { asteroid: 3 }).map(([k, n]) => [k, scaledCount(n, t)]));
+  const xs = row(hulls.length, t);
   const player = hulls.map((h, i) => ship(h, xs[i], 60, N, i ? (i === 1 ? 'Wingmate' : `Wing ${i + 1}`) : 'Officer', i ? {} : { tags: [OFFICER_TAG] }));
   const enemyHulls = b.enemy ?? enemyDefault;
-  const ex = spread(enemyHulls.length);
-  const enemy = enemyHulls.map((h, i) => ship(h, ex[i], 854, S, `Raider ${i + 1}`));
+  const ex = row(enemyHulls.length, t);
+  const enemy = enemyHulls.map((h, i) => ship(h, ex[i], t.h - 60, S, `Raider ${i + 1}`));
   return {
     number: b.number, id: b.id, title: b.title, teaches, difficulty: b.difficulty, ruleset: FULL_RULES,
     summary: b.summary, stakes: b.stakes, intro: b.intro, outcome: b.outcome,
     ...(b.needs ? { needs: b.needs } : {}), ...(b.needsAny ? { needsAny: b.needsAny } : {}), ...(b.requires ? { requires: b.requires } : {}), ...(b.extras ? { extras: b.extras } : {}),
-    obstacles: generateObstacles({ rng: b.seed }, b.obstacles ?? { asteroid: 3 }),
-    player, enemy, maxRounds: b.maxRounds ?? 12,
+    obstacles: generateObstacles({ rng: b.seed }, mix, t),
+    player, enemy, table: t, maxRounds: b.maxRounds ?? 14,
     ...rest,
     briefing: b.briefing ?? rest.briefing,
   };
@@ -80,32 +87,51 @@ export function strike(b: TemplateBase & { target?: { hull: string; name: string
     objectives: [{ id: 'target', label: `Destroy the ${target.name}`, kind: 'destroy', tag: 'target' }],
   }, ['wasp', 'wasp']);
   // The target sits in the middle of the far edge, its escorts either side.
-  const xs = spread(m.enemy.length + 1), mid = Math.floor(xs.length / 2);
+  const xs = row(m.enemy.length + 1, m.table!), mid = Math.floor(xs.length / 2);
   const slots = xs.filter((_, i) => i !== mid);
   const escorts = m.enemy.map((e, i) => ({ ...e, pose: { ...e.pose, x: slots[i] } }));
-  return { ...m, enemy: [ship(target.hull, xs[mid], 854, S, target.name, { tags: ['target'] }), ...escorts] };
+  return { ...m, enemy: [ship(target.hull, xs[mid], m.table!.h - 60, S, target.name, { tags: ['target'] }), ...escorts] };
 }
 
-/** Escort: get a freighter (a Wayfarer) off the far edge, and keep it alive. */
-export function escort(b: TemplateBase & { cargo?: string }): CampaignMission {
-  const cargo = b.cargo ?? 'the freighter';
-  const m = mission(b, 'Escort', {
-    briefing: [`Get ${cargo} off the far edge. If it is destroyed, the mission fails.`],
+/** Who lies in wait along an escort's lane, by difficulty (`ambush` replaces it): the flank first, then dead ahead. */
+const LANE_AMBUSH: Record<1 | 2 | 3, string[][]> = { 1: [['wasp'], ['wasp']], 2: [['wasp'], ['wasp', 'wasp']], 3: [['wasp', 'javelin'], ['wasp', 'wasp']] };
+
+/**
+ * Escort: see a freighter (a Wayfarer) down a long lane and off its far end, and keep it alive. The raiders
+ * named in the briefing wait halfway; more jump in as the freighter goes, first on a flank, then ahead of it.
+ */
+export function escort(b: TemplateBase & { cargo?: string; ambush?: string[][] }): CampaignMission {
+  const cargo = b.cargo ?? 'the freighter', Cargo = `${cargo[0].toUpperCase()}${cargo.slice(1)}`;
+  const t = b.table ?? LANE_TABLE;
+  const m = mission({ ...b, table: t, maxRounds: b.maxRounds ?? 20 }, 'Escort', {
+    briefing: [
+      `See ${cargo} down the lane and off the far edge. If it is destroyed, the mission fails.`,
+      'It is a long run, and the raiders you can see won\'t be the last. You get a round\'s warning of an ambush: keep a fighter close to the freighter.',
+    ],
     objectives: [
       { id: 'escort', label: `Get ${cargo} to the far edge`, kind: 'reach', zone: 'far-edge', tag: 'cargo' },
-      { id: 'protect', label: `${cargo[0].toUpperCase()}${cargo.slice(1)} must survive`, kind: 'protect', tag: 'cargo' },
+      { id: 'protect', label: `${Cargo} must survive`, kind: 'protect', tag: 'cargo' },
     ],
-    zones: [FAR_EDGE],
+    zones: [farEdge(t)],
   }, ['wasp', 'javelin']);
   // The freighter starts in the middle of the home edge; the fighters spread either side of it.
-  const n = m.player.length, xs = n === 1 ? [300] : n === 2 ? [310, 604] : spread(n + 1).filter((x) => x !== 457);
+  const n = m.player.length, xs = (n === 1 ? [300] : n === 2 ? [310, 604] : spread(n + 1).filter((x) => x !== 457)).map((x) => acrossOn(x, t));
   const player = m.player.map((e, i) => ({ ...e, pose: { ...e.pose, x: xs[i] ?? e.pose.x } }));
-  return { ...m, player: [ship('wayfarer', 457, 70, N, cargo.replace(/^the /, ''), { tags: ['cargo'] }), ...player] };
+  const meet = t.h * 0.65;
+  const clear = (x: number) => [0, 60, -60, 120, -120, 180, -180].map((d) => meet + d)
+    .find((y) => m.obstacles.every((o) => polygonDistance(o.polygon, [{ x, y }]).d > 45)) ?? meet;
+  const enemy = m.enemy.map((e) => ({ ...e, pose: { ...e.pose, y: clear(e.pose.x) } }));
+  const waves = b.ambush ?? LANE_AMBUSH[b.difficulty];
+  const ambushes: Ambush[] = waves.map((hulls, i) => ({
+    tag: 'cargo', at: t.h * (i ? 0.52 : 0.25), from: i ? 'ahead' : b.seed % 2 ? 'left' : 'right',
+    enemy: hulls.map((h, k) => ship(h, 0, 0, S, `Ambusher ${waves.slice(0, i).flat().length + k + 1}`)),
+  }));
+  return { ...m, enemy, ambushes, player: [ship('wayfarer', t.w / 2, 70, N, cargo.replace(/^the /, ''), { tags: ['cargo'], shields: SHIP_TYPES.wayfarer.shields + 2 }), ...player] };
 }
 
 /** Defend: hold out until the end of a round against a bigger force. */
 export function defend(b: TemplateBase & { rounds?: number }): CampaignMission {
-  const rounds = b.rounds ?? 6;
+  const rounds = b.rounds ?? 7;
   return mission(b, 'Defend', {
     briefing: [`Hold until the end of round ${rounds}. You don't have to win the fight, only still be flying.`],
     objectives: [{ id: 'hold', label: `Survive until the end of round ${rounds}`, kind: 'survive', rounds }],
@@ -116,7 +142,7 @@ export function defend(b: TemplateBase & { rounds?: number }): CampaignMission {
 /** Recon: fly through sensor buoys in order while the enemy hunts you. Javelins by default. */
 export function recon(b: TemplateBase & { buoys?: number }): CampaignMission {
   const count = b.buoys ?? 3;
-  const base = mission({ ...b, hulls: b.hulls ?? ['javelin', 'javelin'] }, 'Scouting', {
+  const base = mission({ ...b, hulls: b.hulls ?? ['javelin', 'javelin'], maxRounds: b.maxRounds ?? 8 + count * 3 }, 'Scouting', {
     briefing: [`Fly through the ${count} buoys in order with any of your ships.`],
     objectives: [{ id: 'buoys', label: `Fly through the ${count} buoys`, kind: 'course', markers: Array.from({ length: count }, (_, i) => `b${i + 1}`) }],
   }, ['wasp', 'wasp']);
@@ -124,9 +150,9 @@ export function recon(b: TemplateBase & { buoys?: number }): CampaignMission {
   const rng = { rng: b.seed ^ 0x2b0e };
   const markers: Marker[] = [];
   for (let tries = 0; markers.length < count && tries < 500; tries++) {
-    const x = 150 + nextFloat(rng) * 614, y = 300 + nextFloat(rng) * 420;
+    const x = 150 + nextFloat(rng) * (base.table!.w - 300), y = 300 + nextFloat(rng) * (base.table!.h - 494);
     if (base.obstacles.some((o) => polygonDistance(o.polygon, [{ x, y }]).d < 26 + 40)) continue;
-    if (markers.some((mk) => Math.hypot(mk.x - x, mk.y - y) < 170)) continue;
+    if (markers.some((mk) => Math.hypot(mk.x - x, mk.y - y) < 230)) continue;
     markers.push({ id: '', label: '', x, y, r: 26 });
   }
   markers.sort((a, c) => a.y - c.y).forEach((mk, i) => { mk.id = `b${i + 1}`; mk.label = String(i + 1); });
@@ -142,8 +168,8 @@ export function duel(b: TemplateBase & { ace: { pilotId: string; hull?: string; 
     objectives: [{ id: 'ace', label: `Destroy ${name}`, kind: 'destroy', tag: 'ace' }],
   }, ['wasp']);
   const hull = ace.hull ?? PILOTS[ace.pilotId].ship;
-  const xs = spread(m.enemy.length + 1);
-  return { ...m, enemy: [{ pilotId: ace.pilotId, shipType: hull, pose: at(xs[0], 854, S), name, tags: ['ace'] }, ...m.enemy.map((e, i) => ({ ...e, pose: { ...e.pose, x: xs[i + 1] } }))] };
+  const xs = row(m.enemy.length + 1, m.table!);
+  return { ...m, enemy: [{ pilotId: ace.pilotId, shipType: hull, pose: at(xs[0], m.table!.h - 60, S), name, tags: ['ace'] }, ...m.enemy.map((e, i) => ({ ...e, pose: { ...e.pose, x: xs[i + 1] } }))] };
 }
 
 /** Rescue: break captured pilots out of a prison barge by destroying its guards. */
@@ -151,7 +177,7 @@ export function rescue(b: TemplateBase): CampaignMission {
   return mission({ ...b, hulls: b.hulls ?? ['kestrel', 'kestrel', 'kestrel'] }, 'Rescue', {
     briefing: ['Destroy the barge\'s guards. With its escort gone the barge surrenders, and the prisoners come home with your medic.'],
     objectives: [{ id: 'guards', label: 'Destroy the barge\'s guards', kind: 'destroy' }],
-    maxRounds: 10,
+    maxRounds: 12,
   }, ['wasp', 'javelin']);
 }
 

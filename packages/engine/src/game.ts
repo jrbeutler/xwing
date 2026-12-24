@@ -1,5 +1,5 @@
 import { Pose, basePolygon, convexHull, normalizeAngle, polygonDistance, polygonsOverlap, toWorld, vec } from './geometry';
-import { BOARD_SIZE, Maneuver, maneuverFinalPose, maneuverPath, RANGE_BAND, STRAIGHT_UNIT } from './maneuvers';
+import { edgeSpots, Maneuver, SMALL_TABLE, type Table, tableOf, maneuverFinalPose, maneuverPath, RANGE_BAND, STRAIGHT_UNIT } from './maneuvers';
 import { OBSTACLE_RULES, PILOTS, SHIP_TYPES, UPGRADES } from './content';
 import { cardDamage, gainIon, ionThreshold, isIonized, upgradeOf, legalTargets, maxRangeBand, measureArc, rangeBetween, resolveAttack, rollAttack, shipPolygon, shipSize, shipType, sufferDamage } from './combat';
 import { actionBar, easedManeuver, effectsOf, gainToken, recoverRecurringCharges, runTriggers, statBonus } from './effects';
@@ -10,6 +10,7 @@ import { expirePods, recoverablePods, recoverPod, shipDown } from './rescue';
 import { missionRoundEnd, missionScan, startMission, type MissionSetup } from './mission';
 import { isSpecialManeuver, rulesOf } from './rules';
 import type {
+  Ambush,
   ActionChoice, ActionType, Command, Decision, Device, DropChoice, GameState, GreenToken, MissionState, Obstacle, ObstacleKind, Player, PlayerId, ShipState,
 } from './types';
 
@@ -33,6 +34,8 @@ export interface GameSetup {
   squads: Record<PlayerId, SquadEntry[]>;
   obstacles?: Obstacle[];
   maxRounds?: number;
+  /** The table's size (default 914 x 914). */
+  table?: Table;
   /** Play as a mission: its rules, objectives, zones and markers (docs/MISSIONS.md). */
   mission?: MissionSetup;
   /** Escape pods already on the table (a mission's): the mission player's, each with its rounds of life support. */
@@ -52,6 +55,7 @@ export function createGame(setup: GameSetup): GameState {
     players: setup.players, firstPlayer: setup.players[0].id, ships: [], obstacles: setup.obstacles ?? [],
     queue: [], queueIndex: 0, engagementInitiative: null, pending: null, log: [], winner: null, devices: [],
     damageDeck: [], damageDiscard: [],
+    ...(setup.table ? { table: { ...setup.table } } : {}),
     ...(setup.mission ? { mission: startMission(setup.mission) } : {}),
   };
   state.damageDeck = newDamageDeck(state); // shuffled with the game's own RNG
@@ -186,16 +190,72 @@ function arrive(s: GameState, enemy: PlayerId, count: number): boolean {
   return true;
 }
 
+const FLANK: Record<Ambush['from'], string> = { left: 'from the left flank', right: 'from the right flank', ahead: 'dead ahead' };
+
+/**
+ * Ambushes (docs/MISSIONS.md): raiders lying in wait along a long lane. At the end of the round in which the
+ * ship they are after gets far enough, they are picked up and announced; a round later they jump in, on the
+ * side they were announced from, level with where that ship has got to.
+ */
+export function ambush(s: GameState): void {
+  const m = s.mission;
+  if (!m?.ambushes?.length || m.result || m.recovery) return;
+  const enemy = s.players.find((p) => p.id !== m.player)!.id, t = tableOf(s);
+  for (const a of m.ambushes) {
+    if (a.sprung) continue;
+    const prey = activeShips(s).find((x) => x.owner === m.player && x.tags?.includes(a.tag));
+    if (!prey) continue;
+    if (a.arriveAt === undefined) {
+      if (a.homeward ? prey.pose.y > a.at : prey.pose.y < a.at) continue;
+      a.arriveAt = s.round + 1;
+      s.log.push({ type: 'reinforcementsWarning', count: a.enemy.length, arriveAfter: a.arriveAt });
+      s.log.push({ type: 'message', title: 'Ambush warning',
+        text: `${a.enemy.length === 1 ? 'A raider is' : `${a.enemy.length} raiders are`} powering up ${FLANK[a.from]}. They jump in at the end of round ${a.arriveAt}. Get between them and ${prey.name}.` });
+      continue;
+    }
+    if (s.round < a.arriveAt) continue;
+    a.sprung = true;
+    const way = a.homeward ? -1 : 1;
+    const level = Math.min(t.h - 120, Math.max(120, prey.pose.y + way * 160));
+    const arrived: ShipState[] = [];
+    for (const e of a.enemy) {
+      const sh = buildShip(e, enemy, `${enemy}-${s.ships.filter((x) => x.owner === enemy).length}`, 1);
+      const pose = ambushPose(s, sh, a.from, level, prey.pose, way);
+      if (!pose) continue;
+      sh.pose = pose;
+      s.ships.push(sh);
+      arrived.push(sh);
+    }
+    if (arrived.length) s.log.push({ type: 'reinforcements', shipIds: arrived.map((x) => x.id) });
+  }
+}
+
+/** A free place for an ambusher: along the flank it comes from, or across the lane ahead of its prey. */
+function ambushPose(s: GameState, sh: ShipState, from: Ambush['from'], level: number, prey: Pose, way: number): Pose | null {
+  const t = tableOf(s);
+  for (let row = 0; row < 3; row++) for (const off of [0, 80, -80, 160, -160, 240, -240]) {
+    const pose = from === 'ahead'
+      ? { x: prey.x + off, y: Math.min(t.h - 60, Math.max(60, prey.y + way * (560 - row * 60))), h: (-way * Math.PI) / 2 }
+      : { x: from === 'left' ? 60 + row * 60 : t.w - 60 - row * 60, y: level + off, h: from === 'left' ? 0 : Math.PI };
+    const poly = shipPolygon(sh, pose);
+    if (!inBounds(poly, t)) continue;
+    if (activeShips(s).some((o) => polygonDistance(poly, shipPolygon(o)).d < 30)) continue;
+    if (s.obstacles.some((o) => polygonsOverlap(poly, o.polygon))) continue;
+    return pose;
+  }
+  return null;
+}
+
 /** A free spot for an arriving ship along the enemy's home edge: on the table, clear of ships and obstacles. */
 function arrivalPose(s: GameState, sh: ShipState, home: Pose): Pose | null {
-  const xs = [457, 300, 614, 170, 744, 80, 834];
-  const inward = home.y > BOARD_SIZE / 2 ? -1 : 1;
+  const xs = edgeSpots(tableOf(s));
+  const inward = home.y > tableOf(s).h / 2 ? -1 : 1;
   for (let row = 0; row < 4; row++) {
     const y = home.y + inward * row * 60;
     for (const x of xs) {
       const pose = { x, y, h: home.h };
       const poly = shipPolygon(sh, pose);
-      if (!inBounds(poly)) continue;
+      if (!inBounds(poly, tableOf(s))) continue;
       if (activeShips(s).some((o) => polygonDistance(poly, shipPolygon(o)).d < 30)) continue;
       if (s.obstacles.some((o) => polygonsOverlap(poly, o.polygon))) continue;
       return pose;
@@ -211,7 +271,7 @@ export const DEFAULT_OBSTACLE_MIX: Record<ObstacleKind, number> = { asteroid: 3,
  * A random board: `mix` obstacles of each kind in the middle of the table, kept apart from each other.
  * Asteroids are rocky blobs, debris fields long and thin, gas clouds big and round. Same seed, same board.
  */
-export function generateObstacles(seedState: { rng: number }, mix: Partial<Record<ObstacleKind, number>> = DEFAULT_OBSTACLE_MIX): Obstacle[] {
+export function generateObstacles(seedState: { rng: number }, mix: Partial<Record<ObstacleKind, number>> = DEFAULT_OBSTACLE_MIX, table: Table = SMALL_TABLE): Obstacle[] {
   const shape: Record<ObstacleKind, { r: [number, number]; stretch: [number, number]; points: number; jag: number }> = {
     asteroid: { r: [28, 50], stretch: [1, 1], points: 8, jag: 0.35 },
     debris: { r: [45, 65], stretch: [0.35, 0.5], points: 10, jag: 0.25 },
@@ -223,8 +283,8 @@ export function generateObstacles(seedState: { rng: number }, mix: Partial<Recor
     const sh = shape[kind];
     for (let tries = 0; tries < 300; tries++) {
       const r = sh.r[0] + nextFloat(seedState) * (sh.r[1] - sh.r[0]);
-      const cx = 160 + nextFloat(seedState) * (BOARD_SIZE - 320);
-      const cy = 230 + nextFloat(seedState) * (BOARD_SIZE - 460);
+      const cx = 160 + nextFloat(seedState) * (table.w - 320);
+      const cy = 230 + nextFloat(seedState) * (table.h - 460);
       const stretch = sh.stretch[0] + nextFloat(seedState) * (sh.stretch[1] - sh.stretch[0]);
       const turn = nextFloat(seedState) * Math.PI;
       const pts = Array.from({ length: sh.points }, (_, i) => {
@@ -282,8 +342,8 @@ export function legalDial(s: GameState, sh: ShipState): number[] {
   }).filter((i) => i >= 0);
 }
 
-export function inBounds(poly: { x: number; y: number }[]): boolean {
-  return poly.every((p) => p.x >= 0 && p.x <= BOARD_SIZE && p.y >= 0 && p.y <= BOARD_SIZE);
+export function inBounds(poly: { x: number; y: number }[], table: Table): boolean {
+  return poly.every((p) => p.x >= 0 && p.x <= table.w && p.y >= 0 && p.y <= table.h);
 }
 
 function overlapsShips(s: GameState, sh: ShipState, pose: Pose): string[] {
@@ -319,7 +379,7 @@ export function resolveMovement(s: GameState, sh: ShipState, m: Maneuver) {
   }
   const travelled = path.slice(0, endIndex + 1);
   const obstacles = overlapsObstacles(s, sh, travelled.concat([final]));
-  const fled = !inBounds(shipPolygon(sh, final));
+  const fled = !inBounds(shipPolygon(sh, final), tableOf(s));
   const shown = partial ? travelled : path.concat([full]);
   return { path: downsample(shown, 24), final, partial, bumped, obstacles, fled };
 }
@@ -359,7 +419,7 @@ export function actionOptions(s: GameState, sh: ShipState, ionized = false, coor
         for (const shift of [-1, 0, 1] as const) {
           const to = { ...toWorld(sh.pose, vec(shift * slide, (dir === 'left' ? 1 : -1) * lateral)), h: sh.pose.h };
           const sweep = [sh.pose, to];
-          if (!overlapsShips(s, sh, to).length && !overlapsObstacles(s, sh, sweep).length && inBounds(shipPolygon(sh, to))) {
+          if (!overlapsShips(s, sh, to).length && !overlapsObstacles(s, sh, sweep).length && inBounds(shipPolygon(sh, to), tableOf(s))) {
             opts.push({ type: 'barrelRoll', dir, shift, to });
           }
         }
@@ -370,7 +430,7 @@ export function actionOptions(s: GameState, sh: ShipState, ionized = false, coor
         const m: Maneuver = { bearing, speed: 1, difficulty: 'white' };
         const { path } = maneuverPath(sh.pose, shipSize(sh), m);
         const to = maneuverFinalPose(sh.pose, shipSize(sh), m);
-        if (!overlapsShips(s, sh, to).length && !overlapsObstacles(s, sh, path).length && inBounds(shipPolygon(sh, to))) {
+        if (!overlapsShips(s, sh, to).length && !overlapsObstacles(s, sh, path).length && inBounds(shipPolygon(sh, to), tableOf(s))) {
           opts.push({ type: 'boost', bearing, to });
         }
       }
@@ -600,7 +660,7 @@ export function dropPose(sh: ShipState): Pose {
 export function dropOptions(s: GameState, sh: ShipState): DropChoice[] {
   const opts: DropChoice[] = [{ type: 'none' }];
   const pose = dropPose(sh);
-  if (!inBounds(devicePolygon({ pose }))) return opts;
+  if (!inBounds(devicePolygon({ pose }), tableOf(s))) return opts;
   const seen = new Set<string>();
   for (const u of sh.upgrades) {
     if (!UPGRADES[u.id].device || u.charges <= 0 || seen.has(u.id)) continue;
@@ -909,7 +969,7 @@ function endPhase(s: GameState) {
   if (s.mission) {
     expirePods(s); // escape pods whose life support ran out
     // A mission ends on its objectives (or its last round), not on the last player standing.
-    if (!missionRoundEnd(s)) { reinforce(s); startRound(s); }
+    if (!missionRoundEnd(s)) { reinforce(s); ambush(s); startRound(s); }
     return;
   }
   const alive = s.players.filter((p) => activeShips(s).some((x) => x.owner === p.id));

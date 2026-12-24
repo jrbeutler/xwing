@@ -3,7 +3,7 @@
 // Fast, beatable, good enough to test rules; later AIs can plug into the same `decide` contract.
 import { isMedic, podsOut, POD_LIFE } from './rescue';
 import { Pose, fwd } from './geometry';
-import { BOARD_SIZE, Maneuver, maneuverFinalPose, maneuverPath } from './maneuvers';
+import { edgeDistance, Maneuver, tableOf, type Table, maneuverFinalPose, maneuverPath } from './maneuvers';
 import { attackOdds, clipToArc, hasAmmo, legalTargets, maxRangeBand, measureArc, primaryMaxBand, RANGE_RULES, rangeBand, shipPolygon, shipSize, shipType } from './combat';
 import { UPGRADES } from './content';
 import { actionOptions, activeShips, coordinatedOptions, ION_MANEUVER, ionManeuverFor, isIonized, devicePolygon, inBounds, legalDial, maneuverFor, pendingFor } from './game';
@@ -132,7 +132,7 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
   const size = shipSize(sh);
   const pose = maneuverFinalPose(sh.pose, size, m);
   const poly = basePolygon(pose, size);
-  if (!inBounds(poly)) return -1000;
+  if (!inBounds(poly, tableOf(s))) return -1000;
   let score = 0;
   // Flying through or onto an obstacle (the rules treat both the same): asteroids cost the action and maybe
   // hull, debris a stress, gas clouds an ion token. Ignores bumps that might stop the ship short of it.
@@ -142,10 +142,10 @@ export function scoreManeuver(s: GameState, sh: ShipState, dialIndex: number, ji
     if (ESCAPES.every((next) => obstacleCost(s, pose, size, next) > 0)) score -= OBSTACLE_AVOID.boxedIn;
   }
   if (s.devices.some((d) => d.kind === 'mine' && polygonsOverlap(poly, devicePolygon(d)))) score -= 45;
-  const edge = Math.min(pose.x, pose.y, BOARD_SIZE - pose.x, BOARD_SIZE - pose.y);
+  const edge = edgeDistance(pose, tableOf(s));
   if (edge < 80) score -= (80 - edge) * 0.5;
   // Don't end where every move the ship could pick next round runs off the table: it would have to flee.
-  if (edge < 200 && cornered(pose, size, legalDial(s, sh).map((i) => maneuverFor(sh, i)))) score -= 300;
+  if (edge < 200 && cornered(pose, size, legalDial(s, sh).map((i) => maneuverFor(sh, i)), tableOf(s))) score -= 300;
   if (isMedic(sh)) return score + medicScore(s, sh, m, pose, poly, predictions) + jitter() * 6;
   const role = roleOf(sh);
   const turret = hasTurretPrimary(sh);
@@ -248,8 +248,8 @@ const ESCAPES: Maneuver[] = [
 ];
 
 /** Whether every one of `moves` from `pose` runs off the table (the ship would have to flee next round). */
-const cornered = (pose: Pose, size: number, moves: Maneuver[]) =>
-  moves.every((m) => !inBounds(basePolygon(maneuverFinalPose(pose, size, m), size)));
+const cornered = (pose: Pose, size: number, moves: Maneuver[], table: Table) =>
+  moves.every((m) => !inBounds(basePolygon(maneuverFinalPose(pose, size, m), size), table));
 
 /** Penalty for the obstacles a maneuver from `from` flies through or onto (each counted once, by kind). */
 function obstacleCost(s: GameState, from: Pose, size: number, m: Maneuver): number {
@@ -401,7 +401,7 @@ function repositionValue(s: GameState, sh: ShipState, o: Reposition): number {
   const size = shipSize(sh);
   const path = [sh.pose, o.to].map((p) => basePolygon(p, size));
   if (s.devices.some((d) => d.kind === 'mine' && path.some((b) => polygonsOverlap(b, devicePolygon(d))))) v -= W.mine;
-  const edge = Math.min(o.to.x, o.to.y, BOARD_SIZE - o.to.x, BOARD_SIZE - o.to.y);
+  const edge = edgeDistance(o.to, tableOf(s));
   if (edge < 80) v -= (80 - edge) * W.edge;
   if (s.obstacles.length && ESCAPES.every((next) => obstacleCost(s, o.to, size, next) > 0)) v -= W.boxedIn;
   return v + actionBonus(sh, o.type);
@@ -515,9 +515,9 @@ function droneDials(s: GameState, playerId: PlayerId, jitter: () => number): Rec
       const m = maneuverFor(sh, i);
       if (m.speed > 2 || m.difficulty === 'red' || isSpecialManeuver(m)) continue;
       const p = maneuverFinalPose(sh.pose, shipSize(sh), m);
-      const edge = Math.min(p.x, p.y, BOARD_SIZE - p.x, BOARD_SIZE - p.y);
+      const edge = edgeDistance(p, tableOf(s));
       // Wander, but stay well clear of the edges (and never get cornered there).
-      const sc = Math.min(edge, 200) + jitter() * 60 - (cornered(p, shipSize(sh), legalDial(s, sh).map((k) => maneuverFor(sh, k))) ? 1000 : 0);
+      const sc = Math.min(edge, 200) + jitter() * 60 - (cornered(p, shipSize(sh), legalDial(s, sh).map((k) => maneuverFor(sh, k)), tableOf(s)) ? 1000 : 0);
       if (sc > best) { best = sc; bestIdx = i; }
     }
     dials[sh.id] = bestIdx;

@@ -1,5 +1,5 @@
 import {
-  BASE_SIZE, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
+  BASE_SIZE, SKIRMISH_TABLE, tableOf, edgeDistance, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
   legalTargets, maneuverFor, ionManeuverFor, legalDial, validateSquad, type Squad, maneuverFinalPose, maneuverLabel, maneuverPath,
   viewFor, effectSource, actionBar, suggestManeuvers, missionGame, rulesOf, resolveMovement, TRAINING, killCredits, podRoundsLeft, type Pod, missionReport, type PilotReport, type CampaignMission, type MissionDef, type ObjectiveState, type Suggestion, type ActionChoice, type ActionType, type DropChoice, type Pose, type TargetInfo, type ShotLook, type Bearing, type Command, type GameEvent, type GameState, type ShipState,
 } from '@xw/engine';
@@ -257,6 +257,7 @@ function startMission(m: MissionDef, cm: CampaignMission | null = null) {
   scene.setPods([]);
   finaleFor = null;
   scene.clearShips();
+  scene.setTable(tableOf(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices([]);
@@ -364,7 +365,7 @@ function startDeployment(setup: BattleSetup) {
   versus = setup.versus;
   stage = 'deploy';
   const seed = (Math.random() * 1e9) | 0;
-  const near = autoDeploy(setup.player, 'near'), far = autoDeploy(setup.opponent, 'far');
+  const near = autoDeploy(setup.player, 'near', SKIRMISH_TABLE), far = autoDeploy(setup.opponent, 'far', SKIRMISH_TABLE);
   state = createGame({
     seed,
     players: [{ id: P1, name: 'Coalition', faction: 'coalition' }, { id: P2, name: 'Syndicate', faction: 'syndicate' }],
@@ -373,7 +374,8 @@ function startDeployment(setup: BattleSetup) {
       [P2]: setup.opponent.ships.map((s, i) => ({ pilotId: s.pilotId, shipType: s.shipType, upgrades: s.upgrades, pose: far[i] })),
     },
     // No scenario yet: a random mix of asteroids, debris fields and gas clouds.
-    obstacles: generateObstacles({ rng: seed ^ 0x5eed }),
+    obstacles: generateObstacles({ rng: seed ^ 0x5eed }, { asteroid: 5, debris: 2, gas: 2 }, SKIRMISH_TABLE),
+    table: SKIRMISH_TABLE, maxRounds: 16,
   });
   shown = 0;
   plan = {};
@@ -381,6 +383,7 @@ function startDeployment(setup: BattleSetup) {
   roundShots = [];
   disp = structuredClone(state.ships);
   scene.clearShips();
+  scene.setTable(tableOf(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices([]);
@@ -441,7 +444,7 @@ function autoArrange() {
   const side = deploySide();
   // The squad as flown (pilots and hulls), from the game itself: online the guest has no setup for both sides.
   const mine: Squad = { ships: state.ships.filter((x) => x.owner === me).map((x) => ({ pilotId: x.pilotId, shipType: x.typeId, upgrades: [] })) };
-  const poses = autoDeploy(mine, side);
+  const poses = autoDeploy(mine, side, tableOf(state));
   state.ships.filter((x) => x.owner === me).forEach((x, i) => { x.pose = poses[i]; });
   carrying = null;
   scene.setRings({});
@@ -468,9 +471,9 @@ function moveCarried(p: P) {
   if (!pt) return;
   const half = sizeOf(s) / 2;
   // Keep the base on the board and in the setup area; it may still overlap another ship (shown red).
-  const [lo, hi] = deploySide() === 'near' ? [0, DEPLOY_DEPTH] : [914 - DEPLOY_DEPTH, 914];
-  const pose = { x: Math.min(914 - half, Math.max(half, pt.x)), y: Math.min(hi - half, Math.max(lo + half, pt.y)), h: s.pose.h };
-  carryValid = canDeployAt(pose, sizeOf(s), deploySide(), deployedOthers(s.id));
+  const [lo, hi] = deploySide() === 'near' ? [0, DEPLOY_DEPTH] : [tableOf(state).h - DEPLOY_DEPTH, tableOf(state).h];
+  const pose = { x: Math.min(tableOf(state).w - half, Math.max(half, pt.x)), y: Math.min(hi - half, Math.max(lo + half, pt.y)), h: s.pose.h };
+  carryValid = canDeployAt(pose, sizeOf(s), deploySide(), deployedOthers(s.id), tableOf(state));
   s.pose = pose;
   scene.syncShips(state.ships);
   scene.setRings({ [s.id]: carryValid ? GREEN : RED });
@@ -495,6 +498,7 @@ function dropCarried() {
 /** Send a human command, then let the AI act until a human decision is needed. */
 async function send(cmd: Command) {
   if (busy) return;
+  scene.showEdge(null);
   mode = null;
   scene.clearChips();
   scene.clearGhost();
@@ -691,7 +695,7 @@ function hostReceive(m: Msg) {
     const placed: { pose: Pose; size: number }[] = [];
     for (const x of theirs) {
       const pose = m.poses[x.id];
-      if (!pose || !canDeployAt(pose, sizeOf(x), 'far', placed)) { net!.link?.send({ t: 'refused', reason: 'That deployment is not legal.' }); return syncGuest(true); }
+      if (!pose || !canDeployAt(pose, sizeOf(x), 'far', placed, tableOf(state))) { net!.link?.send({ t: 'refused', reason: 'That deployment is not legal.' }); return syncGuest(true); }
       placed.push({ pose, size: sizeOf(x) });
     }
     theirs.forEach((x) => { x.pose = m.poses[x.id]; });
@@ -866,6 +870,7 @@ function enterOnlineDeployment(s: GameState, seat: string) {
   roundShots = [];
   disp = structuredClone(state.ships);
   scene.clearShips();
+  scene.setTable(tableOf(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices(state.devices);
@@ -889,6 +894,7 @@ function enterOnlineBattle(s: GameState, seat: string) {
   disp = structuredClone(state.ships);
   scene.clearShips();
   scene.setDeployZone(null);
+  scene.setTable(tableOf(state));
   scene.setObstacles(state.obstacles);
   scene.syncShips(state.ships);
   scene.setDevices(state.devices);
@@ -1500,7 +1506,7 @@ function describe(e: GameEvent): string | null {
     case 'roundStart': return `— Round ${e.round} —`;
     case 'dialRevealed': return `${nameHtml(e.shipId)} reveals ${maneuverLabel(e.maneuver)} (${e.maneuver.difficulty})`;
     case 'moved':
-      if (e.fled) return `${nameHtml(e.shipId)} flew off the board`;
+      if (e.fled) return `${nameHtml(e.shipId)} left the battle`;
       if (e.partial) return `${nameHtml(e.shipId)} bumped ${e.bumped.map(nameHtml).join(', ')}`;
       return null;
     case 'stress': return e.delta > 0 ? `${nameHtml(e.shipId)} gains stress` : `${nameHtml(e.shipId)} clears stress`;
@@ -1952,10 +1958,12 @@ function refreshBoard() {
     scene.setOdds({});
     scene.setMarkers([]);
     scene.clearGhost();
+    scene.showEdge(null);
     if (cand) cand.innerHTML = '';
     return;
   }
   const s = shipById(selected);
+  scene.showEdge(edgeState(s));
   const groups = snapGroups(s);
   scene.setMarkers(groups.map((g) => ({
     ...g.pos,
@@ -2354,7 +2362,10 @@ function applyCamera(ms = 500) {
   // On an upright phone the board is wider than the screen: zoom in past its sides a little.
   const zoom = innerHeight > innerWidth ? 1.25 : 1;
   // The whole board, plus headroom past the far edge for the labels floating over the enemy's ships.
-  const board = (tilt: number) => scene.frameRect(457, 457 + 35 * scene.facing, 457, 492, uiInsets(), tilt, ms, zoom);
+  const t = tableOf(state);
+  const lane = laneFocus();
+  const board = (tilt: number) => lane !== null && !userOverview
+    ? scene.frameRect(t.w / 2, lane, t.w / 2, 480, uiInsets(), tilt, ms, zoom) : scene.frameRect(t.w / 2, t.h / 2 + 35 * scene.facing, t.w / 2, t.h / 2 + 35, uiInsets(), tilt, ms, zoom);
   if (stage === 'deploy') { viewBtn.hidden = true; board(0.45); return; }
   if (stage !== 'battle') return;
   const d = state.pending;
@@ -2573,8 +2584,26 @@ function driftButtons(s: ShipState): HTMLElement {
   return row;
 }
 
+/**
+ * A lane too long to show whole: the stretch of it to look at, around the ship being escorted (or the middle of
+ * the player's ships) and a little ahead of it. Null on a table that fits the screen.
+ */
+function laneFocus(): number | null {
+  const t = tableOf(state), mine = myShips();
+  if (t.h <= t.w * 1.2 || !mine.length) return null;
+  const reach = state.mission?.objectives.find((o) => o.kind === 'reach');
+  const led = mine.find((s) => reach?.tag && s.tags?.includes(reach.tag));
+  const zone = state.mission?.zones.find((z) => reach?.kind === 'reach' && z.id === reach.zone);
+  const y = led ? led.pose.y : mine.reduce((a, s) => a + s.pose.y, 0) / mine.length;
+  return Math.min(t.h - 420, Math.max(420, y + (zone?.y0 === 0 ? -200 : 200)));
+}
+/** The round the desktop view last followed the ships along a lane. */
+let followed = '';
+
 function renderPlanning() {
   const mine = myShips();
+  const y = compact ? null : laneFocus(), turn = `${state.rng} ${state.round}`;
+  if (y !== null && turn !== followed) { followed = turn; scene.slideTo(y); }
   // An ionized ship only uses its dial's direction (it drifts a blue 1-bank or 1-straight that way): it starts
   // on straight, and the drift buttons on its card change it.
   for (const s of mine) if (isIonized(s) && plan[s.id] === undefined) plan[s.id] = driftDial(s, 'straight') ?? legalDial(state, s)[0];
@@ -2620,10 +2649,21 @@ function renderPlanning() {
   refreshBoard();
 }
 
+/** Whether the move being picked (or already set) for a ship ends near the edge of the battle, or beyond it. */
+function edgeState(s: ShipState): 'near' | 'out' | null {
+  const i = candidate ? candidate.group[candidate.flip] : plan[s.id];
+  if (i !== undefined) {
+    if (resolveMovement(state, s, maneuverOf(s, i)).fled) return 'out';
+    const poses = ghostPoses(s, i);
+    if (edgeDistance(poses[poses.length - 1], tableOf(state)) < 130) return 'near';
+  }
+  return null;
+}
+
 /** A warning when a planned move ends off the table: a retreat in a mission, a lost ship in a skirmish. */
 function leavesTable(s: ShipState, i: number) {
   if (!resolveMovement(state, s, maneuverOf(s, i)).fled) return '';
-  return mission ? ' <span class="warn-text">· leaves the table: retreats from the battle</span>' : ' <span class="warn-text">· leaves the table: the ship is lost</span>';
+  return mission ? ' <span class="warn-text">· leaves the battle: retreats</span>' : ' <span class="warn-text">· leaves the battle: the ship is lost</span>';
 }
 
 /** The classic dial grid, kept as a collapsed fallback. */

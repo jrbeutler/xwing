@@ -1,5 +1,5 @@
 import type { Pose, Polygon } from './geometry';
-import type { BaseSize, Bearing, Difficulty, Maneuver } from './maneuvers';
+import type { BaseSize, Bearing, Difficulty, Maneuver, Table } from './maneuvers';
 import type { DamageCardId } from './damage';
 import type { SquadEntry } from './game';
 
@@ -431,6 +431,8 @@ export interface GameState {
   firstPlayer: PlayerId;
   ships: ShipState[];
   obstacles: Obstacle[];
+  /** The table's size; without one, 914 x 914 (`tableOf`). */
+  table?: Table;
   /** Bomb and mine tokens on the table. */
   devices: Device[];
   /** Face-down damage deck (draws come off the end) and its discard pile. */
@@ -535,6 +537,12 @@ export interface Trigger {
  */
 export type AiProfile = 'standard' | 'drone' | 'trainer';
 
+/**
+ * Raiders lying in wait: announced when the player's ship tagged `tag` gets as far as `at` (board y; heading
+ * home, `homeward`, as low as it), they jump in a round later on the side they come `from`.
+ */
+export interface Ambush { tag: string; at: number; from: 'left' | 'right' | 'ahead'; enemy: SquadEntry[]; homeward?: boolean }
+
 /** A mission as it is played: what createGame needs, and the progress it keeps. */
 export interface MissionState {
   id: string;
@@ -566,6 +574,8 @@ export interface MissionState {
   waves?: number;
   reinforcements?: number;
   reinforceAt?: number;
+  /** Ambushes along the way: `arriveAt` once announced (the round at whose end they arrive), `sprung` once here. */
+  ambushes?: (Ambush & { arriveAt?: number; sprung?: boolean })[];
 }
 
 export type Command =

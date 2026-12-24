@@ -69,10 +69,10 @@ export const OP4: Operation = {
       },
     }),
     defend({
-      id: 'op4-breakwater', number: 4, title: 'Breakwater', difficulty: 2, seed: 3402, rounds: 6,
+      id: 'op4-breakwater', number: 4, title: 'Breakwater', difficulty: 2, seed: 3402, rounds: 7,
       summary: 'Hold a mining station\'s approach while its crews evacuate.',
       stakes: 'Forty miners and their families.',
-      intro: 'The miners need six rounds to get their shuttles out. Raiders are already on the way.',
+      intro: 'The miners need seven rounds to get their shuttles out. Raiders are already on the way.',
       hulls: [K, K, J], enemy: ['wasp', 'javelin', 'wasp', 'javelin'], obstacles: { asteroid: 3, debris: 1 },
       extras: [{ any: ['pickets-down'], note: 'Without their pickets the raiders come in one ship short.', fewerEnemies: 1 }],
       outcome: {
@@ -141,10 +141,10 @@ export const OP6: Operation = {
   intro: 'There is an old battlefield at the edge of the Reach, {officer}, all wrecks and debris. The raiders strip it for parts. So can we.',
   missions: [
     defend({
-      id: 'op6-salvage', number: 6, title: 'Salvage Rights', difficulty: 2, seed: 3601, rounds: 6,
+      id: 'op6-salvage', number: 6, title: 'Salvage Rights', difficulty: 2, seed: 3601, rounds: 7,
       summary: 'Guard a salvage crew while they recover an intact Wasp interceptor.',
       stakes: 'A Wasp of our own.',
-      intro: 'Our salvagers found a Wasp with its engines still good. They need six rounds to tow it out. The raiders want it back.',
+      intro: 'Our salvagers found a Wasp with its engines still good. They need seven rounds to tow it out. The raiders want it back.',
       hulls: [K, J, J], enemy: ['wasp', 'javelin', 'wasp'], obstacles: { debris: 3, asteroid: 1 },
       outcome: {
         win: {
@@ -159,7 +159,7 @@ export const OP6: Operation = {
       summary: 'Get a salvage tug through the wreck field with its load.',
       stakes: 'Spare parts for every fighter in the squadron.',
       intro: 'Old Bones is towing enough parts to keep us flying for months. Raiders are waiting in the wreckage.',
-      hulls: [J, K], enemy: ['wasp', 'javelin'], obstacles: { debris: 3, asteroid: 2 },
+      hulls: [J, K], enemy: ['wasp', 'javelin'], obstacles: { debris: 3, asteroid: 2 }, ambush: [['wasp', 'wasp'], ['javelin']],
       extras: [{ any: ['ghost-traced'], note: 'With their spy satellite found, the raiders don\'t know Old Bones\' route: one hunter fewer.', fewerEnemies: 1 }],
       outcome: {
         win: { grant: { upgrades: ['collision-scanner', 'nav-droid'], note: 'The junk run\'s best finds: a Collision Scanner and a Nav Droid.' }, flags: ['parts-stocked'], text: 'Old Bones made it. The mechanics are very happy with you.' },
@@ -213,7 +213,7 @@ export const OP8: Operation = {
       summary: 'Escort a courier carrying the stations\' alliance treaty.',
       stakes: 'The stations stand together, or fall one at a time.',
       intro: 'Swift carries the treaty signed by every station in the Reach. The Syndicate would very much like it to disappear.',
-      hulls: [K, J], enemy: ['javelin', 'wasp', 'wasp'], obstacles: { gas: 1, asteroid: 2 },
+      hulls: [K, J], enemy: ['javelin', 'wasp'], obstacles: { gas: 1, asteroid: 2 }, ambush: [['wasp'], ['wasp']],
       outcome: {
         win: { grant: { upgrades: units('shield-booster', 2), note: 'The envoys\' gift: two Shield Boosters.' }, flags: ['treaty-signed', 'warned'], text: 'The treaty is delivered. The stations will stand with us in the fight to come.' },
         loss: { flags: [], text: 'Swift is gone. The stations will each fight alone.' },
@@ -250,10 +250,10 @@ export const OP9: Operation = {
       },
     }),
     defend({
-      id: 'op9-line', number: 9, title: 'Hold the Line', difficulty: 3, seed: 3903, rounds: 7,
+      id: 'op9-line', number: 9, title: 'Hold the Line', difficulty: 3, seed: 3903, rounds: 8,
       summary: 'Hold a refuelling depot against a probing attack.',
       stakes: 'Fuel for the whole squadron.',
-      intro: 'They are testing our lines. Hold the depot for seven rounds and they will think twice.',
+      intro: 'They are testing our lines. Hold the depot for eight rounds and they will think twice.',
       hulls: [K, J, K], enemy: ['wasp', 'javelin', 'wasp', 'javelin'],
       extras: [{ any: ['sensors-back'], note: 'The outpost\'s sensors are back: you see the probe coming and meet it one ship short.', fewerEnemies: 1 }],
       outcome: {
