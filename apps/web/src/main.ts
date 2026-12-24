@@ -1777,7 +1777,7 @@ function showDebrief(first: boolean) {
   const objs = state.mission!.objectives;
   const down = missionResult(state).losses;
   const why = cm ? cm.outcome[won ? 'win' : 'loss'].text
-    : warDone && won ? (down ? `${down} fighter${down > 1 ? 's' : ''} lost.` : 'Everyone came home.')
+    : warDone && won ? (down ? `${down} pilot${down > 1 ? 's' : ''} left behind.` : 'Everyone came home.')
     : won ? (next ? `Next: ${next.title} (${next.teaches.toLowerCase()}).` : 'Training complete. Report for graduation.')
     : objs.some((o) => o.status === 'failed') ? 'An objective failed.' : !state.ships.some((x) => x.owner === P1 && !x.destroyed) ? 'Your ships were lost.'
       : `Out of time: the mission had ${state.mission!.maxRounds} rounds.`;

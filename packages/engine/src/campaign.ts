@@ -636,7 +636,7 @@ export const findCampaignMission = (id: string): CampaignMission | undefined => 
 };
 
 /** The squadron's medic ship: on the home edge, in a gap between the fighters. */
-function withMedic(player: SquadEntry[], table: Table): SquadEntry[] {
+export function withMedic(player: SquadEntry[], table: Table): SquadEntry[] {
   const free = (x: number) => player.every((e) => Math.abs(e.pose.x - x) >= 75 || Math.abs(e.pose.y - 60) >= 75);
   const x = [457, 140, 774, 300, 614, 60, 854].map((v) => acrossOn(v, table)).find(free) ?? 60;
   return [...player, { pilotId: 'medic-droid', shipType: 'medic', pose: at(x, 50, N), name: 'Medevac', tags: [MEDIC_TAG] }];

@@ -5,7 +5,7 @@ import * as W from '../src/war/rules';
 import type { FleetReport, War } from '../src/war/rules';
 
 /** A war with the fleet at the Relay, next to the Gate, and no raiders about. */
-const atRelay = (f: (w: War) => void = () => {}) => { const w = W.newWar(7); w.fleet.at = 'relay'; w.raiders = null; w.raidersBack = 99; f(w); return w; };
+const atRelay = (f: (w: War) => void = () => {}) => { const w = W.newWar(7); w.fleet.at = 'relay'; w.supplies = 6; w.systems.gate.ships = ['marauder']; w.raiders = null; w.raidersBack = 99; f(w); return w; };
 const report = (w: War, id: W.SystemId, x: Partial<FleetReport> = {}): FleetReport => {
   const f = W.fleetFight(w, id).setup;
   return { won: true, drew: false, withdrew: false, mine: f.damage!.p1.map((damage) => ({ lost: false, damage })), mySquadrons: f.squadrons!.p1.map(() => false), theirs: f.fleets.p2.map(() => true), theirSquadrons: f.squadrons!.p2.map(() => true), ...x };
@@ -15,11 +15,11 @@ describe('war map', () => {
   it('a clean strike lowers the alert and cuts off the raiders next door; a costly one raises it', () => {
     const w = atRelay((n) => { n.raiders = { at: 'blackreef', next: null, wait: 9, ships: ['cutter'], squadrons: [] }; });
     expect(W.defenseOf(w, 'gate').raiders).toBe(true);
-    const clean = W.afterStrike(w, 'gate', { won: true, losses: 0 });
+    const clean = W.afterMission(w, 'gate', 'strike', { won: true, losses: 0 });
     expect(clean.systems.gate).toMatchObject({ alert: 0, cut: true, struck: true });
     expect(W.defenseOf(clean, 'gate').raiders).toBe(false);
-    expect(W.afterStrike(w, 'gate', { won: true, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: true });
-    expect(W.afterStrike(w, 'gate', { won: false, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: false });
+    expect(W.afterMission(w, 'gate', 'strike', { won: true, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: true });
+    expect(W.afterMission(w, 'gate', 'strike', { won: false, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: false });
     expect(clean.turn).toBe(w.turn + 1);
   });
 
@@ -75,20 +75,72 @@ describe('war map', () => {
   });
 
   it('alert settles after two quiet turns; supplies buy repairs, dearer away from Haven', () => {
-    let w = W.afterStrike(atRelay(), 'gate', { won: false, losses: 0 });
+    let w = W.afterMission(atRelay(), 'gate', 'strike', { won: false, losses: 0 });
     w = W.hold(W.hold(w));
     expect(w.systems.gate.alert).toBe(1);
     const hurt = (at: W.SystemId) => atRelay((n) => { n.fleet.at = at; n.fleet.ships[0].damage = 2; });
     expect([W.price(hurt('haven'), { kind: 'repair', ship: 0 }), W.price(hurt('relay'), { kind: 'repair', ship: 0 })]).toEqual([1, 2]);
-    expect(W.buy(hurt('haven'), { kind: 'repair', ship: 0 })).toMatchObject({ supplies: 3 });
-    expect(W.price(hurt('relay'), { kind: 'lancer' })).toBeNull();
+    expect(W.buy(hurt('haven'), { kind: 'repair', ship: 0 })).toMatchObject({ supplies: 5 });
+    expect(W.price(hurt('relay'), { kind: 'troops' })).toBeNull();
+  });
+
+  it('shows only what is next door until spies go in; a spied-on system places its ships first', () => {
+    const w = W.newWar(7);
+    expect(W.SYSTEM_IDS.map((id) => W.intelOf(w, id))).toEqual([2, 2, 1, 1, 0]);
+    expect(W.canFlyMission(w, 'gate', 'spy')).toBe(true);
+    expect(W.canFlyMission(w, 'gate', 'strike')).toBe(false);
+    const n = W.afterMission(atRelay(), 'blackreef', 'spy', { won: true, losses: 0 });
+    expect([W.intelOf(n, 'blackreef'), n.systems.blackreef.alert]).toEqual([2, 2]);
+    expect(W.fleetFight(n, 'blackreef').setup.deployFirst).toBe('p2');
+    expect(W.fleetFight(n, 'blackreef', { ...W.fullPlan(n), approach: 'bombard' }).setup.deployFirst).toBe('p1');
+  });
+
+  it('sabotage starts the biggest ship at half hull', () => {
+    const n = W.afterMission(atRelay(), 'gate', 'sabotage', { won: true, losses: 0 });
+    const s = createFleetGame({ ...W.fleetFight(n, 'gate').setup, seed: 3, players: WAR_PLAYERS });
+    expect(s.ships.filter((x) => x.owner === 'p2').map((x) => [x.typeId, x.damage])).toEqual([['marauder', 3]]);
+  });
+
+  it('a plan sends only the ships chosen; a feint keeps the raiders away and costs the decoy', () => {
+    const w = atRelay((n) => { n.raiders = { at: 'gate', next: null, wait: 9, ships: ['cutter'], squadrons: [] }; });
+    const plan: W.Plan = { ships: [0, 2], squadrons: [1], troops: 2, approach: 'feint' };
+    expect(W.planProblem(w, plan)).toBeNull();
+    expect(W.planProblem(w, { ...plan, ships: [0, 1, 2] })).toMatch(/decoy/);
+    const f = W.fleetFight(w, 'gate', plan);
+    expect(f.setup.fleets).toEqual({ p1: ['warden', 'lancer'], p2: ['marauder'] });
+    const n = W.afterFleet(w, f, { won: false, drew: false, withdrew: false, mine: [{ lost: false, damage: 2 }, { lost: true, damage: 5 }], mySquadrons: [true], theirs: [false], theirSquadrons: [false, false] });
+    expect(n.fleet).toEqual({ at: 'relay', ships: [{ typeId: 'warden', damage: 2 }, { typeId: 'lancer', damage: 1 }], squadrons: ['kestrelSq', 'anvilSq'] });
+  });
+
+  it('ordered ships take turns to build, then join the fleet at Haven', () => {
+    let w = W.buy(atRelay(), { kind: 'build', typeId: 'lancer' });
+    expect([w.supplies, w.yard]).toEqual([1, [{ typeId: 'lancer', ready: 3 }]]);
+    w = W.hold(W.hold(w));
+    expect([w.reserve.length, w.fleet.ships.length]).toEqual([1, 3]);
+    w = W.move(w, 'haven');
+    expect([w.reserve.length, w.fleet.ships.length]).toEqual([0, 4]);
+  });
+
+  it('captured pilots can be broken out, or are lost when time runs out; the medic flies every mission', () => {
+    const w = atRelay(), [a, b] = w.pilots;
+    const fate = (p: typeof a, outcome: 'captured' | 'rescued') => ({ pilotId: p.id, name: p.name, outcome, rounds: 5, of: 5, kills: 0, xp: 0 });
+    let n = W.afterMission(w, 'gate', 'strike', { won: false, losses: 2, report: [fate(a, 'rescued'), fate(b, 'captured')] });
+    expect(n.prison).toEqual({ at: 'gate', until: w.turn + 5 });
+    expect(W.canFlyMission(n, 'gate', 'rescue')).toBe(true);
+    const m = W.warMission(n, 'gate', 'rescue');
+    expect(m.player.map((x) => x.shipType)).toContain('medic');
+    expect(m.player.filter((x) => x.rosterId)).toHaveLength(4);
+    const free = W.afterMission(n, 'gate', 'rescue', { won: true, losses: 0 });
+    expect([free.prison, free.pilots.find((p) => p.id === b.id)!.status]).toEqual([null, 'active']);
+    for (let i = 0; i < 5; i++) n = W.hold(n);
+    expect([n.prison, n.pilots.find((p) => p.id === b.id)!.status]).toEqual([null, 'lost']);
   });
 
   it('auto-resolves real battles and missions', () => {
     const w = atRelay();
     const r = autoFleet(W.fleetFight(w, 'gate'), 5);
     expect(r.mine).toHaveLength(3);
-    expect(autoMission(W.strikeMission(w, 'gate'), 5)).toHaveProperty('won');
-    expect(autoMission(W.defendMission(w, 'relay'), 5)).toHaveProperty('won');
+    expect(autoMission(W.warMission(w, 'gate', 'strike'), 5)).toHaveProperty('won');
+    for (const k of ['spy', 'sabotage', 'rescue', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
   }, 30000);
 });
