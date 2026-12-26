@@ -360,6 +360,15 @@ export class FleetScene {
 
   /** Glide close to a ship, low and from the near side, so it fills the view. */
   focusShip(s: Unit): Promise<void> {
+    const { pos, target } = this.shipView(s);
+    return this.glide(pos, target, 650, `ship ${s.id}`, () => this.focusShip(this.now(s)));
+  }
+
+  /** The unit as it stands now: a view asked for again later must not go back to where it was. */
+  private now<T extends Unit>(s: T): T { return ([...this.shipsForPick, ...this.squadronsForPick].find((u) => u.id === s.id) as T | undefined) ?? s; }
+
+  /** Where the camera goes for the close view of a unit. */
+  private shipView(s: Pick<Unit, 'id' | 'pose'>) {
     const v = this.views.get(s.id);
     const size = v ? v.reach * 2 : 200;
     const d = 360 + size * 2.1;
@@ -368,8 +377,37 @@ export class FleetScene {
     if (this.host.clientWidth > 900) target.x += d * 0.18;
     // A portrait phone keeps a panel along the bottom: aim below the ship so it (and its ring) sits above it.
     if ((this.camera.aspect || 1) < 1) target.z += d * 0.32;
-    const pos = target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8));
-    return this.glide(pos, target, 650, `ship ${s.id}`, () => this.focusShip(s));
+    return { pos: target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8)), target };
+  }
+
+  /**
+   * Keep a moving unit in view: call the returned step on every frame of its move, after placing it. The camera travels
+   * with it and settles into its close view. If the player has moved the camera, it travels at their own angle and zoom,
+   * unless they are looking somewhere else. The tactical map already shows everything, so it stays still.
+   */
+  private ride(v: ShipView): (e: number) => void {
+    const id = [...this.views].find(([, x]) => x === v)![0], root = v.root.position, last = root.clone();
+    const seen = root.clone().project(this.camera);
+    if (this.camMode === 'tactical' || (this.free && (Math.abs(seen.x) > 1 || Math.abs(seen.y) > 1 || seen.z > 1))) return () => {};
+    const pos0 = this.camera.position.clone().sub(root), target0 = this.controls.target.clone().sub(root);
+    const mine = this.free ? -1 : ++this.glideId;
+    const unit = { id, pose: { x: 0, y: 0, h: 0 } };
+    // Recenter goes to the unit wherever it has got to.
+    if (!this.free) this.framed(`ship ${id}`, () => { const u = [...this.shipsForPick, ...this.squadronsForPick].find((x) => x.id === id); return u ? this.focusShip(u) : this.overview(true); });
+    const origin = toV3(0, 0);
+    const end = this.shipView(unit);
+    end.pos.sub(origin); end.target.sub(origin);
+    return (e) => {
+      const by = root.clone().sub(last);
+      last.copy(root);
+      if (mine === this.glideId) {
+        this.camera.position.lerpVectors(pos0, end.pos, e).add(root);
+        this.controls.target.lerpVectors(target0, end.target, e).add(root);
+      } else if (this.free && !this.controls.active) {
+        this.camera.position.add(by);
+        this.controls.target.add(by);
+      }
+    };
   }
 
   /**
@@ -385,7 +423,7 @@ export class FleetScene {
     if (this.host.clientWidth > 900) target.x += d * 0.15;
     if ((this.camera.aspect || 1) < 1) target.z += d * 0.2;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.92, d * 0.42));
-    return this.glide(pos, target, 650, `move ${s.id}`, () => this.focusMove(s, reach));
+    return this.glide(pos, target, 650, `move ${s.id}`, () => this.focusMove(this.now(s), reach));
   }
 
   /**
@@ -405,7 +443,7 @@ export class FleetScene {
     if (this.host.clientWidth > 900) target.x += d * 0.15;
     if (aspect < 1) target.z += d * 0.25;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.82, d * 0.6));
-    return this.glide(pos, target, 600, `attack ${a.id} ${b.id}`, () => this.frameAttack(a, b));
+    return this.glide(pos, target, 600, `attack ${a.id} ${b.id}`, () => this.frameAttack(this.now(a), this.now(b)));
   }
 
   private glideId = 0;
@@ -883,12 +921,15 @@ export class FleetScene {
     v.root.userData.moving = true;
     const d = Math.hypot(to.x - from.x, to.y - from.y);
     const h = d > 1 ? Math.atan2(to.y - from.y, to.x - from.x) : to.h;
+    this.placeView(v, from);
+    const follow = this.ride(v);
     await this.frames(500 + d * 4, (t) => {
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       let dh = h - from.h;
       if (dh > Math.PI) dh -= 2 * Math.PI;
       if (dh < -Math.PI) dh += 2 * Math.PI;
       this.placeView(v, { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, h: from.h + dh * Math.min(1, t * 3) });
+      follow(e);
     });
     v.root.userData.moving = false;
   }
@@ -1350,6 +1391,8 @@ export class FleetScene {
     for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
     const total = lens[lens.length - 1] || 1;
     let lastH = path[0].h, bank = 0;
+    this.placeView(v, path[0]);
+    const follow = this.ride(v);
     await this.frames(900 + total * 5.5, (t) => {
       const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       const d = e * total;
@@ -1361,6 +1404,7 @@ export class FleetScene {
       if (dh < -Math.PI) dh += 2 * Math.PI;
       const h = a.h + dh * k;
       this.placeView(v, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, h });
+      follow(e);
       // Lean into the turn (heavy ships, gently), easing back level at the end.
       let turn = h - lastH;
       if (turn > Math.PI) turn -= 2 * Math.PI;

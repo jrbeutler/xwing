@@ -687,6 +687,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       case 'retreated':
         log(`<b>${shipName(e.shipId)} leaves the battle.</b> The enemy scores half its points.`, true);
         banner(`${esc(unitById(e.shipId).name)} RETREATS`, 'destroyed', 1800);
+        // It flies off the field: pull back to the battle rather than watch where it was.
+        if (scene.camMode === 'follow') void scene.overview(true);
         await scene.retreat(e.shipId);
         break;
       case 'destroyed':
