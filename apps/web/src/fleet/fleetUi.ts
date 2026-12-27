@@ -346,9 +346,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
-    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button><button class="fl-recenter" hidden>Recenter</button></header>
+    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button><button class="fl-logbtn" aria-controls="fl-log">Log</button><button class="fl-recenter" hidden>Recenter</button></header>
     <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
-    <section class="fl-log"></section>
+    <section class="fl-log" id="fl-log" aria-label="Battle log"></section>
     <div class="fl-banner"></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
@@ -383,6 +383,21 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   };
   /** During an attack in follow mode: how to glide back after the damage. */
   const decisionEl = $('.fl-decision'), cardEl = $('.fl-card'), logEl = $('.fl-log'), bannerEl = $('.fl-banner');
+  // The log covers part of the battle: on a touch screen or a small window it stays away until asked for. The choice is remembered.
+  const logBtn = $<HTMLButtonElement>('.fl-logbtn');
+  const showLog = (on: boolean) => {
+    logEl.hidden = !on;
+    logBtn.setAttribute('aria-expanded', String(on));
+    logBtn.title = on ? 'Hide the battle log' : 'Show the battle log';
+    if (on) logEl.scrollTop = logEl.scrollHeight;
+  };
+  let logPref: string | null = null;
+  try { logPref = localStorage.getItem('xw-fleet-log'); } catch { /* storage unavailable */ }
+  showLog(logPref ? logPref === 'on' : !matchMedia('(pointer: coarse), (max-width: 1100px)').matches);
+  logBtn.onclick = () => {
+    showLog(logEl.hidden);
+    try { localStorage.setItem('xw-fleet-log', logEl.hidden ? 'off' : 'on'); } catch { /* storage unavailable */ }
+  };
   const roundEl = $('.fl-round'), turnEl = $('.fl-turn'), menuEl = $('.fl-menu');
   wireHelp(root, scene);
   decisionEl.innerHTML = '<p class="hint">Loading ships…</p>';
