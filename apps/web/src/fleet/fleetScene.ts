@@ -25,6 +25,8 @@ let W: number = TABLE.w, H: number = TABLE.h;
 /** Set the table size before building a FleetScene (one battle at a time). */
 export function setTableSize(t: Table) { W = t.w; H = t.h; }
 export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
+/** When the panel lies along the bottom instead of down the right side: phones, and upright tablets (as in style.css). */
+export const PANEL_UNDER = '(max-width: 720px), (max-width: 1100px) and (orientation: portrait)';
 export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** Laser colours by side, as in the squadron game: red for the first player, green for the second. */
 const LASER: Record<string, number> = { p1: 0xff4d4d, p2: 0x52ff7a };
@@ -330,7 +332,20 @@ export class FleetScene {
     this.labels.setSize(w, h);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
+    // Turned or unfolded: the panel may have moved, so frame the view again for what it leaves free.
+    const { under } = this.covered, moved = this.wasUnder !== null && under !== this.wasUnder;
+    this.wasUnder = under;
+    if (moved && !this.free) void this.lastFrame.again();
   };
+
+  private wasUnder: boolean | null = null;
+  /** What the panel covers: the bottom of the view (`under`), or this share of its right side. */
+  private get covered() {
+    const under = matchMedia(PANEL_UNDER).matches;
+    return { under, right: under ? 0 : THREE.MathUtils.clamp(394 / Math.max(1, this.host.clientWidth), 0.3, 0.55) };
+  }
+  /** How far right of a subject to look, from `dist` away, to put it in the middle of what the side panel leaves free. */
+  private aside(dist: number) { return dist * Math.tan((this.camera.fov * Math.PI) / 360) * (this.camera.aspect || 1.6) * this.covered.right * 0.9; }
 
   /** Follow the action (glide to each ship as it activates, film attacks) or stay on the tactical map. */
   camMode: 'follow' | 'tactical' = 'follow';
@@ -344,10 +359,10 @@ export class FleetScene {
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const w = Math.max(900, x1 - x0 + 520), h = Math.max(800, y1 - y0 + 520);
     // Panels cover the right of a wide screen and the bottom of a phone: fit into what's left and shift to match.
-    const wide = this.host.clientWidth > 900, portrait = aspect < 1;
-    const useW = wide ? 0.7 : 1, useH = portrait ? 0.38 : 0.74;
+    const { under, right } = this.covered;
+    const useW = 1 - right, useH = under ? 0.38 : 0.74;
     // The top bar covers a strip above and the log or panel the bottom: the middle of what's free, from the top.
-    const midH = (portrait ? 0.12 : 0.07) + useH / 2;
+    const midH = (under ? 0.12 : 0.07) + useH / 2;
     const top = this.camMode === 'tactical';
     const d = Math.max(w / (2 * tan * aspect * useW), h / (2 * tan * useH) * (top ? 1 : 0.85));
     const target = toV3((x0 + x1) / 2, (y0 + y1) / 2);
@@ -374,9 +389,9 @@ export class FleetScene {
     const d = 360 + size * 2.1;
     const target = toV3(s.pose.x, s.pose.y, (v?.mid ?? 10) * 0.5);
     // A wide screen keeps a panel on the right: look a little right of the ship so it sits left of centre.
-    if (this.host.clientWidth > 900) target.x += d * 0.18;
+    target.x += this.aside(d * 0.94);
     // A portrait phone keeps a panel along the bottom: aim below the ship so it (and its ring) sits above it.
-    if ((this.camera.aspect || 1) < 1) target.z += d * 0.32;
+    if (this.covered.under) target.z += d * 0.32;
     return { pos: target.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.8)), target };
   }
 
@@ -420,8 +435,8 @@ export class FleetScene {
     const ahead = reach * 0.45;
     const target = toV3(s.pose.x + Math.cos(s.pose.h) * ahead, s.pose.y + Math.sin(s.pose.h) * ahead, 0);
     const d = 260 + size * 1.5;
-    if (this.host.clientWidth > 900) target.x += d * 0.15;
-    if ((this.camera.aspect || 1) < 1) target.z += d * 0.2;
+    target.x += this.aside(d);
+    if (this.covered.under) target.z += d * 0.2;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.92, d * 0.42));
     return this.glide(pos, target, 650, `move ${s.id}`, () => this.focusMove(this.now(s), reach));
   }
@@ -437,11 +452,11 @@ export class FleetScene {
     const fov = (this.camera.fov * Math.PI) / 180;
     const aspect = this.camera.aspect || 1.6;
     // Fit the pair across the narrower of the view's width and height, with margin.
-    const fit = (span * 0.65) / (Math.tan(fov / 2) * Math.min(aspect, 1));
+    const fit = (span * 0.65) / (Math.tan(fov / 2) * Math.min(aspect * (1 - this.covered.right), 1));
     const d = Math.max(520, fit);
     const target = pa.clone().lerp(pb, 0.5);
-    if (this.host.clientWidth > 900) target.x += d * 0.15;
-    if (aspect < 1) target.z += d * 0.25;
+    target.x += this.aside(d);
+    if (this.covered.under) target.z += d * 0.25;
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.82, d * 0.6));
     return this.glide(pos, target, 600, `attack ${a.id} ${b.id}`, () => this.frameAttack(this.now(a), this.now(b)));
   }
