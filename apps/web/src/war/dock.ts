@@ -1,6 +1,7 @@
 // The shipyard's 3D view: Haven's orbital dock, with a berth for each capital ship. No rules: it draws the berths it
 // is given and reports which one was chosen. Built on first use and kept (browsers limit WebGL contexts).
 import '../commandShip.css';
+import { SHEET, SQUAT } from '../layout';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -228,10 +229,10 @@ class Dock {
 
   /** Move the camera toward the chosen berth (or a view of them all) by `k` of the way. */
   private aim(k: number) {
-    const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1, sheet = innerWidth <= 900;
+    const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1, sheet = matchMedia(SHEET).matches;
     this.camera.aspect = w / h;
     // On a phone the menu covers the lower half, so the ship sits in the upper half.
-    if (sheet) this.camera.setViewOffset(w, h, 0, h * 0.22, w, h); else this.camera.clearViewOffset();
+    if (sheet) this.camera.setViewOffset(w, h, 0, h * (matchMedia(SQUAT).matches ? 0.28 : 0.22), w, h); else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     const it = this.items.find((x) => x.b.key === this.picked), tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * Math.min(1, w / h);
     const at = new THREE.Vector3(it?.x ?? 0, 0, it ? 0 : -8);

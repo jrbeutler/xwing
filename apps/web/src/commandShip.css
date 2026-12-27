@@ -51,7 +51,7 @@
 .ix-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0 0 16px; }
 .ix-steps li { font: 600 13px Oxanium, sans-serif; padding: 5px 10px; border-radius: 6px; background: #141c27; color: #8c98aa; }
 .ix-steps li.now { background: #4fe3d0; color: #04211d; }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) {
   /* on a phone the menu is a sheet over the lower half; the camera keeps the room in the upper half */
   .ix-panel { position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-left: 0; border-top: 1px solid #223040;
     border-radius: 16px 16px 0 0; padding: 18px max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
