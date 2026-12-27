@@ -6,7 +6,7 @@ const texts = (w: W.War) => attention(w).map((n) => n.text).join(' ');
 
 describe('what needs attention', () => {
   it('raiders at the door come first, and everything else waits', () => {
-    const w = { ...W.newWar(7), attack: 'relay' as const, attacker: 1 };
+    const w = { ...W.newWar(7, 'difficult'), attack: 'relay' as const, attacker: 1 };
     expect(attention(w)[0]).toMatchObject({ place: 'map', kind: 'alarm', at: 'relay' });
     expect(attention(w).every((n) => n.place === 'map')).toBe(true);
     expect(badgeFor(attention(w), 'map').badge).toBe('!');
@@ -14,7 +14,7 @@ describe('what needs attention', () => {
   });
 
   it('counts pilots who can train, and stops once they cannot', () => {
-    const w = W.newWar(7);
+    const w = W.newWar(7, 'difficult');
     expect(texts(w)).not.toContain('can train');
     w.pilots[1].xp = 20;
     expect(texts(w)).toContain('1 pilot can train.');
@@ -22,7 +22,7 @@ describe('what needs attention', () => {
   });
 
   it('only mentions what the player can afford', () => {
-    const w = W.newWar(7);
+    const w = W.newWar(7, 'difficult');
     w.supplies = 0; w.fleets[0].ships[0].damage = 2;
     expect(texts(w)).not.toMatch(/repaired|slip|commander/);
     w.supplies = 9;
@@ -30,6 +30,6 @@ describe('what needs attention', () => {
   });
 
   it('is quiet when the war is over', () => {
-    expect(attention({ ...W.newWar(7), result: 'won' })).toEqual([]);
+    expect(attention({ ...W.newWar(7, 'difficult'), result: 'won' })).toEqual([]);
   });
 });

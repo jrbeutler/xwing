@@ -4,7 +4,6 @@
 import { COMMANDERS, FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS } from '@xw/fleet';
 import { SHIP_TYPES, UPGRADES, type CampaignMission } from '@xw/engine';
 import { crewPicker, openWarDeck, type WarDeck } from '../campaign';
-import { ask } from '../dialog';
 import { portraitImg } from '../portraits';
 import { hideBar, showBar, travel } from '../shell';
 import { attention, badgeFor, type WarPlace } from './attention';
@@ -43,12 +42,36 @@ const MISSION_NAME: Record<MissionKind, string> = { spy: 'Spy flight', strike: '
 /** Where the war in progress stands, for the main menu; null if there is none. */
 export function warStatus(): string | null {
   const w = war ?? load();
-  return !w || w.result ? null : `Turn ${w.turn} of ${W.LAST_TURN} · ${w.fleets.length > 1 ? 'main fleet' : 'fleet'} at ${W.SYSTEMS[W.mainFleet(w).at].name}${w.attack ? ` · raiders at ${W.SYSTEMS[w.attack].name}!` : ''}`;
+  return !w || w.result ? null : `${W.LEVELS[w.level].name} · turn ${w.turn} of ${W.LAST_TURN} · ${w.fleets.length > 1 ? 'main fleet' : 'fleet'} at ${W.SYSTEMS[W.mainFleet(w).at].name}${w.attack ? ` · raiders at ${W.SYSTEMS[w.attack].name}!` : ''}`;
+}
+
+/** Choose how hard a new war is; null if the player backs out. `losing`: a war in progress would be given up. */
+function pickLevel(losing: boolean): Promise<W.Level | null> {
+  document.getElementById('war-level')?.remove();
+  const root = document.createElement('div');
+  root.id = 'war-level';
+  root.className = 'menu-screen ask-screen';
+  root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Choose a difficulty');
+  root.innerHTML = `<div class="briefing-card war-levels"><h2>How hard a war?</h2>${losing ? '<p class="war-warn">Starting a new war gives up the one in progress.</p>' : ''}
+    ${(Object.keys(W.LEVELS) as W.Level[]).map((k) => { const l = W.LEVELS[k]; return `<button class="menu-choice" data-level="${k}"><b>${l.name}</b><span>${l.text}</span><span>${l.supplies} supplies, +${l.income} a turn · second raiders on turn ${l.secondRaid} · enemy upgrades from turn ${l.refits[0]}</span></button>`; }).join('')}
+    <button class="opt" data-level="">Cancel</button></div>`;
+  document.body.append(root);
+  root.querySelector<HTMLButtonElement>('[data-level=normal]')!.focus();
+  return new Promise((resolve) => {
+    const done = (v: W.Level | null) => { removeEventListener('keydown', key, true); root.remove(); resolve(v); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    addEventListener('keydown', key, true);
+    root.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((b) => { b.onclick = () => done((b.dataset.level || null) as W.Level | null); });
+  });
 }
 
 export function openWar(nav: WarNav, start: WarPlace) {
   document.getElementById('war')?.remove();
-  if (!war) { war = load() ?? W.newWar(seed()); seen = war.log.length; }
+  war ??= load();
+  if (!war) {
+    void pickLevel(false).then((level) => { if (!level) return nav.back(); war = W.newWar(seed(), level); seen = 0; save(war); openWar(nav, start); });
+    return;
+  }
   seen = Math.min(seen, war.log.length);
   const root = document.createElement('div');
   root.id = 'war';
@@ -280,7 +303,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   };
 
   const line = (l: War['log'][number], text = l.text) => `<li class="${l.good === undefined ? '' : l.good ? 'good' : 'bad'}">${text}</li>`;
-  const endPanel = (w: War) => `<h2 class="war-end ${w.result}">${w.result === 'won' ? 'War won' : 'War lost'}</h2><p>${w.why}</p>${btn('new', 'Start a new war', true)}`;
+  const endPanel = (w: War) => `<h2 class="war-end ${w.result}">${w.result === 'won' ? 'War won' : 'War lost'}</h2><p class="lead">${W.LEVELS[w.level].name}</p><p>${w.why}</p>${btn('new', 'Start a new war', true)}`;
   const fleetCard = (w: War, f: W.Fleet) => { const names = shipNames(w); return `<ul class="war-units">${f.ships.map((x, i) => { const h = W.fullHull(x); return `<li><span>${names({ fleet: f.id, i })}${x.commander ? ` <small>★ ${COMMANDERS[x.commander].name}</small>` : ''}</span>${pips(h - x.damage, h)}</li>`; }).join('')}${f.squadrons.length ? `<li><span>${list(f.squadrons)}</span></li>` : ''}</ul>`; };
   /** Ending the turn, always in the same place, and what would go unused. */
   const endBar = (w: War) => { const idle = w.fleets.filter((f) => !f.moved).length; return `<div class="war-endturn"><span class="hint">${w.acted ? 'Big action used' : 'Big action ready'} · ${idle ? `${idle} of ${w.fleets.length} fleet${w.fleets.length > 1 ? 's' : ''} can move` : 'fleets done'}</span>${btn('end', 'End turn', true)}</div>`; };
@@ -289,6 +312,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     const todo = attention(w);
     return `<h2>${w.turn === 1 && !w.log.length ? 'Welcome aboard' : `Turn ${w.turn}`}</h2>
       <p class="lead">Take <b>Blackreef</b> before the Tyrant arrives at the end of turn ${W.LAST_TURN}. Don't lose <b>Haven</b>.</p>
+      <p class="hint">Difficulty: ${W.LEVELS[w.level].name}. To change it, start a new war from the ☰ menu.</p>
       ${btn('go-map', 'Open the star map', true)}
       <h3>Needs your attention</h3>
       ${todo.length ? `<ul class="war-todo">${todo.map((n, i) => `<li><button class="${n.kind}" data-act="todo-${i}"><span>${n.text}</span><small>${PLACE_NAME[n.place]} ›</small></button></li>`).join('')}</ul>` : '<p class="ix-empty">Nothing waiting. The next move is yours.</p>'}
@@ -316,7 +340,11 @@ export function openWar(nav: WarNav, start: WarPlace) {
     const w = war!, id = picked;
     if (a === 'go-map') goTo('map');
     else if (a.startsWith('todo-')) { const n = attention(w)[Number(a.slice(5))]; if (n?.at) picked = n.at; if (n) goTo(n.place); }
-    else if (a === 'new' || (a === 'new-ask' && await ask('Start a new war?', 'New war', 'This war will be lost.'))) { war = W.newWar(seed()); seen = 0; crews = {}; plan = null; picked = 'haven'; save(war); leave(); place = 'bridge'; enter(); }
+    else if (a === 'new' || a === 'new-ask') {
+      const level = await pickLevel(!w.result);
+      if (!level) return;
+      war = W.newWar(seed(), level); seen = 0; crews = {}; plan = null; picked = 'haven'; save(war); leave(); place = 'bridge'; enter();
+    }
     else if (a === 'fight' || a === 'fight-auto') fight(id, a === 'fight');
     else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(w.attack ?? id, kind as MissionKind, how === 'fly'); }
     else if (a.startsWith('crew-')) chooseCrew(a.slice(5) as MissionKind);

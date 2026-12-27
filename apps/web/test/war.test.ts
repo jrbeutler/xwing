@@ -8,7 +8,7 @@ import type { FleetReport, War } from '../src/war/rules';
 /** Ships of the first fleet. */
 const at = (...xs: number[]) => xs.map((i) => ({ fleet: 1, i }));
 /** A war with the fleet at the Relay, next to the Gate, and no raiders about. */
-const atRelay = (f: (w: War) => void = () => {}) => { const w = W.newWar(7); w.fleets[0].at = 'relay'; w.supplies = 6; w.systems.gate.ships = ['marauder']; w.raiders = []; w.due = []; f(w); return w; };
+const atRelay = (f: (w: War) => void = () => {}) => { const w = W.newWar(7, 'difficult'); w.fleets[0].at = 'relay'; w.supplies = 6; w.systems.gate.ships = ['marauder']; w.raiders = []; w.due = []; f(w); return w; };
 const report = (w: War, id: W.SystemId, x: Partial<FleetReport> = {}): FleetReport => {
   const f = W.fleetFight(w, id).setup;
   return { won: true, drew: false, withdrew: false, mine: f.damage!.p1.map((damage) => ({ lost: false, damage })), mySquadrons: f.squadrons!.p1.map(() => false), theirs: f.fleets.p2.map(() => true), theirSquadrons: f.squadrons!.p2.map(() => true), ...x };
@@ -88,7 +88,7 @@ describe('war map', () => {
   });
 
   it('shows only what is next door until spies go in; a spied-on system places its ships first', () => {
-    const w = W.newWar(7);
+    const w = W.newWar(7, 'difficult');
     expect(W.SYSTEM_IDS.map((id) => W.intelOf(w, id))).toEqual([2, 2, 1, 1, 0]);
     expect(W.canFlyMission(w, 'gate', 'spy')).toBe(true);
     expect(W.canFlyMission(w, 'gate', 'strike')).toBe(false);
@@ -175,7 +175,7 @@ describe('war map', () => {
   });
 
   it('fleets split and merge where they meet, without gaining a second move', () => {
-    let w = W.transfer(W.newWar(7), 'ships', { fleet: 1, i: 0 }, 'new');
+    let w = W.transfer(W.newWar(7, 'difficult'), 'ships', { fleet: 1, i: 0 }, 'new');
     expect(w.fleets.map((f) => f.ships.map((x) => x.typeId))).toEqual([['lancer', 'lancer'], ['warden']]);
     const swap = W.transfer(w, 'ships', { fleet: 1, i: 0 }, 2);
     expect(swap.fleets.map((f) => f.ships.map((x) => `${x.typeId} ${x.no}`))).toEqual([['lancer 2'], ['warden 1', 'lancer 1']]); // numbers stay with the ship
@@ -199,7 +199,7 @@ describe('war map', () => {
   });
 
   it('a second raiding group forms mid-war, and two attacks are answered one after the other', () => {
-    let w = atRelay((n) => { n.turn = W.SECOND_RAID; n.due = [W.SECOND_RAID]; n.raiders = [{ id: 1, at: 'gate', next: null, wait: 9, ships: ['cutter'], squadrons: [] }]; });
+    let w = atRelay((n) => { n.turn = W.LEVELS.difficult.secondRaid; n.due = [W.LEVELS.difficult.secondRaid]; n.raiders = [{ id: 1, at: 'gate', next: null, wait: 9, ships: ['cutter'], squadrons: [] }]; });
     expect(W.endTurn(w).raiders.map((x) => x.at)).toEqual(['gate', 'blackreef']);
     w = atRelay((n) => { n.raiders = [{ id: 1, at: 'gate', next: 'relay', wait: 0, ships: ['cutter'], squadrons: [] }, { id: 2, at: 'depot', next: 'haven', wait: 0, ships: ['cutter'], squadrons: [] }]; });
     w = W.endTurn(w);
@@ -211,7 +211,7 @@ describe('war map', () => {
   });
 
   it('a war from when there was one fleet loads, its waiting ships as a second', () => {
-    const { fleets, main: _m, acted: _a, attacker: _t, queue: _q, due: _d, raiders, ...rest } = W.newWar(7);
+    const { fleets, main: _m, acted: _a, attacker: _t, queue: _q, due: _d, raiders, ...rest } = W.newWar(7, 'difficult');
     const old = { ...rest, v: 3, turn: 9, fleet: { at: 'relay', ships: fleets[0].ships, squadrons: fleets[0].squadrons }, reserve: [{ typeId: 'lancer', damage: 1 }], raiders: (({ id: _i, ...x }) => x)(raiders[0]), raidersBack: 0 };
     const w = W.restoreWar(JSON.parse(JSON.stringify(old)))!;
     expect(w.fleets.map((f) => [f.id, f.at, f.ships.length])).toEqual([[1, 'relay', 3], [2, 'haven', 1]]);
@@ -256,7 +256,7 @@ describe('war map', () => {
 
   it('refits at Haven: pays once, keeps what is taken off, and carries it into battle', () => {
     const ref = { fleet: 1, i: 1 } as const;
-    let w = W.refit({ ...W.newWar(7), supplies: 9 }, ref, 'systems', 'armor-belt');
+    let w = W.refit({ ...W.newWar(7, 'difficult'), supplies: 9 }, ref, 'systems', 'armor-belt');
     expect([w.supplies, W.fullHull(w.fleets[0].ships[1])]).toEqual([7, 6]);
     expect(W.refit(w, ref, 'gunnery', 'flak-crews')).toBe(w); // a Lancer has no such slot
     expect(W.refit({ ...w, fleets: [{ ...w.fleets[0], at: 'relay' }] }, ref, 'systems', null).fleets[0].ships[1].upgrades).toEqual(['armor-belt']);
@@ -273,7 +273,7 @@ describe('war map', () => {
   });
 
   it('one commander leads, aboard a ship that goes, and outlives the flagship', () => {
-    let w = W.assign({ ...W.newWar(7), supplies: 20 }, { fleet: 1, i: 0 }, 'reth');
+    let w = W.assign({ ...W.newWar(7, 'difficult'), supplies: 20 }, { fleet: 1, i: 0 }, 'reth');
     expect(w.supplies).toBe(15);
     w = W.assign(w, { fleet: 1, i: 2 }, 'reth');
     expect([w.supplies, w.fleets[0].ships.map((x) => x.commander ?? null)]).toEqual([15, [null, null, 'reth']]);
@@ -284,6 +284,16 @@ describe('war map', () => {
     const f = W.fleetFight(w, 'gate');
     const n = W.afterFleet(w, f, { won: false, drew: false, withdrew: false, mine: [0, 1, 2].map((i) => ({ lost: i === 2, damage: 0 })), mySquadrons: [false, false, false], theirs: f.enemy.ships.map(() => false), theirSquadrons: f.enemy.squadrons.map(() => false) });
     expect([W.leader(n), n.commanders, n.log.some((l) => /flagship was lost/.test(l.text))]).toEqual([null, ['reth'], true]);
+  });
+
+  it('the level sets supplies and how fast the enemy builds up; older wars are Difficult', () => {
+    const w = (['easy', 'normal', 'difficult'] as const).map((l) => W.newWar(7, l));
+    expect(w.map((x) => [x.supplies, W.income(x), x.due[0]])).toEqual([[14, 5, 11], [8, 4, 8], [8, 3, 7]]);
+    const fitted = (x: War) => W.defenseOf({ ...x, turn: 6 }, 'gate').ships.some((s) => s.upgrades);
+    expect(w.map(fitted)).toEqual([false, true, true]);
+    const { level: _, ...old } = w[2];
+    expect(W.restoreWar(old)!.level).toBe('difficult');
+    expect(W.restoreWar(w[0])!.level).toBe('easy');
   });
 
   it('income comes from the systems you hold', () => {

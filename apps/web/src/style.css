@@ -1146,3 +1146,4 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   .yd-list small { grid-row: 1; grid-column: 1 / span 6; } .yd-list button { grid-row: 2; white-space: nowrap; min-height: 40px; }
 }
 .war-pay, .war-tag .pay { color: #ffd166; }
+.war-levels { display: flex; flex-direction: column; gap: 10px; } .war-levels h2 { margin: 0; } .war-levels .menu-choice span + span { font-size: 12px; opacity: .8; } .war-levels > .opt { align-self: flex-start; }
