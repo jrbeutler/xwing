@@ -56,7 +56,7 @@ export interface Fleet { id: number; at: SystemId; ships: WarShip[]; squadrons: 
 export interface ShipRef { fleet: number; i: number }
 export interface Raiders { id: number; at: SystemId; next: SystemId | null; wait: number; ships: string[]; squadrons: string[] }
 export interface War {
-  v: 4; rng: number; turn: number;
+  v: 4; level: Level; rng: number; turn: number;
   fleets: Fleet[];
   /** The fleet the command ship is with: the pilots, their fighters and the troops travel with it. */
   main: number;
@@ -91,8 +91,26 @@ export const LAST_TURN = 14;
 /** In one fleet, and on your side of one battle. */
 export const MAX_SHIPS = 5, MAX_SQUADRONS = 4;
 export const MAX_FLEETS = 3;
-/** The turn a second raiding group forms. */
-export const SECOND_RAID = 7;
+/** How hard a war is. The rules and the turn limit are the same; what differs is what you have and how fast the enemy builds up. */
+export type Level = 'easy' | 'normal' | 'difficult';
+export interface LevelDef {
+  name: string; text: string;
+  /** Supplies at the start, and Haven's own each turn. */
+  supplies: number; income: number;
+  /** Companies at the start. */
+  troops: number;
+  /** The turn a second raiding group forms. */
+  secondRaid: number;
+  /** The Syndicate's ships carry one upgrade each from the first of these turns, two from the second. */
+  refits: [number, number];
+}
+/** Tuned on simulated wars, to be won about 75%, 55% and 40% of the time (docs/WAR.md). */
+export const LEVELS: Record<Level, LevelDef> = {
+  easy: { name: 'Easy', text: 'Plenty of supplies, and the Syndicate is slow to build up. Room for mistakes.', supplies: 14, income: 5, troops: 5, secondRaid: 11, refits: [9, 13] },
+  normal: { name: 'Normal', text: 'A fair fight. Good plans win it.', supplies: 8, income: 4, troops: 5, secondRaid: 8, refits: [6, 10] },
+  difficult: { name: 'Difficult', text: 'Supplies are short, and the Syndicate builds up fast. Expect to lose some wars.', supplies: 8, income: 3, troops: 5, secondRaid: 7, refits: [5, 9] },
+};
+const levelOf = (w: War) => LEVELS[w.level];
 /** What Haven can build: supplies, and turns on the slip. */
 export const BUILD: Record<string, { cost: number; turns: number }> = { lancer: { cost: 5, turns: 2 }, warden: { cost: 8, turns: 3 }, bastion: { cost: 13, turns: 4 } };
 export const SLIPS = 2;
@@ -125,32 +143,34 @@ function numbered(w: War): War {
 /** A saved war, brought up to date. Null if it can't be used. */
 export function restoreWar(x: unknown): War | null {
   const w = x as { v: number } | null;
-  if (w?.v === 4) return numbered(w as War);
+  // Wars from before there were levels were fought at what is now Difficult.
+  if (w?.v === 4) return numbered({ level: 'difficult', ...w } as War);
   if (w?.v !== 3 && w?.v !== 2) return null;
   // Before version 4 there was one fleet, ships waiting for it at Haven, and one raiding group; before 3, no hangar.
   type Old = Omit<War, 'v' | 'raiders'> & { fleet: Omit<Fleet, 'id' | 'moved'>; reserve?: WarShip[]; raiders: Omit<Raiders, 'id'> | null; raidersBack: number };
   const { fleet, reserve = [], raiders, raidersBack, ...rest } = { stores: {}, commanders: [], convoyOn: 1, ...(w.v === 2 ? { squadron: startingSquadron() } : {}), ...w } as unknown as Old;
   const fleets: Fleet[] = [{ ...fleet, id: 1, moved: false }];
   for (let i = 0; i < reserve.length && fleets.length < MAX_FLEETS; i += MAX_SHIPS) fleets.push({ id: fleets.length + 1, at: 'haven', ships: reserve.slice(i, i + MAX_SHIPS), squadrons: [], moved: false });
-  return numbered({ ...rest, v: 4, fleets, main: 1, acted: false, raiders: raiders ? [{ ...raiders, id: 1 }] : [], attacker: rest.attack ? 1 : null, queue: [],
-    due: [...(raiders ? [] : [raidersBack]), Math.max(SECOND_RAID, rest.turn + 2)] });
+  return numbered({ ...rest, v: 4, level: 'difficult', fleets, main: 1, acted: false, raiders: raiders ? [{ ...raiders, id: 1 }] : [], attacker: rest.attack ? 1 : null, queue: [],
+    due: [...(raiders ? [] : [raidersBack]), Math.max(LEVELS.difficult.secondRaid, rest.turn + 2)] });
 }
 
-export function newWar(seed: number): War {
+export function newWar(seed: number, level: Level = 'normal'): War {
+  const lv = LEVELS[level];
   const sys = (owner: Side, x: Partial<WarSystem> = {}): WarSystem => ({ owner, alert: 1, rest: 1, ships: [], squadrons: [], garrison: 0, struck: false, raided: false, spied: false, sabotaged: false, cut: false, foothold: false, intelUntil: 0, crippled: false, touched: 0, ...x });
   // Six pilots for four seats, so there is a choice of who flies (and who rests).
   const first = startingRoster('Vale'), crew = withReplacements(first.roster, first.recruited, 1, 6);
   const w: War = {
-    v: 4, rng: seed || 1, turn: 1, main: 1, acted: false,
+    v: 4, level, rng: seed || 1, turn: 1, main: 1, acted: false,
     fleets: [{ id: 1, moved: false, at: 'haven', ships: [{ typeId: 'warden', damage: 0 }, { typeId: 'lancer', damage: 0 }, { typeId: 'lancer', damage: 0 }], squadrons: ['kestrelSq', 'javelinSq', 'anvilSq'] }],
-    troops: 5, supplies: 8, readyOn: 1, convoyOn: 1, yard: [], stores: {}, commanders: [], pilots: crew.roster, recruited: crew.recruited, squadron: startingSquadron(), prison: null,
+    troops: lv.troops, supplies: lv.supplies, readyOn: 1, convoyOn: 1, yard: [], stores: {}, commanders: [], pilots: crew.roster, recruited: crew.recruited, squadron: startingSquadron(), prison: null,
     systems: {
       haven: sys('you'), relay: sys('you'),
       depot: sys('enemy', { ships: ['cutter'], squadrons: ['waspSq', 'waspSq'], garrison: 2 }),
       gate: sys('enemy', { ships: ['marauder', 'cutter'], squadrons: ['waspSq', 'corsairSq'], garrison: 4 }),
       blackreef: sys('enemy', { ships: ['marauder', 'cutter', 'cutter'], squadrons: ['waspSq', 'hammerSq'], garrison: 4, alert: 2, rest: 2 }),
     },
-    raiders: [{ id: 1, at: 'gate', next: null, wait: 2, ships: ['cutter'], squadrons: ['waspSq'] }], due: [SECOND_RAID],
+    raiders: [{ id: 1, at: 'gate', next: null, wait: 2, ships: ['cutter'], squadrons: ['waspSq'] }], due: [lv.secondRaid],
     attack: null, attacker: null, queue: [], log: [], result: null,
   };
   w.raiders[0].next = raiderTarget(w, w.raiders[0]);
@@ -220,12 +240,11 @@ interface Unit { typeId: string; from: From; upgrades?: string[]; commander?: st
 /** `raiders`: the group that comes to help, if any. */
 export interface Defense { ships: Unit[]; squadrons: Unit[]; raiders: number | null }
 
-/** The Syndicate refits its ships as the war goes on: one upgrade each from the first of these turns, two from the second. */
-export const REFIT_TURNS = [5, 9];
+/** What the Syndicate fits to its ships as the war goes on, in order. */
 const ENEMY_FIT: Record<string, string[]> = { cutter: ['siege-missiles', 'master-gunner'], marauder: ['ion-batteries', 'master-gunner'] };
 /** An enemy ship as it fights now. Ships called out by an alert come as they are. */
 const enemyShip = (w: War, from: From) => (typeId: string): Unit => {
-  const upgrades = from === 'alert' ? [] : (ENEMY_FIT[typeId] ?? []).slice(0, REFIT_TURNS.filter((t) => w.turn >= t).length);
+  const upgrades = from === 'alert' ? [] : (ENEMY_FIT[typeId] ?? []).slice(0, levelOf(w).refits.filter((t) => w.turn >= t).length);
   return { typeId, from, ...(upgrades.length ? { upgrades } : {}) };
 };
 /** Blackreef's fleet is led from its biggest ship once the refits begin. */
@@ -243,7 +262,7 @@ export function defenseOf(w: War, id: SystemId, approach: Approach = 'direct'): 
   // One group can answer the call: the one already there, or one next door.
   const r = approach === 'feint' ? undefined : w.raiders.find((x) => x.at === id) ?? (s.cut ? undefined : w.raiders.find((x) => SYSTEMS[id].links.includes(x.at)));
   if (r) { ships.push(...r.ships.map(enemyShip(w, 'raiders'))); squadrons.push(...r.squadrons.map(from('raiders'))); }
-  if (id === 'blackreef' && w.turn >= REFIT_TURNS[0]) {
+  if (id === 'blackreef' && w.turn >= levelOf(w).refits[0]) {
     const flag = ships.filter((x) => x.from === 'garrison').sort((a, b) => hullOf(b.typeId) - hullOf(a.typeId))[0];
     if (flag) flag.commander = ENEMY_LEADER;
   }
@@ -684,8 +703,7 @@ export function buy(w: War, p: Purchase): War {
   });
 }
 /** Supplies at the end of each turn: Haven's own, and what the systems you hold pay. */
-export const BASE_INCOME = 3;
-export const income = (w: War) => SYSTEM_IDS.reduce((n, id) => n + (w.systems[id].owner === 'you' ? SYSTEMS[id].pays ?? 0 : 0), BASE_INCOME);
+export const income = (w: War) => SYSTEM_IDS.reduce((n, id) => n + (w.systems[id].owner === 'you' ? SYSTEMS[id].pays ?? 0 : 0), levelOf(w).income);
 
 // ---- the shipyard: refits and commanders ----
 export const shipAt = (w: War, ref: ShipRef): WarShip | undefined => fleetOf(w, ref.fleet)?.ships[ref.i];
@@ -807,7 +825,7 @@ function nextTurn(w: War) {
   }
   w.supplies += income(w);
   w.turn++;
-  if (REFIT_TURNS.includes(w.turn)) note(w, w.turn === REFIT_TURNS[0] ? 'The Syndicate is refitting its warships: each now carries an upgrade, and a commander has reached Blackreef.' : 'The Syndicate\'s warships now carry two upgrades each.', false);
+  if (levelOf(w).refits.includes(w.turn)) note(w, w.turn === levelOf(w).refits[0] ? 'The Syndicate is refitting its warships: each now carries an upgrade, and a commander has reached Blackreef.' : 'The Syndicate\'s warships now carry two upgrades each.', false);
   // One with nowhere to go stays on its slip.
   w.yard = w.yard.filter((x) => x.ready > w.turn || !launch(w, x.typeId));
   w.acted = false;

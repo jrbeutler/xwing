@@ -21,6 +21,9 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 - One place per job: orders and battles on the map, fighters and gear in the hangar, training in Pilots, ships, repairs and recruiting in the shipyard.
 
 ## Rules
+- **Levels** (`LEVELS`, chosen when a war starts): Easy, Normal and Difficult differ in supplies, income, when the second raiding group
+  forms and when enemy ships are refitted. The simulated player won 77%, 57% and 43% of 400 wars each (half with spying and sabotage, half
+  without; margin about 5 points). Targets are 75, 55 and 40. Re-measure after changing any war rule. Wars saved before levels are Difficult.
 - Five systems. Take Blackreef by the end of turn 14 (`LAST_TURN`) to win. Losing Haven loses the war.
 - **Turns**: every fleet can move one system (`move`), and there is one big action (`acted`): an attack, a landing, a mission or a way
   station raid. A fleet moves or attacks, not both. `endTurn` then moves the raiders. Spending supplies and arranging fleets take no time.
@@ -50,12 +53,12 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
   one (`launch`), and waits on its slip if there is no room. Refits use the fleet game's own slots and upgrades (`refit`): a third of their points in supplies, only for ships
   at Haven, and what is taken off is kept in `stores`. One commander leads (`assign`): a quarter of their points to join, free to
   move after that. A lost ship takes its upgrades with it; its commander escapes to Haven and needs a new ship.
-- **Supplies**: `income` is 3 a turn plus what the systems you hold pay (`pays`: Depot 2, Gate 1). Winning a mission pays a fixed reward
+- **Supplies**: `income` is the level's (3 to 5 a turn) plus what the systems you hold pay (`pays`: Depot 2, Gate 1). Winning a mission pays a fixed reward
   (`rewardOf`): supplies, fighter gear, or a capital ship upgrade. Each enemy capital ship destroyed is salvaged (`SALVAGE`), win or lose.
 - **Convoy raid**: destroy two freighters next door for 8 supplies. One runs every three turns (`CONVOY_EVERY`).
-- **Enemy refits** (`REFIT_TURNS`): from turn 5 their ships carry one upgrade each and Baron Krell leads Blackreef's fleet; from turn 9, two upgrades.
+- **Enemy refits** (the level's `refits`; Difficult's here): from turn 5 their ships carry one upgrade each and Baron Krell leads Blackreef's fleet; from turn 9, two upgrades.
   Ships called out by an alert carry none. Spies show what is fitted.
-- **Raiders** head for Haven, avoiding your fleets where they can. A second group forms on turn 7 (`SECOND_RAID`), and lost
+- **Raiders** head for Haven, avoiding your fleets where they can. A second group forms on the level's `secondRaid` turn, and lost
   groups return after three turns. Attacks are answered one at a time. Fleets defend where they are; the squadron can defend
   another system, then rests a turn; Haven has a home guard, which turns out if fewer than three ships are there. A drawn battle goes to the defender.
 
