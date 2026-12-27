@@ -20,7 +20,7 @@ body.has-bar { --bar-top: calc(56px + env(safe-area-inset-top, 0px)); }
 @media (max-width: 1000px) { /* a tablet: names without their icons, so the numbers and the menu fit */
   #cmdbar nav svg { display: none; } #cmdbar nav button { padding: 0 9px; } .cb-side ul { gap: 12px; } #cmdbar { gap: 6px; }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) {
   /* A phone: places along the bottom under the thumb, the numbers and the menu along the top. */
   body.has-bar { --bar-top: calc(40px + env(safe-area-inset-top, 0px)); --bar-bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
   #cmdbar { justify-content: flex-end; } .cb-side { flex: 1; justify-content: space-between; } .cb-side ul { gap: 16px; font-size: 13.5px; } .cb-menu summary { width: 44px; height: 40px; } .cb-menu div { top: 42px; }

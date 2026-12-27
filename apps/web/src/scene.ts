@@ -1,4 +1,5 @@
 // Three.js presentation layer. Knows nothing about rules; it only draws poses from the engine.
+import { onResize } from './layout';
 import * as THREE from 'three';
 import { TableControls } from './tableControls';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
@@ -296,7 +297,7 @@ export class BattleScene {
     void loadShipModels(this.renderer).then(() => this.reskinShips());
     this.scene.add(this.sky, this.obstacleGroup, this.ghost, this.overlay, this.planned, this.markers, this.chips, this.smoke.points, this.embers.points);
 
-    addEventListener('resize', () => this.resize());
+    onResize(this.host, () => this.resize());
     this.resize();
     if (new URLSearchParams(location.search).get('quality') === 'low') this.setLowQuality();
     const loop = () => {

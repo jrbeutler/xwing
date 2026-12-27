@@ -1,5 +1,6 @@
 // Three.js view of a fleet battle: open space, capital ships with hull zones and shields, the tactical map,
 // arcs, the maneuver tool, and the animations for moves and shots. No rules: it draws what the engine says.
+import { PANEL_UNDER, SQUAT, onResize } from '../layout';
 import * as THREE from 'three';
 import { TableControls } from '../tableControls';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
@@ -25,8 +26,6 @@ let W: number = TABLE.w, H: number = TABLE.h;
 /** Set the table size before building a FleetScene (one battle at a time). */
 export function setTableSize(t: Table) { W = t.w; H = t.h; }
 export const toV3 = (x: number, y: number, z = 0) => new THREE.Vector3(x - W / 2, z, -(y - H / 2));
-/** When the panel lies along the bottom instead of down the right side: phones, and upright tablets (as in style.css). */
-export const PANEL_UNDER = '(max-width: 720px), (max-width: 1100px) and (orientation: portrait)';
 export const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** Laser colours by side, as in the squadron game: red for the first player, green for the second. */
 const LASER: Record<string, number> = { p1: 0xff4d4d, p2: 0x52ff7a };
@@ -300,7 +299,7 @@ export class FleetScene {
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
     this.renderer.domElement.addEventListener('pointerup', (e) => this.up(e));
     this.renderer.domElement.addEventListener('pointermove', (e) => this.move(e));
-    addEventListener('resize', this.resize);
+    this.unwatch = onResize(host, this.resize);
     this.resize();
     this.overview();
     const loop = () => {
@@ -324,7 +323,7 @@ export class FleetScene {
     this.running = false;
     this.clearChips();
     this.tipEl?.remove();
-    removeEventListener('resize', this.resize);
+    this.unwatch();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
@@ -332,6 +331,7 @@ export class FleetScene {
 
   resize = () => {
     const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (!w || !h) return;
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
@@ -339,16 +339,18 @@ export class FleetScene {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     // Turned or unfolded: the panel may have moved, so frame the view again for what it leaves free.
-    const { under } = this.covered, moved = this.wasUnder !== null && under !== this.wasUnder;
-    this.wasUnder = under;
+    const { under, right } = this.covered, now = `${under} ${right.toFixed(1)} ${this.camera.aspect.toFixed(1)}`, moved = !!this.framedFor && now !== this.framedFor;
+    this.framedFor = now;
     if (moved && !this.free) void this.lastFrame.again();
   };
 
-  private wasUnder: boolean | null = null;
+  private unwatch: () => void;
+  /** The layout the view was last framed for. */
+  private framedFor = '';
   /** What the panel covers: the bottom of the view (`under`), or this share of its right side. */
   private get covered() {
     const under = matchMedia(PANEL_UNDER).matches;
-    return { under, right: under ? 0 : THREE.MathUtils.clamp(394 / Math.max(1, this.host.clientWidth), 0.3, 0.55) };
+    return { under, right: under ? 0 : THREE.MathUtils.clamp((Math.min(370, this.host.clientWidth * 0.48) + 24) / Math.max(1, this.host.clientWidth), 0.3, 0.55) };
   }
   /** How far right of a subject to look, from `dist` away, to put it in the middle of what the side panel leaves free. */
   private aside(dist: number) { return dist * Math.tan((this.camera.fov * Math.PI) / 360) * (this.camera.aspect || 1.6) * this.covered.right * 0.9; }
@@ -366,9 +368,10 @@ export class FleetScene {
     const w = Math.max(900, x1 - x0 + 520), h = Math.max(800, y1 - y0 + 520);
     // Panels cover the right of a wide screen and the bottom of a phone: fit into what's left and shift to match.
     const { under, right } = this.covered;
-    const useW = 1 - right, useH = under ? 0.38 : 0.74;
+    const short = !under && this.host.clientHeight < 600; // the top bar takes two rows there
+    const useW = 1 - right, useH = under ? (matchMedia(SQUAT).matches ? 0.27 : 0.38) : short ? 0.62 : 0.74;
     // The top bar covers a strip above and the log or panel the bottom: the middle of what's free, from the top.
-    const midH = (under ? 0.12 : 0.07) + useH / 2;
+    const midH = (under ? 0.12 : short ? 0.2 : 0.07) + useH / 2;
     const top = this.camMode === 'tactical';
     const d = Math.max(w / (2 * tan * aspect * useW), h / (2 * tan * useH) * (top ? 1 : 0.85));
     const target = toV3((x0 + x1) / 2, (y0 + y1) / 2);

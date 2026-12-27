@@ -653,14 +653,14 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 #fleet { position: fixed; inset: 0; z-index: 21; background: var(--bg); }
 /* isolate: the ship tags are stacked among themselves, never over the panels. */
 #fleet .fl-view { position: absolute; inset: 0; isolation: isolate; }
-.fl-hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; max-width: calc(100% - 406px); gap: 8px; align-items: center; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; } /* beside the panel, never under it */
+.fl-hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; max-width: calc(100% - min(370px, 48%) - 36px); gap: 8px; align-items: center; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; } /* beside the panel, never under it */
 .fl-hud > * { background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; color: var(--text); font: inherit; }
 .fl-menubtn, .fl-viewbtn, .fl-actbtn, .fl-logbtn, .fl-recenter { cursor: pointer; }
 .fl-viewbtn, .fl-actbtn, .fl-logbtn, .fl-recenter { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .fl-hud .fl-recenter { color: var(--accent); } .fl-recenter[hidden] { display: none; }
 .fl-tablehint { width: 100%; margin: 0; }
 .fl-menu { position: absolute; z-index: 3; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: min(260px, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-.fl-panel { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 370px; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.fl-panel { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: min(370px, 48%); box-sizing: border-box; max-height: calc(100% - 24px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 .fl-log { position: absolute; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: min(440px, 100% - 406px); max-height: 26%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 12px; color: var(--muted); }
 .fl-log[hidden] { display: none; } .fl-logbtn[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
 .fl-log div { padding: 1px 0; } .fl-log .hl { color: var(--text); }
@@ -767,8 +767,8 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-pts { color: #ffd166; font-size: 12px; }
 .fl-count { display: flex; gap: 6px; align-items: center; }
 .fl-count span { min-width: 14px; text-align: center; font-weight: 700; }
-/* Phones and upright tablets: the panel lies along the bottom (PANEL_UNDER in fleetScene.ts). */
-@media (max-width: 720px), (max-width: 1100px) and (orientation: portrait) {
+/* Phones and upright tablets: the panel lies along the bottom (PANEL_UNDER in layout.ts). */
+@media (max-width: 1100px) and (orientation: portrait), (max-width: 720px) and (min-height: 601px) {
   .fl-panel { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); width: auto; max-height: 46%; padding: 10px; }
   /* The panel has the bottom: the log opens under the top bar. */
   .fl-log { top: calc(100px + env(safe-area-inset-top, 0px)); bottom: auto; left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px)); width: auto; }
@@ -1113,7 +1113,7 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-news, .war-log { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; } .war-log { padding: 0; } .war-log small { color: #8c98aa; margin-right: 4px; }
 .war-screen .good, .ix-panel .good { color: #7cf0c5; } .war-screen .bad { color: #ff9a9a; }
 .war-end { font-size: 26px !important; } .war-end.won { color: var(--accent); } .war-end.lost { color: #ff7a7a; }
-@media (max-width: 900px) {
+@media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) {
   /* The map keeps the top of a phone's screen; the panel is a sheet under it, as in the hangar and the shipyard. */
   .war-stage { inset: 0 0 52% !important; }
   .war-side.ix-panel { top: 48%; left: 0; max-height: none; }
@@ -1147,3 +1147,41 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 }
 .war-pay, .war-tag .pay { color: #ffd166; }
 .war-levels { display: flex; flex-direction: column; gap: 10px; } .war-levels h2 { margin: 0; } .war-levels .menu-choice span + span { font-size: 12px; opacity: .8; } .war-levels > .opt { align-self: flex-start; }
+
+/* Short screens (layout.ts). Turned sideways, a phone keeps the panel beside the view, under one slim bar. */
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 1000px) {
+  html body.has-bar { --bar-top: calc(42px + env(safe-area-inset-top, 0px)); }
+  html #cmdbar { gap: 4px; } html #cmdbar nav svg { display: none; } html #cmdbar nav button { padding: 0 7px; font-size: 12.5px; gap: 4px; }
+  html #cmdbar nav i { min-width: 15px; height: 15px; padding: 0 3px; font-size: 10px; }
+  html .cb-side { gap: 4px; } html .cb-side ul { gap: 9px; font-size: 12px; } html .cb-menu summary { width: 40px; height: 42px; }
+  html .ix-panel { width: min(420px, 50%); flex: none; padding: 12px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 14px; }
+  html .ix-panel h2 { font-size: 20px; } html .ix-panel .lead { margin-bottom: 8px; }
+  html .war-stage { inset: 0 min(420px, 50%) 0 0 !important; }
+  html .war-side.ix-panel { gap: 8px; padding-bottom: 0; }
+  html .ix-head { padding-top: 8px; padding-left: max(14px, env(safe-area-inset-left)); padding-bottom: 18px; } html .ix-head h1 { font-size: 18px; } html .ix-head p, html .ix-hint { display: none; }
+  html .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } html .war-tag b { font-size: 11px; } html .war-tag small { display: none; } html .war-tag .fl, html .war-tag .mk { display: block; font-size: 9px; }
+  html .ix-tag { font-size: 12px; padding: 3px 8px; min-height: 30px; } html .ix-tag b { font-size: 12px; } html .ix-tag .lg:has(+ .sm) { display: none; } html .ix-tag .sm { display: inline; }
+  html .war-endturn { padding: 7px 0; } html .war-endturn .go { min-height: 40px; padding: 6px 16px; }
+  html .fl-panel { padding: 10px; } html .fl-card { display: none; } html .fl-hud { font-size: 12px; gap: 5px; } html .fl-hud > * { padding: 5px 8px; }
+  html .fl-log { width: calc(52% - 40px); max-height: 45%; }
+}
+/* Upright but squat (the iPhone Duo closed): the sheet gets more of the screen, and the bars less. */
+@media (max-width: 600px) and (orientation: portrait) and (min-aspect-ratio: 62/100) {
+  html body.has-bar { --bar-top: calc(36px + env(safe-area-inset-top, 0px)); --bar-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
+  html .cb-menu summary { height: 36px; } html #cmdbar nav button { gap: 1px; }
+  html .ix-panel { max-height: 62%; padding-top: 12px; padding-bottom: 14px; } html .ix-panel h2 { font-size: 20px; } html .ix-panel .lead { margin-bottom: 8px; }
+  html .war-stage { inset: 0 0 61% !important; } html .war-side.ix-panel { top: 38%; max-height: none; gap: 8px; padding-bottom: 0; }
+  html .ix-head { padding-top: 8px; padding-bottom: 18px; } html .ix-head h1 { font-size: 18px; } html .ix-head p { display: none; }
+  html .war-endturn { padding: 7px 0; } html .war-endturn .go { min-height: 40px; padding: 6px 16px; }
+  html .fl-panel { max-height: 56%; padding: 8px 10px; } html .fl-hud { gap: 5px; font-size: 11px; } html .fl-hud > * { padding: 5px 7px; }
+}
+/* Either way, a fleet battle's panel drops its explanations and keeps its main button in reach. */
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 1000px), (max-width: 600px) and (orientation: portrait) and (min-aspect-ratio: 62/100) {
+  html .fl-decision > h2 { margin: 0 0 6px; font-size: 16px; } html .fl-decision > h2 + .hint, html .fl-cmdhelp { display: none; }
+  html .fl-ordline { padding: 6px 8px; margin-bottom: 8px; } html .fl-ordline li { padding: 3px 6px; } html .fl-cmdbtn { padding: 5px 2px; font-size: 11px; }
+  html .fl-decision > .fl-row:last-child { position: sticky; bottom: -10px; margin: 6px -10px -10px; padding: 8px 10px 10px; background: #0b1220; border-top: 1px solid var(--line); z-index: 1; }
+}
+/* The squadron game beside a very short view: ships two by two, so Execute stays on screen. */
+@media (orientation: landscape) and (max-height: 440px) {
+  html.compact.landscape .bar-ships { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+}

@@ -15,6 +15,7 @@ import { buildShip } from './visuals';
 import { shipModelsReady } from './shipAsset';
 import { DeckLife, type DeckCrew, type HangarFloor, type RoomSlots } from './deckLife';
 import './commandShip.css';
+import { SHEET } from './layout';
 
 export type Room = 'crew' | 'med' | 'cmd' | 'bay';
 const TEAM = 0x57c7ff;
@@ -613,7 +614,7 @@ function build() {
   /** The overlay sits at the bottom of the 3D view: just above the phone's sheet, or the screen's bottom edge beside the side panel. */
   function placeOverlay() {
     if (over.hidden) return;
-    const sheet = matchMedia('(max-width: 900px)').matches;
+    const sheet = matchMedia(SHEET).matches;
     over.style.bottom = `${sheet ? panel.offsetHeight + 10 : 16}px`;
   }
   new ResizeObserver(placeOverlay).observe(panel);

@@ -1,3 +1,4 @@
+import { onResize } from './layout';
 import { carrierPlace } from './carrier';
 import {
   BASE_SIZE, SKIRMISH_TABLE, tableOf, edgeDistance, DAMAGE_CARDS, rangeBand, DEPLOY_DEPTH, SHIP_TYPES, UPGRADES, aiDecide, apply, attackDiceFor, attackOdds, autoDeploy, isIonized, isMedic, isPrimary, canDeployAt, createGame, generateObstacles, OBSTACLE_RULES,
@@ -2353,6 +2354,7 @@ function updateLayout() {
   applyCamera(250);
 }
 addEventListener('resize', () => updateLayout());
+onResize(document.documentElement, () => updateLayout());
 /**
  * Phones rotating: some browsers report the new size a moment late and can leave the page scrolled or
  * zoomed from the other orientation. Put the page back at the origin and measure again once it settles.

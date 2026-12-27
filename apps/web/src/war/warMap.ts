@@ -328,7 +328,9 @@ export class WarMap {
       return { pos: new THREE.Vector3(this.leaned.x * 260, 470 - this.leaned.y * 120, d), at: new THREE.Vector3(0, 90, -500), fov };
     }
     const fov = 38, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(530 / (half * (free / h)), 330 / half * (wide ? 1.12 : 1));
-    return { pos: new THREE.Vector3(0, d * 0.7, d * 0.714), at: new THREE.Vector3(), fov };
+    // A short view keeps room under the nearest system for its label.
+    const z = h < 300 ? 75 : 0;
+    return { pos: new THREE.Vector3(0, d * 0.7, d * 0.714 + z), at: new THREE.Vector3(0, 0, z), fov };
   }
 
   /** The bridge's camera, and the move between it and the map. The house lights go down as the camera leans in. */
