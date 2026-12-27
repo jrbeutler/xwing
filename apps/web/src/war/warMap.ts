@@ -16,8 +16,8 @@ import { Bridge } from './bridge';
 
 export interface MapGroup { side: 'you' | 'enemy' | 'raiders'; /** Capital ships; null when nobody has looked. */ ships: string[] | null; squadrons: string[] }
 export interface MapSystem { id: string; x: number; y: number; owner: 'you' | 'enemy'; known: boolean; picked: boolean; near: boolean; hit: boolean; label: string; groups: MapGroup[] }
-/** `here`: the system the fleet is at and its ships, for the bridge's window. */
-export interface MapView { here: { at: string; ships: string[] }; systems: MapSystem[]; lanes: [string, string][]; next: [string, string] | null }
+/** `here`: the system the main fleet is at and its ships, for the bridge's window. */
+export interface MapView { here: { at: string; ships: string[] }; systems: MapSystem[]; lanes: [string, string][]; /** Where each raiding group is heading. */ next: [string, string][] }
 
 const COLOR = { you: 0x57c7ff, enemy: 0xff9f43, raiders: 0xff5a5a };
 /** Map units per unit of a system's x/y. */
@@ -197,7 +197,7 @@ export class WarMap {
     this.spin.length = 1; this.bob = []; this.targets = [];
     const at = new Map(v.systems.map((s) => [s.id, place(s)]));
     for (const [a, b] of v.lanes) this.lane(at.get(a)!, at.get(b)!, 0x3f9fd8, 0.55);
-    if (v.next) this.lane(at.get(v.next[0])!, at.get(v.next[1])!, COLOR.raiders, 1, true);
+    for (const [a, b] of v.next) this.lane(at.get(a)!, at.get(b)!, COLOR.raiders, 1, true);
     v.systems.forEach((s, i) => this.system(s, at.get(s.id)!, i));
   }
 
@@ -256,7 +256,8 @@ export class WarMap {
     // Ships: yours on the near side, the enemy's on the far side, raiders above them.
     const lines = { you: 0, enemy: 0, raiders: 0 };
     for (const grp of s.groups) {
-      const c = COLOR[grp.side], z = grp.side === 'you' ? 66 : grp.side === 'enemy' ? -50 : -78, y = grp.side === 'raiders' ? 92 : 38;
+      const c = COLOR[grp.side], n = lines[grp.side]; // a second fleet or group floats above the first
+      const z = (grp.side === 'you' ? 66 : grp.side === 'enemy' ? -50 : -78) - n * 12, y = (grp.side === 'raiders' ? 92 : 38) + n * 56;
       const nose = grp.side === 'you' ? 0 : Math.PI;
       if (!grp.ships) { this.unknown(g, y, z, c); continue; }
       const lens = grp.ships.map((t) => 44 + FLEET_SHIPS[t].footprint.l * 0.2);

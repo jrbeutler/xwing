@@ -1,5 +1,5 @@
 // What needs the player before the turn ends, and which place deals with it. The bridge lists it; the command bar counts it.
-import { FLEET_SHIPS, commandersOf } from '@xw/fleet';
+import { commandersOf } from '@xw/fleet';
 import { canLearnTalent, canPromote, fitProblem } from '@xw/engine';
 import * as W from './rules';
 import type { War } from './rules';
@@ -15,7 +15,7 @@ export function attention(w: War): Notice[] {
   const out: Notice[] = [], name = (id: W.SystemId) => W.SYSTEMS[id].name;
   if (w.attack) out.push({ place: 'map', kind: 'alarm', at: w.attack, text: `Raiders are attacking ${name(w.attack)}. Answer them to end the turn.` });
   if (w.prison) out.push({ place: 'map', kind: 'alarm', at: w.prison.at, text: `${W.listed(W.held(w).map((p) => p.name))} held at ${name(w.prison.at)}. Free them by turn ${w.prison.until}.` });
-  if (!w.attack && w.raiders?.next && w.systems.relay.owner === 'you') out.push({ place: 'map', kind: 'news', at: w.raiders.next, text: `Raiders are heading for ${name(w.raiders.next)}.` });
+  if (!w.attack && w.systems.relay.owner === 'you') for (const at of new Set(w.raiders.flatMap((x) => x.next ?? []))) out.push({ place: 'map', kind: 'news', at, text: `Raiders are heading for ${name(at)}.` });
   if (w.attack) return out; // everything else waits until the raiders are answered
 
   const convoy = W.SYSTEM_IDS.find((id) => W.canFlyMission(w, id, 'convoy'));
@@ -26,11 +26,10 @@ export function attention(w: War): Notice[] {
   const spare = Object.keys(stock).filter((id) => stock[id] && hangar.some((h) => !fitProblem(h, id, stock, w.turn))).reduce((n, id) => n + stock[id], 0);
   if (spare) out.push({ place: 'hangar', kind: 'todo', text: `${plural(spare, 'spare part')} in the armory, ready to fit.` });
 
-  const home = w.fleet.at === 'haven';
-  const hurt = w.fleet.ships.filter((_, ship) => { const c = W.price(w, { kind: 'repair', ship }); return c !== null && c <= w.supplies; }).length;
+  const ships = w.fleets.flatMap((f) => f.ships.map((_, i): W.ShipRef => ({ fleet: f.id, i })));
+  const hurt = ships.filter((ship) => { const c = W.price(w, { kind: 'repair', ship }); return c !== null && c <= w.supplies; }).length;
   if (hurt) out.push({ place: 'shipyard', kind: 'todo', text: `${plural(hurt, 'ship')} can be repaired.` });
-  if (w.reserve.length && !home) out.push({ place: 'shipyard', kind: 'news', text: `${W.listed(w.reserve.map((x) => FLEET_SHIPS[x.typeId].name))} waiting at Haven for the fleet.` });
-  if (home && !W.leader(w) && commandersOf('coalition').some((c) => W.commanderCost(w, c.id) <= w.supplies)) out.push({ place: 'shipyard', kind: 'todo', text: 'The fleet has no commander.' });
+  if (W.fleetsAt(w, 'haven').length && !W.leader(w) && commandersOf('coalition').some((c) => W.commanderCost(w, c.id) <= w.supplies)) out.push({ place: 'shipyard', kind: 'todo', text: 'Your fleets have no commander.' });
   const cheapest = Math.min(...Object.keys(W.BUILD).map((typeId) => W.price(w, { kind: 'build', typeId }) ?? Infinity));
   if (cheapest <= w.supplies) out.push({ place: 'shipyard', kind: 'todo', text: `${plural(W.SLIPS - w.yard.length, 'slip')} free, and you can afford a ship.` });
   return out;
