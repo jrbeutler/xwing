@@ -1,5 +1,6 @@
 // Fleet battle screens: the fleet builder, the battle (decision panel, ship cards, log, banners) and the end
 // screen. Drives @xw/fleet through apply/pending/log, and FleetScene for the table.
+import { orderTimeline, type OrderStep } from './orders';
 import { carrierFor } from './launch';
 import {
   COMMANDERS, FLEET_UPGRADES, baseEngineering, commandersOf, fleetEffects, maxShields, shipHull, shipPoints, slotsOf, tokenLimit, upgradesFor, ADJACENT, COMMANDS, zoneDice as zoneDiceOf, DAMAGE_CARDS, SQUADRONS, canDeployAt, shipTopSpeed, faceDamage, commandableSquadrons, concentrateColor, damageOdds, hasKeyword, isEngaged, legalSquadronMove, moveReach, sqDefOf, squadronAttackOptions, squadronsOf, type FleetSquadron, type Keyword, FLEET_SHIPS, TABLE_SIZES, ZONES, type TableSize, applyRepairs, canBank, hasToken, navigateAllowance, REPAIR_COST, apply, attackOptions, chooseManeuver, createFleetGame, defOf, expectedDamage, fleetDecide,
@@ -347,7 +348,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
     <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-actbtn" aria-controls="fl-roster" aria-expanded="false" title="Who still has to act this round" hidden></button><button class="fl-viewbtn"></button><button class="fl-logbtn" aria-controls="fl-log">Log</button><button class="fl-recenter" hidden>Recenter</button></header>
-    <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
+    <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-ordline" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log" id="fl-log" aria-label="Battle log"></section>
     <div class="fl-banner"></div>
     <div class="fl-roster" id="fl-roster" role="group" aria-label="Who still has to act" hidden></div>
@@ -836,6 +837,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
 
   function act(cmd: FleetCommand) {
     try { state = apply(state, cmd); } catch (err) { console.error(err); }
+    drawPlan(null);
     scene.clearChips();
     scene.setRings({});
     scene.setOdds({});
@@ -851,6 +853,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   // ---- decisions ----
   function renderDecision() {
     const p = state.pending!;
+    // Through a ship's whole turn, its orders stay in view.
+    const acts = state.active && p.kind !== 'commands' ? shipById(state, state.active.shipId) : null;
+    drawPlan(acts && acts.owner === pendingPlayer() ? acts : null);
     scene.clearOverlay();
     scene.clearMove();
     scene.clearChips();
@@ -913,14 +918,44 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   const unitCard = (u: FleetShip | FleetSquadron, status: string, sel = false) =>
     `<button class="card fl-unit ${sel ? 'sel' : ''}" data-unit="${u.id}"><b class="${u.owner}c">${esc(u.name)}</b><small>${status}</small></button>`;
 
+  // ---- orders at a glance ----
+  const planEl = $('.fl-ordline');
+  /** The ship's orders in a row: last round's, this round's, the ones planned next, and its tokens. `more` goes under it. */
+  function drawPlan(ship: FleetShip | null, draft: Command[] = [], more = '') {
+    planEl.hidden = !ship || !!lesson?.autoOrders;
+    if (!ship) { planEl.innerHTML = ''; return; }
+    const secret = viewer !== ship.owner, all = orderTimeline(state, ship, draft);
+    const steps = [...all.filter((o) => o.when === 'past').slice(-1), ...all.filter((o) => o.when !== 'past')];
+    const step = (o: OrderStep) => {
+      const c = secret && o.when !== 'past' && !(o.when === 'now' && state.active?.shipId === ship.id) ? 'hidden' : o.command!;
+      const when = o.when === 'now' ? 'This round' : o.when === 'past' ? 'Last round' : o.round === state.round + 1 ? 'Next round' : `Round ${o.round}`;
+      return `<li class="${o.when}${o.draft ? ' draft' : ''}"><small>${when}</small><span>${cmdChip(c)}${c === 'hidden' ? 'Secret' : COMMAND_INFO[c].name}</span>${o.saved ? '<small>saved as a token</small>' : ''}</li>`;
+    };
+    planEl.innerHTML = `${draft.length ? '' : `<h3><span class="${ship.owner}c">${esc(ship.name)}</span>: orders</h3>`}<ol>${steps.map(step).join('')}</ol>
+      ${ship.commandTokens.length ? `<p class="fl-ordtok">Saved tokens: ${ship.commandTokens.map((c) => `${cmdChip(c, ' token')}${COMMAND_INFO[c].name}`).join(' ')}</p>` : ''}${more}`;
+  }
+  /** What a ship is set to do this round, for its card in the list. */
+  const orderNow = (s: FleetShip) => {
+    const o = lesson?.autoOrders || viewer !== s.owner ? undefined : orderTimeline(state, s).find((x) => x.when === 'now');
+    return o?.command && o.command !== 'hidden' ? `<span class="fl-unitorder">${cmdChip(o.command)}${COMMAND_INFO[o.command].name}</span>` : '';
+  };
+
+  /** Who can act now, as buttons; then those already done, a line each. */
+  const readyCard = (u: FleetShip | FleetSquadron, status: string) =>
+    `<button class="card fl-unit ready" data-unit="${u.id}"><b class="${u.owner}c">${esc(u.name)}</b><small>${status}</small><span class="fl-unitgo">Activate</span></button>`;
+  const doneList = (units: (FleetShip | FleetSquadron)[]) => units.length
+    ? `<ul class="fl-unitsdone" aria-label="Done this round">${units.map((u) => `<li>✓ <span>${esc(u.name)}: done this round</span></li>`).join('')}</ul>` : '';
+
   function renderActivate(pid: PlayerId) {
     const mine = state.ships.filter((s) => s.owner === pid && !s.destroyed);
     const ready = mine.filter((s) => !s.activated);
     scene.setRings(Object.fromEntries(ready.map((s) => [s.id, GREEN])));
     const go = (id: string) => act({ type: 'activate', player: pid, shipId: id });
-    decisionEl.innerHTML = `<h2>${seatTag(pid)}Activate a ship</h2>
-      <p class="hint">Tap a ringed ship (or its card). It fires up to twice, from two different hull zones, then moves. Players take turns, one ship each.</p>
-      ${mine.map((s) => unitCard(s, s.activated ? 'Done this round' : `Ready · ${shipSummary(s)}`)).join('')}`;
+    decisionEl.innerHTML = `<h2>${seatTag(pid)}Activate a ship <small class="fl-of">${ready.length} ready</small></h2>
+      <p class="hint">Tap a yellow card, or the ship itself. It fires up to twice, from two different hull zones, then moves. Players take turns, one ship each.</p>
+      ${ready.map((s) => readyCard(s, `${orderNow(s)}${shipSummary(s)}`)).join('')}${doneList(mine.filter((s) => s.activated))}`;
+    // Show every ship there is to choose from, not just the last one to act.
+    if (scene.camMode === 'follow') void scene.overview(true);
     decisionEl.querySelectorAll<HTMLButtonElement>('[data-unit]').forEach((b) => {
       const id = b.dataset.unit!;
       b.disabled = !ready.some((s) => s.id === id);
@@ -1298,7 +1333,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     const ships = state.ships.filter((sh) => sh.owner === pid && !sh.destroyed && picks[sh.id]?.length);
     // The Squadron order only matters with squadrons to send.
     const cmdList = COMMANDS.filter((c) => c !== 'squadron' || state.squadrons.some((q) => q.owner === pid && !q.destroyed));
-    let k = 0;
+    let k = 0, furthest = 0;
     const roundsText = (a: number, b: number) => (a === b ? `round ${a}` : `rounds ${a}–${b}`);
     const draw = () => {
       const sh = ships[k];
@@ -1320,7 +1355,6 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
           ${ships.length > 1 ? `<small class="fl-of">ship ${k + 1} of ${ships.length}</small>` : ''}</h2>
         <p class="hint">${intro} When the ship activates, that round's order is revealed: carry it out then, or save it as a token for a later turn.</p>
         ${gearRow(sh)}
-        ${have ? `<div class="fl-already">${sh.dials.map((d, i) => `<span>Round ${state.round + i}: ${d === 'hidden' ? '?' : `${cmdChip(d)} ${COMMAND_INFO[d].name}`}</span>`).join('')}</div>` : ''}
         ${picks[sh.id].map((c, i) => `<div class="fl-order"><div class="fl-order-round">Round ${first + i}</div>
           <div class="fl-cmdrow ${cmdList.length === 4 ? 'four' : ''}">${cmdList.map((x) => `<button class="fl-cmdbtn ${x} ${x === c ? 'on' : ''}" data-i="${i}" data-c="${x}">
             ${cmdChip(x)}<b>${COMMAND_INFO[x].name}</b></button>`).join('')}</div>
@@ -1331,6 +1365,14 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
           <button class="opt mini" id="fl-sug">Use suggestions${ships.length > 1 ? ' for all' : ''}</button>
           <button class="go" id="fl-next">${k < ships.length - 1 ? 'Next ship' : 'Done: start the round'}</button>
         </div>`;
+      // The rest of the fleet, so orders can be matched up: tap a ship to go back to it.
+      const others = state.ships.filter((x) => x.owner === pid && !x.destroyed && x.id !== sh.id);
+      drawPlan(sh, picks[sh.id], others.length ? `<div class="fl-ordfleet">${others.map((x) => {
+        const at = ships.indexOf(x), seen = at < 0 || at <= furthest;
+        const now = orderTimeline(state, x, seen ? picks[x.id] ?? [] : []);
+        return `<button class="opt mini" ${at < 0 ? 'disabled' : `data-ship="${at}"`}><b>${esc(x.name)}</b> ${now.filter((o) => o.when !== 'past').map((o) => cmdChip(o.command!)).join('')}${seen ? '' : '<small>not chosen yet</small>'}</button>`;
+      }).join('')}</div>` : '');
+      planEl.querySelectorAll<HTMLButtonElement>('[data-ship]').forEach((b) => b.onclick = () => { k = Number(b.dataset.ship); furthest = Math.max(furthest, k); draw(); });
       decisionEl.querySelectorAll<HTMLButtonElement>('.fl-cmdbtn').forEach((b) => b.onclick = () => {
         picks[sh.id][Number(b.dataset.i)] = b.dataset.c as Command;
         draw();
@@ -1338,7 +1380,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       decisionEl.querySelector<HTMLButtonElement>('#fl-prev')?.addEventListener('click', () => { k--; draw(); });
       decisionEl.querySelector<HTMLButtonElement>('#fl-sug')!.onclick = () => act({ type: 'setDials', player: pid, dials: structuredClone(sug.dials) });
       decisionEl.querySelector<HTMLButtonElement>('#fl-next')!.onclick = () => {
-        if (k < ships.length - 1) { k++; draw(); } else act({ type: 'setDials', player: pid, dials: picks });
+        if (k < ships.length - 1) { k++; furthest = Math.max(furthest, k); draw(); } else act({ type: 'setDials', player: pid, dials: picks });
       };
     };
     draw();
@@ -1480,9 +1522,10 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     const ready = mine.filter((q) => !q.activated);
     scene.setRings(Object.fromEntries(ready.map((q) => [q.id, GREEN])));
     const pick = (id: string) => act({ type: 'activateSquadron', player: pid, squadronId: id });
-    decisionEl.innerHTML = `<h2>${seatTag(pid)}Squadron phase: activate a squadron</h2>
-      <p class="hint">Tap a ringed squadron (or its card). ${left > 1 ? `You activate ${left}, then the other player does.` : 'One more this turn.'} Each moves <i>or</i> attacks (Rogue both). A squadron next to an enemy squadron is <b>engaged</b>: it can't fly away and can only fight the squadrons engaging it.</p>
-      ${mine.map((q) => unitCard(q, q.activated ? 'Done this round' : `Ready · ${squadronLine(q)}`)).join('')}`;
+    decisionEl.innerHTML = `<h2>${seatTag(pid)}Activate a squadron <small class="fl-of">${ready.length} ready</small></h2>
+      <p class="hint">Tap a yellow card, or the squadron itself. ${left > 1 ? `You activate ${left}, then the other player does.` : 'One more this turn.'} Each moves <i>or</i> attacks (Rogue both). A squadron next to an enemy squadron is <b>engaged</b>: it can't fly away and can only fight the squadrons engaging it.</p>
+      ${ready.map((q) => readyCard(q, squadronLine(q))).join('')}${doneList(mine.filter((q) => q.activated))}`;
+    if (scene.camMode === 'follow') void scene.overview(true);
     decisionEl.querySelectorAll<HTMLButtonElement>('[data-unit]').forEach((b) => {
       const id = b.dataset.unit!;
       b.disabled = !ready.some((q) => q.id === id);
