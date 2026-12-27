@@ -149,7 +149,8 @@ export class ShotFx {
     const vel = Array.from({ length: count }, () => new THREE.Vector3().randomDirection().multiplyScalar(speed * (0.4 + Math.random())));
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ color, size, map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    // Points ignore the group's scale: shrink them by hand for effects smaller than the squadron game's.
+    const mat = new THREE.PointsMaterial({ color, size: size * Math.min(1, this.scale), map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const pts = new THREE.Points(geo, mat);
     pts.frustumCulled = false; // bounds would come from the all-zero start positions
     this.root.add(pts);
@@ -363,7 +364,7 @@ export class ShotFx {
     const wakePos = new Float32Array(wakeN * 3);
     const wakeGeo = new THREE.BufferGeometry();
     wakeGeo.setAttribute('position', new THREE.BufferAttribute(wakePos, 3));
-    const wake = new THREE.Points(wakeGeo, new THREE.PointsMaterial({ color: hot(tint, 2.2), size: 7, map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const wake = new THREE.Points(wakeGeo, new THREE.PointsMaterial({ color: hot(tint, 2.2), size: 7 * Math.min(1, this.scale), map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     wake.frustumCulled = false;
     this.root.add(wake);
     const lift = new THREE.Vector3(0, start.distanceTo(end) * 0.06, 0);

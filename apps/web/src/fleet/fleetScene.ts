@@ -224,7 +224,10 @@ export class FleetScene {
   private ghost = new THREE.Group();
   private fx = new THREE.Group();
   /** The squadron game's weapon effects, scaled up for capital ships. */
+  /** Weapon effects by size: a capital ship's guns, its light guns against squadrons, and fighters' own weapons. */
   private shotFx!: ShotFx;
+  private flakFx!: ShotFx;
+  private fighterFx!: ShotFx;
   private flashes: THREE.PointLight[] = [];
   private flashIdx = 0;
   /** Briefly light up the surroundings from a point (pooled lights, held above the effect). */
@@ -289,6 +292,9 @@ export class FleetScene {
       this.flashes.push(l);
     }
     this.shotFx = new ShotFx(this.fx, (ms, fn) => this.frames(ms, fn), (at, c, p, ms) => this.flash(at, c, p, ms), 2.6);
+    this.flakFx = new ShotFx(this.fx, (ms, fn) => this.frames(ms, fn), (at, c, p, ms) => this.flash(at, c, p * 0.5, ms), 1);
+    // A laser bolt about as long as the fighter that fires it.
+    this.fighterFx = new ShotFx(this.fx, (ms, fn) => this.frames(ms, fn), (at, c, p, ms) => this.flash(at, c, p * 0.2, ms), 0.4);
     this.scene.add(this.sky, this.obstacleGroup, this.zoneGroup, this.edgeGroup, this.tacGroup, this.overlay, this.rulerGroup, this.ghost, this.fx, this.chips);
 
     this.renderer.domElement.addEventListener('pointerdown', (e) => this.down(e));
@@ -377,6 +383,15 @@ export class FleetScene {
   focusShip(s: Unit): Promise<void> {
     const { pos, target } = this.shipView(s);
     return this.glide(pos, target, 650, `ship ${s.id}`, () => this.focusShip(this.now(s)));
+  }
+
+  /** The player asks to see a unit: like moving the camera there themselves, so Recenter goes back to the game's view. */
+  lookAt(s: Unit) {
+    const back = this.lastFrame;
+    this.setFree(false);
+    void this.focusShip(s);
+    this.lastFrame = back;
+    this.setFree(true);
   }
 
   /** The unit as it stands now: a view asked for again later must not go back to where it was. */
@@ -559,7 +574,7 @@ export class FleetScene {
   // ---------------- ships ----------------
 
   /** Build or update every ship's view from the state. */
-  sync(ships: FleetShip[], opts: { active?: string | null; activated?: (s: FleetShip) => boolean; hidden?: Set<string> } = {}) {
+  sync(ships: FleetShip[], opts: { active?: string | null; activated?: (s: FleetShip) => boolean; ready?: (s: FleetShip) => boolean; hidden?: Set<string> } = {}) {
     this.shipsForPick = ships.filter((s) => !s.destroyed && !opts.hidden?.has(s.id));
     for (const s of ships) {
       let v = this.views.get(s.id);
@@ -572,6 +587,7 @@ export class FleetScene {
       this.setVisible(v, !opts.hidden?.has(s.id));
       this.placeView(v, s.pose);
       this.updateLabels(v, s, opts.active === s.id, opts.activated?.(s) ?? false);
+      v.label.element.classList.toggle('ready', !!opts.ready?.(s));
     }
   }
 
@@ -863,7 +879,7 @@ export class FleetScene {
   // ---------------- squadrons ----------------
 
   /** Build or update every squadron's view. */
-  syncSquadrons(squadrons: FleetSquadron[], opts: { active?: string | null; activated?: (q: FleetSquadron) => boolean; hidden?: Set<string> } = {}) {
+  syncSquadrons(squadrons: FleetSquadron[], opts: { active?: string | null; activated?: (q: FleetSquadron) => boolean; ready?: (q: FleetSquadron) => boolean; hidden?: Set<string> } = {}) {
     this.squadronsForPick = squadrons.filter((q) => !q.destroyed && !opts.hidden?.has(q.id));
     for (const q of squadrons) {
       let v = this.views.get(q.id);
@@ -877,7 +893,9 @@ export class FleetScene {
       const left = def.hull - q.damage;
       const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
       void pips;
-      v.label.element.classList.toggle('done', !!opts.activated?.(q));
+      v.label.element.classList.toggle('done', !!opts.activated?.(q) && opts.active !== q.id);
+      v.label.element.classList.toggle('acting', opts.active === q.id);
+      v.label.element.classList.toggle('ready', !!opts.ready?.(q));
       v.label.element.querySelector('.info')!.innerHTML =
         `<div class="${q.owner}"><span class="nm">${q.name.split(' ')[0]}</span><span class="nms">${q.name.split(' ')[0]}</span> <b title="Speed">${def.speed}</b></div><div class="pips"><span class="hu">${'■'.repeat(left)}</span></div>`;
     }
@@ -1446,6 +1464,8 @@ export class FleetScene {
     const spread = Math.min(40, (this.views.get(a.id)?.reach ?? 30) * 0.3);
     const muzzle = (s = 0) => from.clone().addScaledVector(side, s * spread);
     const laser = LASER[a.owner] ?? 0xff4d4d;
+    if (!isShip(a)) return this.fighterShots(a, b, to, looks, misses, laser);
+    const fx = isShip(b) ? this.shotFx : this.flakFx;
     let delay = 0;
     await Promise.all(looks.map(async (look, i) => {
       const start = delay;
@@ -1456,7 +1476,31 @@ export class FleetScene {
       const end = miss
         ? to.clone().addScaledVector(side, (i % 2 ? -1 : 1) * (30 + Math.random() * 30)).addScaledVector(dir, 120).add(jitter)
         : to.clone().add(jitter);
-      await this.shotFx.shot(look, muzzle, end, look === 'ion' ? ION : laser, !miss, i);
+      await fx.shot(look, muzzle, end, look === 'ion' ? ION : laser, !miss, i);
+    }));
+  }
+
+  /** A squadron attacks: its fighters fire in turn, one per die. A laser die is two pairs of bolts from the wing guns. */
+  private async fighterShots(a: Unit, b: Unit, to: THREE.Vector3, looks: ShotLook[], misses: boolean[], laser: number) {
+    const wing = this.views.get(a.id)?.model.children ?? [], prey = isShip(b) ? [] : this.views.get(b.id)?.model.children ?? [];
+    let delay = 0;
+    await Promise.all(looks.map(async (look, i) => {
+      const start = delay;
+      delay += look === 'laser' ? 260 : SHOT_TIMING[look].gap;
+      await this.wait(start);
+      const from = (wing[i % wing.length] ?? this.views.get(a.id)!.root).getWorldPosition(new THREE.Vector3());
+      const at = prey.length ? prey[i % prey.length].getWorldPosition(new THREE.Vector3()) : to.clone();
+      const dir = at.clone().sub(from).normalize(), side = new THREE.Vector3(-dir.z, 0, dir.x);
+      const muzzle = (s = 0) => from.clone().addScaledVector(dir, 5).addScaledVector(side, s * 3);
+      const miss = !!misses[i];
+      if (miss) at.addScaledVector(side, (i % 2 ? -1 : 1) * (12 + Math.random() * 10)).addScaledVector(dir, 60);
+      const spread = isShip(b) ? 12 : 4;
+      const shots = look === 'laser' ? 4 : 1;
+      await Promise.all(Array.from({ length: shots }, async (_, n) => {
+        await this.wait(Math.floor(n / 2) * 110);
+        const end = at.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread * 0.5, (Math.random() - 0.5) * spread));
+        await this.fighterFx.shot(look, muzzle, end, look === 'ion' ? ION : laser, !miss, shots > 1 ? n : i);
+      }));
     }));
   }
 
@@ -1469,6 +1513,8 @@ export class FleetScene {
     const v = this.views.get(s.id);
     if (!v) return;
     const bub = v.root.userData.bubble as { rx: number; ry: number; rz: number; cy: number } | undefined;
+    // Sparks to suit the fight: small where fighters are hit, or do the hitting.
+    const fx = !isShip(s) ? this.fighterFx : from && !isShip(from) ? this.flakFx : this.shotFx;
     if (!hull && zone && isShip(s) && bub) {
       // The struck point: towards the attacker (or the middle of the zone), on the bubble's surface.
       const [a1, a2] = arcAngles(defOf(s), zone);
@@ -1482,7 +1528,7 @@ export class FleetScene {
       this.bubbleFlash.set(s.id, { ...this.bubbleFlash.get(s.id), [zone]: { until: this.clock.elapsedTime + RIPPLE_S / this.speed, dir } });
       const at = v.root.localToWorld(new THREE.Vector3(dir.x * bub.rx, bub.cy + dir.y * bub.ry, dir.z * bub.rz));
       this.flash(at, 0x5ab8ff, 300, 300);
-      const pts = this.shotFx.burst(this.shotFx.local(at), hot(0x9fdcff, 2.6), 12, 26, 3.5);
+      const pts = fx.burst(fx.local(at), hot(0x9fdcff, 2.6), 12, 26, 3.5);
       await this.frames(RIPPLE_S * 1000, (t) => pts.update(Math.min(1, t * 2)));
       pts.dispose();
       return;
@@ -1495,9 +1541,9 @@ export class FleetScene {
       top.z = (top.z + toV3(q.x, q.y).z) / 2;
     }
     const color = big ? 0xffd27a : 0xffa040;
-    const lt = this.shotFx.local(top);
-    const pts = this.shotFx.burst(lt, hot(color, 2.5), big ? 52 : 26, big ? 90 : 55, big ? 7 : 5);
-    const flare = this.shotFx.glow(lt, hot(big ? 0xffe0a0 : color, big ? 4 : 3), big ? 40 : 22);
+    const lt = fx.local(top);
+    const pts = fx.burst(lt, hot(color, 2.5), big ? 52 : 26, big ? 90 : 55, big ? 7 : 5);
+    const flare = fx.glow(lt, hot(big ? 0xffe0a0 : color, big ? 4 : 3), big ? 40 : 22);
     this.flash(top, color, big ? 1100 : 500, big ? 500 : 300);
     void this.shake(s.id, big ? 450 : 300, (big ? 5 : 3) * Math.max(1, v.reach / 40));
     const size = big ? 40 : 22;
@@ -1507,7 +1553,7 @@ export class FleetScene {
       flare.material.opacity = (1 - t) * (1 - t);
     });
     pts.dispose();
-    this.shotFx.drop(flare);
+    fx.drop(flare);
   }
 
   /** Jolt a model (hull hit). The idle bob keeps its height. */
@@ -1534,8 +1580,8 @@ export class FleetScene {
     v.label.element.style.visibility = 'hidden';
     for (const z of ZONES) { const el = v.shields[z]?.element; if (el) el.style.visibility = 'hidden'; }
     const ship = !!v.root.userData.bubble;
-    // Sized to the model: a fighter group about as the squadron game's medium ships, capital ships bigger.
-    const k = Math.min(3, Math.max(1.2, v.reach / 45));
+    // Sized to the model: a fighter group's blast is a little wider than its base, capital ships' are far bigger.
+    const k = ship ? Math.min(3, Math.max(1.2, v.reach / 45)) : 0.5;
     const at = v.root.position.clone().setY(v.mid);
     if (ship) {
       for (let i = 0; i < 3; i++) {

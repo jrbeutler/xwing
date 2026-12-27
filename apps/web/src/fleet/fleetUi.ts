@@ -84,7 +84,7 @@ const FACTION_NAME: Record<Faction, string> = { coalition: 'Coalition', syndicat
  */
 function shotLook(a: FleetShip | FleetSquadron, d: FleetShip | FleetSquadron, color: DieColor): ShotLook {
   const ship = (u: FleetShip | FleetSquadron) => 'shields' in u;
-  if (!ship(a)) return ship(d) && hasKeyword(a as FleetSquadron, 'bomber') ? 'torpedo' : 'laser';
+  if (!ship(a)) return !ship(d) ? 'laser' : hasKeyword(a as FleetSquadron, 'bomber') ? 'torpedo' : color === 'black' ? 'missile' : 'laser';
   if (!ship(d)) return 'laser';
   return color === 'blue' ? 'ion' : color === 'black' ? 'missile' : 'laser';
 }
@@ -346,10 +346,11 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   const root = document.createElement('div');
   root.id = 'fleet';
   root.innerHTML = `<div class="fl-view"></div>
-    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-viewbtn"></button><button class="fl-logbtn" aria-controls="fl-log">Log</button><button class="fl-recenter" hidden>Recenter</button></header>
+    <header class="fl-hud"><button class="fl-menubtn" aria-label="Menu">☰<span class="mb-t"> Menu</span></button><span class="fl-round"></span><span class="fl-turn"></span><button class="fl-actbtn" aria-controls="fl-roster" aria-expanded="false" title="Who still has to act this round" hidden></button><button class="fl-viewbtn"></button><button class="fl-logbtn" aria-controls="fl-log">Log</button><button class="fl-recenter" hidden>Recenter</button></header>
     <aside class="fl-panel"><div class="fl-coach" hidden></div><div class="fl-decision"></div><div class="fl-card"></div></aside>
     <section class="fl-log" id="fl-log" aria-label="Battle log"></section>
     <div class="fl-banner"></div>
+    <div class="fl-roster" id="fl-roster" role="group" aria-label="Who still has to act" hidden></div>
     <div class="fl-menu" hidden>
       <button class="opt" data-m="speed">Animation speed: <b>1×</b></button>
       <button class="opt" data-m="ring" title="Actions and attacks in a ring around the ship, instead of buttons in the panel">Ring menu: <b>Off</b></button>
@@ -482,6 +483,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     if (war) war.done(fleetReport(state, withdrew)); else back();
   };
   $('.fl-menubtn').onclick = (e) => { e.stopPropagation(); menuEl.hidden = !menuEl.hidden; };
+  root.addEventListener('pointerdown', (e) => { if (!rosterEl.hidden && !(e.target as HTMLElement).closest('.fl-roster, .fl-actbtn')) openRoster(false); });
   root.addEventListener('pointerdown', (e) => { if (!menuEl.hidden && !menuEl.contains(e.target as Node) && !(e.target as HTMLElement).closest('.fl-menubtn')) menuEl.hidden = true; });
   const drawRingBtn = () => { $('[data-m="ring"]').innerHTML = `Ring menu: <b>${ringSetting() ? 'On' : 'Off'}</b>`; };
   drawRingBtn();
@@ -531,7 +533,36 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   };
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms / scene.speed));
 
+  /** Still to act in the phase being played: the ones their name plates outline and the top bar counts. */
+  const isReady = (u: FleetShip | FleetSquadron) => !u.destroyed && !u.activated && acting() !== u.id && state.phase === (isSq(u.id) ? 'squadron' : 'ship');
+  const acting = () => state.active?.shipId ?? state.activeSquadron?.id ?? null;
+  const actBtn = $<HTMLButtonElement>('.fl-actbtn'), rosterEl = $('.fl-roster');
+  const openRoster = (on: boolean) => { rosterEl.hidden = !on; actBtn.setAttribute('aria-expanded', String(on)); };
+  const drawRoster = () => {
+    const playing = state.phase === 'ship' || state.phase === 'squadron';
+    actBtn.hidden = !playing;
+    if (!playing) { openRoster(false); return; }
+    const count = (id: string) => [...state.ships, ...state.squadrons].filter((u) => u.owner === id && isReady(u)).length;
+    actBtn.innerHTML = `To act: ${players.map((p) => `<b class="${p.id}c">${count(p.id)}</b>`).join(' · ')}`;
+    const row = (u: FleetShip | FleetSquadron) => {
+      const [cls, text] = acting() === u.id ? ['acting', 'Acting now'] : u.activated ? ['done', '✓ Done'] : isReady(u) ? ['ready', 'To act'] : ['', 'After the ships'];
+      return `<li><button data-look="${u.id}" class="${cls}"><span class="${u.owner}c">${esc(u.name)}</span><small>${text}</small></button></li>`;
+    };
+    rosterEl.innerHTML = players.map((p) => {
+      const of = (units: (FleetShip | FleetSquadron)[]) => units.filter((u) => u.owner === p.id && !u.destroyed).map(row).join('');
+      return `<div><h4 class="${p.id}c">${esc(p.name)}</h4><ul>${of(state.ships)}${of(state.squadrons)}</ul></div>`;
+    }).join('');
+  };
+  actBtn.onclick = () => openRoster(rosterEl.hidden);
+  rosterEl.onclick = (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('[data-look]')?.dataset.look;
+    if (!id) return;
+    openRoster(false);
+    scene.lookAt(unitById(id));
+  };
+
   const hud = () => {
+    drawRoster();
     // As in the squadron game: "Round 2 · Ships".
     const phase = { deploy: 'Deployment', command: 'Orders', ship: 'Ships', squadron: 'Squadrons', over: 'Over' }[state.phase];
     roundEl.textContent = `Round ${Math.min(state.round, state.maxRounds)} of ${state.maxRounds} · ${phase}`;
@@ -558,8 +589,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
 
   const syncScene = () => {
     const hidden = new Set([...state.undeployed, ...aboard]);
-    scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated, hidden });
-    scene.syncSquadrons(state.squadrons, { active: state.activeSquadron?.id ?? null, activated: (q) => q.activated, hidden });
+    scene.sync(state.ships, { active: state.active?.shipId ?? null, activated: (s) => s.activated, ready: isReady, hidden });
+    scene.syncSquadrons(state.squadrons, { active: state.activeSquadron?.id ?? null, activated: (q) => q.activated, ready: isReady, hidden });
+    drawRoster();
     drawTactical();
   };
 
