@@ -655,8 +655,8 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 #fleet .fl-view { position: absolute; inset: 0; isolation: isolate; }
 .fl-hud { position: absolute; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; max-width: calc(100% - 406px); gap: 8px; align-items: center; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; } /* beside the panel, never under it */
 .fl-hud > * { background: var(--panel); border: 1px solid var(--line); padding: 6px 10px; border-radius: 6px; color: var(--text); font: inherit; }
-.fl-menubtn, .fl-viewbtn, .fl-logbtn, .fl-recenter { cursor: pointer; }
-.fl-viewbtn, .fl-logbtn, .fl-recenter { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.fl-menubtn, .fl-viewbtn, .fl-actbtn, .fl-logbtn, .fl-recenter { cursor: pointer; }
+.fl-viewbtn, .fl-actbtn, .fl-logbtn, .fl-recenter { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .fl-hud .fl-recenter { color: var(--accent); } .fl-recenter[hidden] { display: none; }
 .fl-tablehint { width: 100%; margin: 0; }
 .fl-menu { position: absolute; z-index: 3; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: min(260px, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
@@ -859,8 +859,15 @@ html.compact.ring-ui #gunsight .gs-actions .opt.mini, html.compact.ring-ui #guns
 .fl-coach-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); margin-bottom: 2px; }
 .fl-coach p { margin: 6px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text); }
 @media (max-width: 720px) { .fl-coach { font-size: 13px; padding: 8px 10px; } .fl-coach p { margin: 4px 0 8px; } }
-#fleet .label.done { opacity: .6; }
-#fleet .label.acting { border-color: var(--accent); }
+#fleet .label.done { opacity: .5; filter: grayscale(1); } #fleet .label.done .info > :first-child::before { content: '✓ '; }
+/* Yellow: still to act in this phase. */
+#fleet .label.ready { border-color: #ffd166; box-shadow: 0 0 0 1px #ffd166, 0 0 10px rgba(255, 209, 102, .45); }
+.fl-roster { position: absolute; z-index: 3; top: calc(52px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); width: min(400px, 100% - 24px); max-height: calc(100% - 70px); overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.fl-roster[hidden], .fl-actbtn[hidden] { display: none !important; }
+.fl-roster h4 { margin: 0 0 6px; font-size: 13px; } .fl-roster ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.fl-roster button { width: 100%; min-height: 44px; text-align: left; font: inherit; font-size: 13px; padding: 4px 8px; background: #0d1526; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.fl-roster small { display: block; color: var(--muted); font-size: 11.5px; } .fl-roster .ready { border-color: #ffd166; } .fl-roster .ready small { color: #ffd166; } .fl-roster .acting { border-color: var(--accent); } .fl-roster .acting small { color: var(--accent); } .fl-roster .done { opacity: .55; }
+#fleet .label.acting { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .fl-unit { display: block; width: 100%; text-align: left; cursor: pointer; background: #0d1526; color: var(--text); font: inherit; }
 .fl-unit:hover, .fl-unit.sel { border-color: var(--accent); }
 .fl-unit small { display: block; color: var(--muted); font-size: 12px; }
