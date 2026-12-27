@@ -1099,7 +1099,11 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-approach { display: flex; flex-direction: column; gap: 6px; } .war-approach b, .war-approach small { display: block; }
 .war-crew { display: inline-flex; align-items: center; gap: 3px; }
 .war-opt { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 5px; }
-.war-opt p { font-size: 13px; }
+.war-opt p { font-size: 13px; } .war-opt > b small { margin-left: 8px; font-weight: 400; color: var(--muted); }
+.war-fleet { border-left: 3px solid #57c7ff; } .war-fleet > .opt { align-self: flex-start; } .war-fleet summary { cursor: pointer; font-size: 13px; color: #8fd4ff; padding: 6px 0; }
+.war-tag .fl { color: #8fd4ff; font-weight: 600; }
+.war-endturn { position: sticky; bottom: 0; margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0 12px; background: #080d16; border-top: 1px solid var(--line); z-index: 1; box-shadow: 0 40px 0 #080d16; }
+.war-endturn .go { width: auto; padding: 10px 20px; }
 .war-btns, .war-shop { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .war-btns .go { width: auto; padding: 9px 16px; }
 .war-shop em { color: #ffd166; font-style: normal; font-weight: 700; margin-left: 4px; }
@@ -1114,7 +1118,7 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   .war-stage { inset: 0 0 52% !important; }
   .war-side.ix-panel { top: 48%; left: 0; max-height: none; }
   #shipyard .ix-tag.on { display: none; } /* the sheet has its name */
-  .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk { display: block; font-size: 9px; }
+  .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk, .war-tag .fl { display: block; font-size: 9px; }
 }
 .war-toll { list-style: none; margin: 0; padding: 0; text-align: center; font-size: 15px; line-height: 1.7; }
 
