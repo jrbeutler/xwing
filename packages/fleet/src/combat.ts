@@ -5,14 +5,14 @@ import { FACES, FACE_DAMAGE, MAX_ROUNDS } from './content';
 import { ADJACENT, defOf, measure, poolSize } from './geometry';
 import { fleetEffects, shipHull, shipShot } from './effects';
 import { zoneDice } from './damage';
-import { measureShipToSquadron, resolveSquadronDefense, sqDefOf } from './squadrons';
+import { measureShipToSquadron, resolveSquadronDefense, sqDefOf, squadronHull } from './squadrons';
 import type { AttackInProgress, DefenseKind, DicePool, Die, DieColor, Face, FleetShip, FleetSquadron, FleetState, RangeBand, Spend, Zone } from './types';
 import { ZONES } from './types';
 
 /** Who can be attacked: a ship (by hull zone) or a squadron. */
 export type Defender = FleetShip | FleetSquadron;
 export const isShip = (d: Defender): d is FleetShip => 'shields' in d;
-const hullOf = (d: Defender) => (isShip(d) ? shipHull(d) : sqDefOf(d).hull);
+const hullOf = (d: Defender) => (isShip(d) ? shipHull(d) : squadronHull(d));
 
 export interface AttackOption {
   from: Zone;

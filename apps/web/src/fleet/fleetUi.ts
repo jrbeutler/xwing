@@ -7,6 +7,7 @@ import {
   gearNavigate, maneuverOptions, shipPolygon, legalManeuver, MAX_CLICKS, SPEED_SEGMENT, resolveDefense, resolveManeuver, shipById, shipsOf, spendableTokens, suggestDefense, suggestLocks, toolPath, topSpeed,
   type Command, type DefenseKind, type RepairAction, type DicePool, type Die, type DieColor, type Faction, type FleetCommand, type FleetEvent,
   type FleetShip, type FleetState, type PlayerId, type Spend, type Zone,
+  isAce, squadronHull,
 } from '@xw/fleet';
 import { FleetScene, TEAM, basesShown, loadFleetModels, setTableSize } from './fleetScene';
 import { convexHull } from '@xw/core';
@@ -1105,7 +1106,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     if (add) pool[add] = (pool[add] ?? 0) + 1;
     if (!o.zone) {
       const q = unitById(o.target) as FleetSquadron;
-      const left = sqDefOf(q).hull - q.damage;
+      const left = squadronHull(q) - q.damage;
       const odds = damageOdds(pool, left - 1, undefined, o.refires);
       const r = odds.low === odds.high ? `${odds.low}` : `${odds.low}–${odds.high}`;
       return `${gunsHtml(pool)} guns · likely ${r} damage · ${Math.round(odds.through * 100)}% to destroy it (${left} hull left)${gear}`;
@@ -1506,7 +1507,7 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   // ---- squadrons ----
   function squadronLine(q: FleetSquadron) {
     const def = sqDefOf(q);
-    return `hull ${def.hull - q.damage}/${def.hull} · speed ${def.speed}${def.keywords.length ? ` · ${def.keywords.join(', ')}` : ''}${isEngaged(state, q) ? ' · <b class="fl-warn">engaged</b>' : ''}`;
+    return `${q.leader ? `<b class="fl-lead">★ ${esc(q.leader.name)}</b> · ` : ''}hull ${squadronHull(q) - q.damage}/${squadronHull(q)} · speed ${def.speed}${def.keywords.length ? ` · ${def.keywords.join(', ')}` : ''}${isEngaged(state, q) ? ' · <b class="fl-warn">engaged</b>' : ''}`;
   }
 
   function renderSquadronCommand(ship: FleetShip, left: number, token: boolean) {
@@ -1642,7 +1643,8 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
       cardEl.innerHTML = `<div class="fl-shipcard ${s.destroyed ? 'gone' : ''}">
         <h3><span class="${s.owner}c">${esc(s.name)}</span>${'retreated' in s && s.retreated ? ' · retreated' : s.destroyed ? ' · destroyed' : s.activated ? ' · done this round' : ''}</h3>
         <small class="hint">${esc(def.role)} · ${def.points} pts</small>
-        <div class="fl-sqstats"><span>Hull <b>${def.hull - s.damage}/${def.hull}</b></span><span>Speed <b>${def.speed}</b></span></div>
+        <div class="fl-sqstats"><span>Hull <b>${squadronHull(s) - s.damage}/${squadronHull(s)}</b></span><span>Speed <b>${def.speed}</b></span></div>
+        ${s.leader ? `<p class="hint fl-kw"><b class="fl-lead">★ ${esc(s.leader.name)}</b> leads: 1 more hull${isAce(s) ? ', and as an ace, one more shot in each attack' : ''}.</p>` : ''}
         <div class="fl-sqstats"><span>vs squadrons ${gunsHtml(def.antiSquadron)}</span><span>vs ships ${gunsHtml(def.battery)}</span></div>
         ${def.keywords.map((k) => `<p class="hint fl-kw">${KEYWORD_HELP[k]}</p>`).join('')}
         <div class="fl-tokens small">${s.tokens.map((t) => `<span class="fl-token ${t.state}" data-tip="${TOKEN_NAME[t.kind]}" data-help="${tokenHelp(t.kind)}">${TOKEN_NAME[t.kind]}</span>`).join('')}</div>

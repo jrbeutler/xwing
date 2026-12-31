@@ -1195,3 +1195,9 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   html .fl-panel:has(.fl-joints) .fl-ordline, html .fl-pips, html .fl-speedrow .hint { display: none; }
   html .fl-jointctl { padding: 4px; } html .fl-speedrow, html .fl-joints, html .fl-quick { margin: 4px 0; }
 }
+/* Squadron leaders, and the line from a name plate that moved aside down to its unit (spreadLabels in fleetScene.ts). */
+.fl-lead { color: #ffd166; margin-right: 2px; }
+.war-lead { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; align-items: center; margin: 6px 0; font-size: 14px; }
+.war-lead select { min-height: 44px; min-width: 0; font: inherit; color: var(--text); background: #0d1526; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; }
+#fleet .label.aside::after { content: ''; position: absolute; left: 50%; top: 100%; width: 1px; height: var(--long); background: #9fb4d8; opacity: .5; transform-origin: 50% 0; transform: rotate(var(--turn)); }
+#fleet .label.aside.below::after { top: 0; }

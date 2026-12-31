@@ -222,7 +222,7 @@ export const APPROACHES: Record<Approach, { name: string; text: string }> = {
   bombard: { name: 'Bombard', text: '+20% landing, but you place your ships first.' },
 };
 /** Which ships and squadrons go, from any fleets in reach, the companies that land, and how you come in. */
-export interface Plan { ships: ShipRef[]; squadrons: ShipRef[]; troops: number; approach: Approach }
+export interface Plan { ships: ShipRef[]; squadrons: ShipRef[]; troops: number; approach: Approach; /** Pilot ids leading each of `squadrons`; without it, the suggestion. */ leaders?: (string | null)[] }
 export const sameRef = (a: ShipRef) => (b: ShipRef | null) => b?.fleet === a.fleet && b.i === a.i;
 const refs = (fs: Fleet[], key: 'ships' | 'squadrons') => fs.flatMap((f) => (f[key] as unknown[]).map((_, i): ShipRef => ({ fleet: f.id, i })));
 /** Everyone in reach, up to what one battle holds. */
@@ -231,6 +231,13 @@ export const fullPlan = (w: War, id: SystemId): Plan => { const fs = inReach(w, 
 export const planProblem = (w: War, id: SystemId, p: Plan): string | null => !p.ships.length ? 'Send at least one ship.'
   : p.ships.length > MAX_SHIPS ? `One battle holds ${MAX_SHIPS} of your ships.` : p.squadrons.length > MAX_SQUADRONS ? `One battle holds ${MAX_SQUADRONS} of your squadrons.`
   : p.approach === 'feint' && !decoyOf(w, id, p) ? 'A feint needs a ship left behind as the decoy.' : null;
+/** The pilots who can lead squadrons in a battle these fleets fight: they live aboard the command ship, so only where it goes. */
+export const canLeadSquadrons = (w: War, fleets: number[]) => (fleets.includes(w.main) && fightersReady(w) ? w.pilots.filter((p) => canFly(p, w.turn)).sort((a, b) => b.initiative - a.initiative || b.xp + b.kills - (a.xp + a.kills)) : []);
+/** Who leads each squadron of a plan: those chosen who still can, or the best pilots. */
+export function leadersOf(w: War, p: Pick<Plan, 'ships' | 'squadrons' | 'leaders'>): (RosterPilot | null)[] {
+  const able = canLeadSquadrons(w, p.ships.map((x) => x.fleet));
+  return p.squadrons.map((_, i) => (p.leaders ? able.find((x) => x.id === p.leaders![i]) : able[i]) ?? null);
+}
 const decoyOf = (w: War, id: SystemId, p: Plan) => refs(inReach(w, id), 'ships').find((x) => !p.ships.some(sameRef(x)));
 
 // ---- the fleet battle ----
@@ -270,7 +277,7 @@ export function defenseOf(w: War, id: SystemId, approach: Approach = 'direct'): 
 }
 
 /** `mine`: which of your ships and squadrons these are, in the setup's order; null for Haven's home guard. */
-export interface FleetFight { kind: 'attack' | 'defend' | 'guard'; at: SystemId; title: string; setup: Omit<FleetSetup, 'seed' | 'players'>; enemy: Defense; plan: Plan; mine: { ships: (ShipRef | null)[]; squadrons: (ShipRef | null)[] } }
+export interface FleetFight { kind: 'attack' | 'defend' | 'guard'; at: SystemId; title: string; setup: Omit<FleetSetup, 'seed' | 'players'>; enemy: Defense; plan: Plan; mine: { ships: (ShipRef | null)[]; squadrons: (ShipRef | null)[]; /** Pilot ids, in the order of the squadrons. */ leaders: (string | null)[] } }
 /** Haven's home guard turns out when fewer than this many of your ships are there. */
 const GUARD_UNDER = 3;
 const GUARD = { ships: ['warden', 'lancer'], squadrons: ['kestrelSq', 'javelinSq'] };
@@ -283,7 +290,8 @@ export function fleetFight(w: War, id: SystemId, chosen?: Plan): FleetFight {
     : defenseOf(w, id, chosen?.approach);
   const here = fleetsAt(w, id);
   const plan: Plan = defending ? { ships: refs(here, 'ships').slice(0, MAX_SHIPS), squadrons: refs(here, 'squadrons').slice(0, MAX_SQUADRONS), troops: 0, approach: 'direct' } : chosen ?? fullPlan(w, id);
-  const who: FleetFight['mine'] = { ships: [...plan.ships], squadrons: [...plan.squadrons] };
+  const led1 = leadersOf(w, plan);
+  const who: FleetFight['mine'] = { ships: [...plan.ships], squadrons: [...plan.squadrons], leaders: led1.map((p) => p?.id ?? null) };
   const mine = { ships: plan.ships.map((x) => shipAt(w, x)!), squadrons: plan.squadrons.map((x) => fleetOf(w, x.fleet)!.squadrons[x.i]) };
   if (defending && id === 'haven' && mine.ships.length < GUARD_UNDER) {
     for (const typeId of GUARD.ships) { mine.ships.push({ typeId, damage: 0 }); who.ships.push(null); }
@@ -302,6 +310,7 @@ export function fleetFight(w: War, id: SystemId, chosen?: Plan): FleetFight {
     setup: {
       fleets: { p1: mine.ships.map((x) => x.typeId), p2: enemy.ships.map((x) => x.typeId) },
       squadrons: { p1: [...mine.squadrons], p2: enemy.squadrons.map((x) => x.typeId) },
+      leaders: { p1: led1.map((p) => p && { name: p.name, initiative: p.initiative }), p2: [] },
       damage: { p1: mine.ships.map((x) => x.damage), p2: hulls.map((h, i) => (crippled && i === big ? Math.floor(h / 2) : 0)) },
       upgrades: { p1: mine.ships.map((x) => [...(x.upgrades ?? [])]), p2: enemy.ships.map((x) => [...(x.upgrades ?? [])]) },
       commanders: { p1: flagship < 0 ? null : { id: mine.ships[flagship].commander!, ship: flagship }, p2: led < 0 ? null : { id: enemy.ships[led].commander!, ship: led } },
@@ -317,6 +326,18 @@ export interface FleetReport {
   mine: { lost: boolean; damage: number }[]; mySquadrons: boolean[];
   /** Which of the enemy's were destroyed, in the order of the fight's lists. */
   theirs: boolean[]; theirSquadrons: boolean[];
+  /** Ships and squadrons each of your squadrons destroyed. */
+  kills?: number[];
+}
+/** Units destroyed by this one's attacks: the `destroyed` that follows its damage. */
+function killsOf(s: FleetState, id: string) {
+  let by = '', n = 0;
+  for (const e of s.log) {
+    if (e.type === 'damage') by = e.attacker;
+    else if (e.type === 'destroyed') { if (by === id) n++; }
+    else if (e.type === 'activate' || e.type === 'squadronActivate' || e.type === 'moved' || e.type === 'round' || e.type === 'fire') by = '';
+  }
+  return n;
 }
 /** What a finished (or abandoned) battle means for the war. Withdrawing costs every ship a point of hull. */
 export function fleetReport(s: FleetState, withdrew = false): FleetReport {
@@ -324,7 +345,7 @@ export function fleetReport(s: FleetState, withdrew = false): FleetReport {
   return {
     won: !withdrew && s.result?.winner === 'p1', drew: !withdrew && !!s.result && !s.result.winner, withdrew,
     mine: of('p1').map((x) => ({ lost: x.destroyed && !x.retreated, damage: Math.min(x.damage + (withdrew ? 1 : 0), shipHull(x) - 1) })),
-    mySquadrons: sq('p1'), theirs: of('p2').map((x) => x.destroyed && !x.retreated), theirSquadrons: sq('p2'),
+    mySquadrons: sq('p1'), theirs: of('p2').map((x) => x.destroyed && !x.retreated), theirSquadrons: sq('p2'), kills: s.squadrons.filter((x) => x.owner === 'p1').map((q) => killsOf(s, q.id)),
   };
 }
 
@@ -417,6 +438,7 @@ export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
       note(n, r.won ? `You won the space above ${name}.` : r.withdrew ? `Your ships withdrew from ${name}.` : `The attack on ${name} was beaten off.`, r.won);
       const going = [...new Set(f.plan.ships.map((x) => x.fleet))];
       takeLosses(n, f, r);
+      leadersHome(n, f, r);
       if (r.won) {
         s.ships = []; s.squadrons = [];
         for (const g of n.raiders.filter((x) => x.at === f.at)) driveBack(n, g, f.at === 'blackreef' ? 'gate' : 'blackreef');
@@ -432,6 +454,7 @@ export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
     // Beaten on points, but with no raiders left there is nobody to take the system.
     if (r.won || r.drew || !group) { note(n, `${name} is safe: the raiders were driven off.`, true); if (group) driveBack(n, group); }
     else fall(n, f.at, group);
+    if (!n.result) leadersHome(n, f, r);
     raidersMove(n);
   });
 }
@@ -440,6 +463,21 @@ export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
 export const needsBattle = (w: War, id: SystemId) => defenseOf(w, id).ships.length > 0;
 export const canLand = (w: War, id: SystemId) => canAct(w) && !needsBattle(w, id) && troopsFor(w, id) > 0;
 export const landAgain = (w: War, id: SystemId): War => (canLand(w, id) ? edit(w, (n) => { n.systems[id].touched = n.turn; land(n, id, fullPlan(n, id)); mainFleet(n).moved = true; n.acted = true; }) : w);
+
+/**
+ * What the battle meant for the pilots who led squadrons. Shot down in a battle you won (or a defense that held), they
+ * are picked up and sit out a turn; otherwise the enemy has the field, and takes them prisoner.
+ */
+function leadersHome(w: War, f: FleetFight, r: FleetReport) {
+  const held = r.won || (r.drew && f.kind !== 'attack');
+  const report = f.mine.leaders.flatMap((id, i): PilotReport[] => {
+    const p = w.pilots.find((x) => x.id === id);
+    if (!p) return [];
+    const kills = r.kills?.[i] ?? 0, outcome = !r.mySquadrons[i] ? 'home' : held ? 'rescued' : 'captured';
+    return [{ pilotId: p.id, name: p.name, outcome, rounds: 0, of: 0, kills, xp: outcome === 'captured' ? 0 : 2 + (held ? 1 : 0) + kills }];
+  });
+  if (report.length) debrief(w, f.at, { won: held, losses: 0, report });
+}
 
 function driveBack(w: War, r: Raiders, to?: SystemId) {
   const back = [to, 'gate', 'blackreef'].find((x) => x && w.systems[x as SystemId].owner === 'enemy') as SystemId | undefined;
