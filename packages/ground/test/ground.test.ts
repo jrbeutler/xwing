@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
+import { REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -259,4 +259,70 @@ describe('ground mission', () => {
     while (!s.over && n++ < 1500) s = applyGround(s, groundDecide(s, s.turn === 'p1' ? 0.6 : 0.8));
     expect(s.over).not.toBeNull();
   }, 60000);
+});
+
+describe('air strikes', () => {
+  const SKY = { seed: 5, map: REACTOR, strikes: 1, team: SQUAD.filter((x) => x.cls !== 'medic') };
+  const set = () => { const s = createGroundGame(SKY); s.pieces = []; const c = s.units.find((u) => u.cls === 'comms')!, e = s.units.filter((u) => u.side === 'p2'); Object.assign(c, { x: 5, y: 5 }); s.units = s.units.filter((u) => u.side === 'p1' || u === e[0] || u === e[1]); Object.assign(e[0], { x: 5, y: 12, awake: true }); Object.assign(e[1], { x: 15, y: 25 }); return { s, c, e: e[0] }; };
+  it('lands when the turn ends, and spends the fighters and one action', () => {
+    const { s, c, e } = set();
+    let n = applyGround(s, { type: 'strike', unit: c.id, at: { x: 5, y: 12 } });
+    expect([n.strikes, unitOf(n, c.id).ap, unitOf(n, e.id).hp]).toEqual([0, 2, e.maxHp]);
+    expect(blocked(n, unitOf(n, c.id), 'strike')).toBe('No fighters overhead');
+    n = applyGround(n, { type: 'endTurn' });
+    expect(n.log.find((x) => x.type === 'blast')).toMatchObject({ how: 'strike', hits: [{ id: e.id, damage: STRIKE.damage }] });
+    expect(n.incoming).toEqual([]);
+  });
+  it('covers exactly three by three, friends too', () => {
+    const { s, e } = set(), f = s.units[0];
+    Object.assign(f, { x: 6, y: 11 }); expect(inStrike(s, { x: 5, y: 12 }).map((u) => u.id).sort()).toEqual([f.id, e.id].sort());
+    Object.assign(f, { x: 7, y: 12 }); expect(inStrike(s, { x: 5, y: 12 }).map((u) => u.id)).toEqual([e.id]);
+  });
+  it('gives the sharpshooter nothing to finish', () => {
+    const { s, c, e } = set(), a = s.units.find((u) => u.cls === 'sharpshooter')!;
+    Object.assign(a, { x: 4, y: 5 }); Object.assign(e, { hp: 5, maxHp: 9 });
+    const n = applyGround(applyGround(s, { type: 'strike', unit: c.id, at: { x: 5, y: 12 } }), { type: 'endTurn' });
+    expect(n.log.some((x) => x.type === 'shot' && x.how === 'finish')).toBe(false);
+    expect(unitOf(n, e.id).hp).toBe(5 - STRIKE.damage);
+  });
+  it('is the comms specialist\'s alone, and no use inside a station', () => {
+    const { s } = set();
+    expect(blocked(s, s.units[0], 'strike')).toBe('Not theirs');
+    const t = createGroundGame({ ...SKY, map: STATION });
+    expect(blocked(t, t.units.find((u) => u.cls === 'comms')!, 'strike')).toBe('No strikes indoors');
+  });
+});
+
+describe('taking a capital', () => {
+  const at = () => { const s = createGroundGame({ seed: 5, map: REACTOR, goal: 'capital' }); s.units = s.units.filter((u) => u.side === 'p1'); const u = s.units[0]; Object.assign(u, { x: s.map.reactor.x + 1, y: s.map.reactor.y, hp: 99, maxHp: 99 }); return applyGround(s, { type: 'plant', unit: u.id }); };
+  const round = (s: GroundState) => { let n = applyGround(s, { type: 'endTurn' }); const own = n.log; while (n.turn === 'p2' && !n.over) n = applyGround(n, { type: 'endTurn' }); return { n, own }; };
+  it('is won by holding it, after a counterattack', () => {
+    let s = at();
+    expect(s.fuse).toBe(HOLD);
+    const first = round(s); s = first.n;
+    expect(first.own.some((e) => e.type === 'reinforced')).toBe(true);
+    for (let i = 1; i < HOLD; i++) s = round(s).n;
+    expect(s.over?.won).toBe(true);
+    expect(groundReport(s).soldiers.every((x) => x.home)).toBe(true);
+  });
+  it('is lost again when nobody stays', () => {
+    const s = at(); Object.assign(s.units[0], { x: 0, y: 0 });
+    const { n } = round(s);
+    expect([n.fuse, n.over]).toEqual([null, null]);
+  });
+});
+
+describe('downs carried from earlier missions', () => {
+  it('kills on the third', () => {
+    const s = createGroundGame({ seed: 5, map: REACTOR, team: TEAM.map((t) => ({ ...t, downs: 2 })) });
+    s.pieces = []; const a = s.units[0], c = s.units.find((u) => u.cls === 'heavy')!;
+    Object.assign(a, { x: 10, y: 10, hp: 1 }); Object.assign(c, { x: 10, y: 12 });
+    const n = applyGround(s, { type: 'grenade', unit: c.id, at: { x: 10, y: 10 } });
+    expect(unitOf(n, a.id)).toMatchObject({ status: 'dead', downs: 3 });
+    expect(groundReport(n).soldiers[0]).toMatchObject({ home: false, downs: 3 });
+  });
+  it('can be fought out without the player', () => {
+    const r = autoGround(createGroundGame({ seed: 9, map: REACTOR, goal: 'capital', team: SQUAD.slice(0, 4) }));
+    expect(r.soldiers).toHaveLength(4); expect(r.rounds).toBeGreaterThan(2);
+  });
 });

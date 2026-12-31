@@ -29,9 +29,9 @@ ap.add_argument("--only", default="", help="preview only these, comma separated:
 ap.add_argument("--no-export", action="store_true")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
 T0 = time.time()
-CLASSES = ["assault", "heavy", "sharpshooter", "medic", "trooper", "raider", "gunner", "captain"]
-SIDE = {c: "p1" if i < 4 else "p2" for i, c in enumerate(CLASSES)}
-GUN_OF = dict(assault="shotgun", heavy="cannon", sharpshooter="sniper", medic="rifle", trooper="rifle", raider="shotgun", gunner="cannon", captain="rifle")
+CLASSES = ["assault", "heavy", "sharpshooter", "medic", "comms", "trooper", "raider", "gunner", "captain"]
+SIDE = {c: "p1" if i < 5 else "p2" for i, c in enumerate(CLASSES)}
+GUN_OF = dict(assault="shotgun", heavy="cannon", sharpshooter="sniper", medic="rifle", comms="rifle", trooper="rifle", raider="shotgun", gunner="cannon", captain="rifle")
 
 
 def log(*a):

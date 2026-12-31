@@ -6,7 +6,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 TINT = {"p1": dict(trim=(0.62,0.70,0.78),suit=(0.10, 0.14, 0.19), armour=(0.38, 0.50, 0.62), lamp=(0.15, 0.6, 1.0), visor=(0.01, 0.05, 0.10)), "p2": dict(trim=(0.75,0.22,0.03),suit=(0.035, 0.030, 0.030), armour=(0.12, 0.11, 0.115), lamp=(1.0, 0.28, 0.04), visor=(0.05, 0.02, 0.01))}
-ACC = dict(assault=(0.72, 0.06, 0.04), heavy=(0.85, 0.45, 0.04), sharpshooter=(0.32, 0.15, 0.85), medic=(0.85, 0.88, 0.92), trooper=(0.75, 0.22, 0.03), raider=(0.42, 0.02, 0.025), gunner=(0.75, 0.22, 0.03), captain=(0.9, 0.55, 0.12))
+ACC = dict(assault=(0.72, 0.06, 0.04), heavy=(0.85, 0.45, 0.04), sharpshooter=(0.32, 0.15, 0.85), medic=(0.85, 0.88, 0.92), comms=(0.05, 0.55, 0.32), trooper=(0.75, 0.22, 0.03), raider=(0.42, 0.02, 0.025), gunner=(0.75, 0.22, 0.03), captain=(0.9, 0.55, 0.12))
 
 
 def setup(w, h, samples=20):
@@ -99,17 +99,17 @@ def run(out, arm, sets, gset, clips, classes, side, gun_of, only, mats):
     if not only or "lineup" in only:
         for tag, yaw in (("front", 0.45), ("back", math.pi + 0.45)):
             for i, c in enumerate(classes):
-                dressed(arm, sets, gset, c, side[c], gun_of[c], mats, Vector(((i % 4 - 1.5) * 1.25, 0 if i < 4 else 0, 0 if i < 4 else 50)), yaw)
+                dressed(arm, sets, gset, c, side[c], gun_of[c], mats, Vector((((i if i < 5 else i - 5) - (2 if i < 5 else 1.5)) * 1.1, 0, 0 if i < 5 else 50)), yaw)
             for row, z in ((0, 0), (1, 50)):
                 fl = bpy.data.objects["floor"]; fl.location.z = z
                 aim(cam, (0, 0, z + 0.98), (0, -6.2, z + 1.5), 42); sc.render.resolution_y = 760; shot(f"{tag}_{row}")
             clear()
         bpy.data.objects["floor"].location.z = 0
     if "close" in only:
-        for name, clip, cs in (("p1", "idle", classes[:4]), ("p2", "idle", classes[4:]), ("aim1", "aim", classes[:4]), ("aim2", "aim", classes[4:])):
+        for name, clip, cs in (("p1", "idle", classes[:5]), ("p2", "idle", classes[5:]), ("aim1", "aim", classes[:5]), ("aim2", "aim", classes[5:])):
             pose(clip, 0)
             for i, c in enumerate(cs):
-                dressed(arm, sets, gset, c, side[c], gun_of[c], mats, Vector(((i - 1.5) * 0.95, 0, 0)), 0.3 if clip == "idle" else math.pi - 0.35)
+                dressed(arm, sets, gset, c, side[c], gun_of[c], mats, Vector(((i - (len(cs) - 1) / 2) * 0.85, 0, 0)), 0.3 if clip == "idle" else math.pi - 0.35)
             sc.render.resolution_y = 1000
             aim(cam, (0, 0, 1.12), (0, -4.4, 1.7), 45); shot(f"close_{name}")
             clear()

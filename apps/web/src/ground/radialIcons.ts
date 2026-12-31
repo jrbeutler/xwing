@@ -13,6 +13,7 @@ const ICONS = {
   suppress: '<path d="M3 6h10M3 12h13M3 18h10M16 4l3 2-3 2M19 10l3 2-3 2M16 16l3 2-3 2"/>',
   grenade: '<circle cx="11" cy="15" r="6"/><path d="M9 6h4v3H9zM13 7l5-2 2 5M8 15h6"/>',
   rocket: '<path d="M14 4c3-2 6-1 6-1s1 3-1 6l-7 7-5-5zM8 13l-4 1 3-5h4M11 16l-1 4 5-3v-4M6 18l-3 3"/>',
+  strike: '<path d="M12 2l2 6 7 4v2l-7-1-1 4 2 2H9l2-2-1-4-7 1v-2l7-4z"/><path d="M5 22h14"/>',
   heal: '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
   plant: '<path d="M3 11h18v9H3zM7 11V8h7M17 3v3M21 5l-2 2M13 4l1.5 2"/><circle cx="12" cy="15.5" r="2.2"/>',
   carry: '<circle cx="9" cy="5" r="2.5"/><path d="M9 8v7l-3 6M9 15l3 6M9 11l6-2M13 5h8M15 9l5 2"/>',

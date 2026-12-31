@@ -68,7 +68,7 @@ export function openShipyard(o: { get(): War; keep(w: War): void }) {
       <p class="meta">Hull ${d.hull} · command ${d.command} · squadrons ${d.squadron} · ${slotsOf(t).length} upgrade slots</p>
       <button class="ix-btn" data-act="build-${t}" ${c === null || c > w.supplies ? 'disabled' : ''}>Build · ${b.cost} supplies · ${b.turns} turns</button></div>`; }).join('')}
     <p class="hint">Orders can be sent from anywhere. A new ship starts its own fleet at Haven, or joins a spare one there. You can have ${W.MAX_FLEETS} fleets of up to ${W.MAX_SHIPS} ships: arrange them on the star map.</p>`;
-  /** Fighters for fleet battles, and troops for landings: squadrons join a fleet at Haven, troops the main fleet there. */
+  /** Fighters for fleet battles, and companies to hold worlds: squadrons join a fleet at Haven, troops the main fleet there. */
   const recruitPanel = (w: War) => {
     const item = (p: W.Purchase, act: string, name: string, text: string) => { const c = W.price(w, p); return `<li><button class="choice" data-act="${act}" ${c === null || c > w.supplies ? 'disabled' : ''}><b>${name}${c === null ? '' : ` · ${c} supplies`}</b><span>${text}</span></button></li>`; };
     const to = W.recruits(w), docked = W.fleetsAt(w, 'haven').length > 0;
@@ -76,7 +76,7 @@ export function openShipyard(o: { get(): War; keep(w: War): void }) {
       ${w.attack ? '<p class="war-warn">Recruiting waits until the raiders are answered.</p>' : docked ? '' : '<p class="war-warn">No fleet is at Haven. Bring one home to take anyone aboard.</p>'}
       <h3>Squadrons</h3><p class="hint">They fly with a fleet in its battles.${to ? ` New ones join ${W.fleetName(to.id)}.` : docked ? ' The fleets here have all they can carry.' : ''}</p>
       <ul class="war-stores">${Object.values(SQUADRONS).filter((q) => q.faction === 'coalition').map((q) => item({ kind: 'squadron', typeId: q.id }, `squadron-${q.id}`, q.name, `Hull ${q.hull} · speed ${q.speed} · ${w.fleets.flatMap((f) => f.squadrons).filter((x) => x === q.id).length} in your fleets`)).join('')}</ul>
-      <h3>Troops</h3><ul class="war-stores">${item({ kind: 'troops' }, 'troops', 'Company', 'Companies land to take a system, and raid way stations. They travel with the main fleet, so it has to be at Haven.')}</ul>`;
+      <h3>Companies</h3><ul class="war-stores">${item({ kind: 'troops' }, 'troops', 'Company', 'A company stays to hold each world you take. They travel with the main fleet, so it has to be at Haven.')}</ul>`;
   };
   const slipPanel = (w: War, i: number) => { const b = w.yard[i], left = b.ready - w.turn; return `<h2>${FLEET_SHIPS[b.typeId].name}</h2><p class="lead">Under construction</p>
     <p>${left > 0 ? `Ready on turn ${b.ready}: ${left} turn${left === 1 ? '' : 's'} to go.` : 'Finished, but no fleet has room for it. Make room in one at Haven.'}</p><p class="hint">It can be refitted as soon as it is finished.</p>`; };

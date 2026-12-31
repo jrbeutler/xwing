@@ -980,6 +980,7 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   display: grid; place-items: center; font-size: 11px; line-height: 1; color: #fff; background: #d33d3d; box-shadow: 0 0 0 1px #0a0f1c; }
 .portrait.captured::after { content: '⛓'; position: absolute; right: 2px; bottom: 2px; font-size: 12px; line-height: 1; }
 /* A pilot row with a face: the face on the left, the rest beside it. */
+.crew-tabs { display: flex; gap: 4px; margin: 14px 0 10px; } .crew-tabs button { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; } .crew-tabs [aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(90, 200, 255, .12); }
 .pilot-row.has-face { flex-direction: row; align-items: flex-start; gap: 12px; }
 .pilot-row.has-face.unfit { opacity: .75; }
 .pilot-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1110,6 +1111,14 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-shop button:disabled { opacity: .45; }
 .war-level.a0 b { color: var(--accent); } .war-level.a2 b { color: #ffd166; } .war-level.a3 b { color: #ff7a7a; }
 .war-warn { color: #ffb36b; }
+.war-stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.war-stages > li { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 12px; background: #111a25; border: 1px solid #223040; border-radius: 10px; }
+.war-stages > li > i { width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid #57c7ff; border-radius: 50%; color: #8fd4ff; font: 700 14px Oxanium, system-ui, sans-serif; }
+.war-stages > li.done { border-color: #2f6d58; } .war-stages > li.done > i { border-color: #7cf0c5; color: #7cf0c5; }
+.war-stages > li > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; } .war-stages p { margin: 0; }
+.war-squad .war-pick { display: flex; align-items: center; gap: 8px; text-align: left; } .war-squad .war-pick small { display: block; } .war-squad .war-pick:disabled { opacity: .45; cursor: default; }
+.war-units small.war-warn, .war-pick small.war-warn { color: #ffb36b; }
+.war-endturn .go { flex: none; white-space: nowrap; }
 .war-news, .war-log { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; } .war-log { padding: 0; } .war-log small { color: #8c98aa; margin-right: 4px; }
 .war-screen .good, .ix-panel .good { color: #7cf0c5; } .war-screen .bad { color: #ff9a9a; }
 .war-end { font-size: 26px !important; } .war-end.won { color: var(--accent); } .war-end.lost { color: #ff7a7a; }

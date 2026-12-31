@@ -405,6 +405,24 @@ def kits(w, helms):
     m += [box("dark", "head", (0.030, 0.050, 0.034), H1.at(82, 0.055, 0.018), Matrix.Rotation(D(-10), 3, "Z"), bevel=0.006), tube("lamp", "head", H1.at(76, 0.055, 0.016) + V3((0.004, -0.012, 0)), H1.at(76, 0.055, 0.016) + V3((0.004, -0.020, 0)), 0.012, n=10),
           w.on(w.thigh, 0.44, 60, 0.03, "accent", "thigh_l", (0.09, 0.12, 0.045), bevel=0.012), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.045, 0.014, 0.004), bevel=0.001), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.014, 0.045, 0.0044), bevel=0.001)]
     k["medic"] = m
+    # Comms specialist: a tall radio set with a whip antenna and a folded dish, a handset on its cord, a headset and boom mike.
+    pad = pauldron(w, "accent", 1.0, 2, trim="armour")
+    sz = (0.27, 0.115, 0.36)
+    b, at = pack(w, sz, -0.115)
+    yb = yback(at, sz)
+    q = pad + mirrored(pad) + [b, box("armour", S, (0.225, 0.022, 0.20), V3((0, yb + 0.006, at.z - 0.055)), bevel=0.008), box("accent", S, (0.275, 0.12, 0.034), at + V3((0, 0.001, 0.135)), bevel=0.008),
+          box("lamp", S, (0.105, 0.006, 0.045), V3((-0.035, yb + 0.018, at.z - 0.005)), bevel=0.002)]
+    for i in range(3):
+        q.append(tube("steel", S, V3((-0.07 + 0.07 * i, yb + 0.012, at.z - 0.10)), V3((-0.07 + 0.07 * i, yb + 0.030, at.z - 0.10)), 0.016, 0.014, n=12, bevel=0.002))
+    an = at + V3((0.105, 0.01, 0.17))
+    q += [tube("steel", S, an, an + V3((0, 0.006, 0.12)), 0.014, 0.011, n=10), tube("accent", S, an + V3((0, 0.006, 0.115)), an + V3((0, 0.010, 0.15)), 0.016, n=10), tube("dark", S, an + V3((0, 0.010, 0.14)), an + V3((0.0, 0.07, 0.82)), 0.0060, 0.0035, n=6, bevel=0), tube("lamp", S, an + V3((0, 0.070, 0.815)), an + V3((0, 0.072, 0.845)), 0.011, n=8)]
+    ds = at + V3((-0.085, 0.015, 0.235))
+    q += [tube("steel", S, at + V3((-0.085, 0.01, 0.16)), ds, 0.012, n=8), tube("armour", S, ds, ds + V3((-0.012, 0.045, 0.022)), 0.022, 0.082, n=20, bevel=0.003, hollow=0.9), tube("lamp", S, ds + V3((-0.004, 0.02, 0.01)), ds + V3((-0.014, 0.062, 0.030)), 0.007, n=8)]
+    hs = w.torso.at(w.tz(w.sh.z - 0.13), 40, 0.045)
+    q += [box("dark", S, (0.035, 0.030, 0.115), hs, bevel=0.010), hose("dark", S, [at + V3((0.13, 0.0, -0.06)), w.torso.at(w.tz(w.sh.z - 0.22), 100, 0.045), w.torso.at(w.tz(w.sh.z - 0.24), 62, 0.045), hs + V3((0, 0, -0.055))], 0.008, n=6, steps=12)]
+    ear = H1.at(84, 0.030, 0.016)
+    q += [tube("accent", "head", ear - V3((0.012, 0, 0)), ear + V3((0.020, 0, 0)), 0.040, 0.036, n=16, bevel=0.004), hose("dark", "head", [ear + V3((0.004, -0.02, -0.02)), H1.at(58, -0.045, 0.035), H1.at(26, -0.070, 0.030)], 0.0055, n=6, steps=8), box("lamp", "head", (0.018, 0.012, 0.012), H1.at(24, -0.070, 0.032), bevel=0.003)]
+    k["comms"] = q
     # Trooper: plain angular shoulders, a low radio pack.
     pad = pauldron(w, "armour", 1.02, 2, flare=0.2, trim="accent", square=0.6)
     sz = (0.23, 0.08, 0.22)

@@ -1,8 +1,8 @@
 // A tactical ground mission on a grid of tiles (x to the right, y away from the player). The whole state is plain data.
 export type Side = 'p1' | 'p2';
 export interface Tile { x: number; y: number }
-export type ClassId = 'assault' | 'heavy' | 'sharpshooter' | 'medic' | 'trooper' | 'raider' | 'gunner' | 'captain';
-export type AbilityId = 'shoot' | 'sidearm' | 'overwatch' | 'hunker' | 'rungun' | 'suppress' | 'grenade' | 'rocket' | 'heal' | 'revive' | 'carry' | 'plant' | 'evac';
+export type ClassId = 'assault' | 'heavy' | 'sharpshooter' | 'medic' | 'comms' | 'trooper' | 'raider' | 'gunner' | 'captain';
+export type AbilityId = 'shoot' | 'sidearm' | 'overwatch' | 'hunker' | 'rungun' | 'suppress' | 'grenade' | 'rocket' | 'strike' | 'heal' | 'revive' | 'carry' | 'plant' | 'evac';
 /** What a soldier can do without being told to. `PERKS` says what each does. */
 export type PerkId = 'momentum' | 'covering' | 'rally' | 'finisher';
 export interface Weapon { name: string; min: number; max: number; crit: number; /** Actions to fire it, and what it adds to aim. */ cost: number; aim: number; range: number; /** Change to the hit chance at a distance in tiles. */ kind: 'rifle' | 'shotgun' | 'cannon' | 'sniper' | 'pistol' }
@@ -22,11 +22,13 @@ export interface Unit {
   status: 'up' | 'down' | 'dead' | 'carried' | 'out'; /** Turns of yours left to revive them, once down. */ bleed: number; carrying: string | null;
   /** Enemies start in groups that don't know you're there. */
   pod: number; awake: boolean; kills: number;
+  /** Times they have gone down since the hospital last treated them. The third is the end of them. */
+  downs: number;
 }
 export type GroundCommand =
   | { type: 'move'; unit: string; to: Tile }
   | { type: 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry'; unit: string; target: string }
-  | { type: 'grenade' | 'rocket'; unit: string; at: Tile }
+  | { type: 'grenade' | 'rocket' | 'strike'; unit: string; at: Tile }
   | { type: 'overwatch' | 'hunker' | 'rungun' | 'plant' | 'evac'; unit: string }
   | { type: 'endTurn' };
 export type GroundEvent = (
@@ -34,20 +36,31 @@ export type GroundEvent = (
   | { type: 'move'; id: string; path: Tile[]; scamper?: boolean }
   | { type: 'spotted'; ids: string[]; by: string }
   | { type: 'shot'; id: string; target: string; how: 'shot' | 'sidearm' | 'overwatch' | 'suppress' | 'finish' | 'cover'; chance: number; hit: boolean; crit: boolean; damage: number; /** The line it takes: where each stands or leans out to. */ from: Tile; to: Tile }
-  | { type: 'blast'; id: string; at: Tile; how: 'grenade' | 'rocket'; hits: { id: string; damage: number }[]; broken: string[] }
+  | { type: 'blast'; id: string; at: Tile; how: 'grenade' | 'rocket' | 'strike'; hits: { id: string; damage: number }[]; broken: string[] }
   | { type: 'fell'; id: string; dead: boolean }
   | { type: 'healed'; id: string; target: string; hp: number; revived: boolean }
   | { type: 'did'; id: string; what: AbilityId; target?: string }
   | { type: 'bleeding'; id: string; left: number }
   | { type: 'perk'; id: string; what: PerkId }
   | { type: 'planted'; id: string }
+  /** An air strike is on its way: it lands when the turn ends. */
+  | { type: 'called'; id: string; at: Tile }
+  /** Nobody was left in the command center to hold it. */
+  | { type: 'holdLost' }
   | { type: 'reinforced'; ids: string[] }
-  | { type: 'warned'; what: 'reinforcements' | 'blowing' ; rounds: number }
+  | { type: 'warned'; what: 'reinforcements' | 'blowing' | 'holding'; rounds: number }
   | { type: 'over'; won: boolean; why: string }
 ) & { /** The units just after it happened. */ units: Unit[] };
+/** sabotage: set a charge on the reactor and get out. capital: take the command center and hold it. */
+export type Goal = 'sabotage' | 'capital';
+/** How a mission ended for each soldier, in the order they were sent. `downs` counts those since they were last treated. */
+export interface GroundReport { won: boolean; rounds: number; soldiers: { home: boolean; kills: number; downs: number }[] }
 export interface GroundState {
+  goal: Goal;
+  /** Air strikes left to call, and those called this turn. */
+  strikes: number; incoming: { by: string; at: Tile }[];
   rng: number; map: GroundMap; pieces: Piece[]; units: Unit[]; turn: Side; round: number;
-  /** Rounds left before the reactor goes up, once the charge is set. */
+  /** Rounds left before the reactor goes up once the charge is set, or to hold the command center once it is taken. */
   fuse: number | null; over: { won: boolean; why: string } | null;
   /** What the last command did. */
   log: GroundEvent[];

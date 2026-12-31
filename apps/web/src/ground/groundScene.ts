@@ -6,14 +6,14 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { CLASSES, same, type GroundMap, type Tile, type Unit } from '@xw/ground';
+import { CLASSES, same, STRIKE, WOMEN, type GroundMap, type Tile, type Unit } from '@xw/ground';
 import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
 import { T, buildField, buildSetting, place, tileAt } from './battlefield';
 import { Trooper, type Pose } from './trooper';
 import { gunParts, releaseSoldiers, soldiers } from './soldierAsset';
-import { glowTexture, hot } from '../visuals';
+import { buildShip, glowTexture, hot } from '../visuals';
 
 const ZERO = new THREE.Vector3();
 /** The sides of a tile in the order `cover` lists them: east, west, north (away from the player's edge), south. */
@@ -25,7 +25,7 @@ const START = 0.22, STOP = 0.26;
 /** The reactor charge's light, on and off. */
 const LIVE = hot(0xff3b2a, 3), OFF = new THREE.Color(0x3a0806);
 /** Who is a woman: the named soldiers, and some of the enemy. */
-const woman = (u: Unit) => u.side === 'p1' ? /^(Mara|Isk|Wen)\b/.test(u.name) : [...u.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 5 < 2;
+const woman = (u: Unit) => u.side === 'p1' ? WOMEN.includes(u.name.split(' ')[0]) : [...u.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 5 < 2;
 const TEAM: Record<string, number> = { p1: 0x57c7ff, p2: 0xff9f43 };
 /** `at`: the middle of their tile. `face`: the way to turn. The body eases after both: `yaw`, and `off` from the middle, toward
  *  what they hide behind or out past its corner to fire. */
@@ -60,6 +60,8 @@ export class GroundScene {
   private fx = new THREE.Group();
   private reach = new THREE.Group();
   private plan = new THREE.Group();
+  /** Where air strikes are due. */
+  private marks = new THREE.Group();
   private ring: THREE.Mesh;
   private evac: THREE.Mesh;
   private evacTag: CSS2DObject;
@@ -81,7 +83,7 @@ export class GroundScene {
   /** Units a tap can choose now; a tap by any other means the tile there. */
   choices = new Set<string>();
 
-  constructor(private host: HTMLElement, private map: GroundMap) {
+  constructor(private host: HTMLElement, private map: GroundMap, private goal = 'Reactor') {
     const { renderer, scene, camera } = this;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -108,7 +110,7 @@ export class GroundScene {
     this.field = field;
     this.pieces = pieces;
     for (const [id, o] of pieces) this.boxes.set(id, new THREE.Box3().setFromObject(o));
-    scene.add(sun, fill, sky, field, this.reach, this.plan, this.fx);
+    scene.add(sun, fill, sky, field, this.reach, this.plan, this.marks, this.fx);
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffffff, 0, 14, 1.6); this.lights.push(l); scene.add(l); }
     this.shots = new ShotFx(this.fx, (ms, f) => this.tween(ms, f), (at, color, peak, ms) => {
       const l = this.lights[this.lightAt++ % 3];
@@ -127,7 +129,7 @@ export class GroundScene {
     this.evac.position.copy(place(map, { x: (e0.x + e1.x) / 2, y: (e0.y + e1.y) / 2 }, 0.07));
     const mark = (cls: string, text: string, at: THREE.Vector3) => { const el = document.createElement('div'); el.className = `xgoal ${cls}`; el.textContent = text; const o = new CSS2DObject(el); o.position.copy(at); scene.add(o); return o; };
     this.evacTag = mark('evac', 'Way out', this.evac.position.clone().setY(1.5));
-    this.goalTag = mark('', 'Reactor', place(map, map.reactor, 3.6));
+    this.goalTag = mark('', this.goal, place(map, map.reactor, 3.6));
     scene.add(dim, this.ring, this.evac);
 
     this.controls = new TableControls(camera, renderer.domElement, host);
@@ -418,6 +420,42 @@ export class GroundScene {
     v.aimFor = 0.5;
     await this.tween(550);
   }
+  /** The squares a strike covers. */
+  private square(at: Tile, c: number, fill: number) {
+    const p = place(this.map, at), n = (STRIKE.reach * 2 + 1) * T, g = new THREE.Group(), k = 0.09;
+    const base = this.flat(new THREE.PlaneGeometry(n, n), c, fill); base.position.copy(p).setY(0.1); g.add(base);
+    for (const [x, z, w, h] of [[0, n / 2, n, k], [0, -n / 2, n, k], [n / 2, 0, k, n], [-n / 2, 0, k, n]]) { const e = this.flat(new THREE.PlaneGeometry(w, h), c, 1); e.position.copy(p).add(new THREE.Vector3(x, 0, z)).setY(0.11); g.add(e); }
+    return g;
+  }
+  showStrike(at: Tile | null, ok = true) { this.wipe(this.plan); if (at) this.plan.add(this.square(at, ok ? 0xff5a3a : 0x8a94a8, 0.28)); }
+  /** Keep the places already marked in view until the fighters come. */
+  marked(all: Tile[]) {
+    this.wipe(this.marks);
+    for (const at of all) { const el = document.createElement('div'), o = new CSS2DObject(el); el.className = 'xgoal strike'; el.textContent = 'Air strike'; o.position.copy(place(this.map, at, 0.6)); this.marks.add(this.square(at, 0xff5a3a, 0.16), o); }
+  }
+  /** The fighters come in low from behind the camera, fire on the place, and climb away over it. */
+  async strike(at: Tile, hulls: string[], broken: string[]) {
+    const end = place(this.map, at, 0), ahead = end.clone().sub(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5), side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+    const planes = hulls.slice(0, 3).map((h, i) => {
+      const { model, engines } = buildShip(h, 0x57c7ff, 'blue'), size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()), g = new THREE.Group();
+      model.scale.setScalar(6.5 / Math.max(size.x, 1)); model.traverse((o) => { o.castShadow = (o as THREE.Mesh).isMesh; }); g.add(model); this.scene.add(g);
+      return { g, engines, wide: [0, 5.5, -5.5][i], late: [0, 0.05, 0.09][i] };
+    });
+    // Level over the target at the middle of the run.
+    const path = (t: number, wide: number) => { const u = t * 2 - 1; return end.clone().addScaledVector(ahead, u * 62).addScaledVector(side, wide * (1 + u * u * 0.6)).setY(6.5 + 15 * u * u); };
+    const run = this.tween(2600, (t) => { for (const p of planes) { const k = t - p.late, a = path(k, p.wide), b = path(k + 0.01, p.wide); p.g.position.copy(a); p.g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), b.sub(a).normalize()); for (const e of p.engines) e.material.opacity = 0.75 + Math.random() * 0.25; } });
+    await this.tween(780);
+    const spots = Array.from({ length: 12 }, (_, i) => end.clone().add(new THREE.Vector3(((i % 3) - 1) * T, 0.2, ((Math.floor(i / 3) % 3) - 1) * T)).add(new THREE.Vector3((Math.random() - 0.5) * T, 0, (Math.random() - 0.5) * T)));
+    const guns = planes.map((p) => (s?: number) => p.g.position.clone().addScaledVector(side, (s ?? 0) * 0.9));
+    await Promise.all(spots.map(async (to, i) => { await this.tween(i * 38); return this.shots.shot(i % 4 === 3 ? 'missile' : 'laser', guns[i % guns.length], to, 0x7fd8ff, true, i); }));
+    this.marked([]);
+    for (const id of broken) this.shatter(id);
+    for (const o of this.views.values()) if (o.shown && o.at.distanceTo(end) < (STRIKE.reach + 2) * T) o.man.flinch();
+    void this.shots.shockwaveAt(end.clone().setY(0.3), 0xffa050, 3.2);
+    await Promise.all([[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(async ([x, z], i) => { await this.tween(i * 70); void this.shots.fireballAt(end.clone().add(new THREE.Vector3(x * T, 0.7, z * T)), 1.7); }));
+    void run.then(() => { for (const p of planes) p.g.removeFromParent(); });
+    await this.tween(650);
+  }
   /** A piece of cover comes apart. */
   private shatter(id: string) {
     const o = this.pieces.get(id);
@@ -539,6 +577,9 @@ export class GroundScene {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!seen.has(y * 100 + x)) c.fillRect(x, h - 1 - y, 1, 1);
     t.needsUpdate = true;
   }
+  /** Taken, a command center stays the place to be: its label counts down, and there is no way out to run for. */
+  hold(rounds: number | null) { this.goalTag.element.textContent = rounds === null ? this.goal : `Hold it: ${rounds}`; this.goalTag.element.classList.toggle('held', rounds !== null); if (rounds === null) this.blink = null; }
+  showExit(on: boolean) { this.evac.visible = this.evacTag.visible = on; }
   goals(charge: boolean) { this.goalTag.visible = !charge; this.evacTag.element.classList.toggle('on', charge); (this.evac.material as THREE.MeshBasicMaterial).opacity = charge ? 0.32 : 0.12; }
   private wipe(g: THREE.Group) { g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); const k = m.material as THREE.MeshBasicMaterial; k.map?.dispose(); k.dispose(); } }); for (const c of [...g.children]) { if (c instanceof CSS2DObject) c.element.remove(); g.remove(c); } }
   /** Where a soldier can go: the tiles one action reaches, then those that take two, and so on, each band in its colour. */
@@ -603,7 +644,7 @@ export class GroundScene {
   dispose() {
     this.running = false;
     this.unwatch();
-    this.wipe(this.reach); this.wipe(this.plan);
+    this.wipe(this.reach); this.wipe(this.plan); this.wipe(this.marks);
     for (const v of this.views.values()) v.man.dispose();
     releaseSoldiers();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry.dispose(); });

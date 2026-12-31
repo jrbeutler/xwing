@@ -17,6 +17,7 @@ export const CLASSES: Record<ClassId, UnitClass> = {
   heavy: { id: 'heavy', name: 'Heavy', blurb: 'Pins enemies down, and blows their cover away.', hp: 9, aim: 68, move: 5, weapon: W.cannon, abilities: ['shoot', 'overwatch', 'suppress', 'rocket', 'grenade', 'hunker'], perks: ['covering'], uses: { rocket: 1, grenade: 1 } },
   sharpshooter: { id: 'sharpshooter', name: 'Sharpshooter', blurb: 'Rarely misses, and finishes off anyone in sight who is badly hurt.', hp: 6, aim: 80, move: 6, weapon: W.sniper, abilities: ['shoot', 'sidearm', 'overwatch', 'grenade', 'hunker'], perks: ['finisher'], uses: { grenade: 1 } },
   medic: { id: 'medic', name: 'Medic', blurb: 'Carries stim packs to heal the team.', hp: 7, aim: 68, move: 6, weapon: W.carbine, abilities: ['shoot', 'overwatch', 'heal', 'grenade', 'hunker'], perks: ['rally'], uses: { heal: 3, grenade: 1 } },
+  comms: { id: 'comms', name: 'Comms specialist', blurb: 'A steady rifle, and the one who can call the fighters down.', hp: 7, aim: 70, move: 6, weapon: W.rifle, abilities: ['shoot', 'overwatch', 'strike', 'grenade', 'hunker'], perks: [], uses: { grenade: 1 } },
   trooper: { id: 'trooper', name: 'Trooper', blurb: 'Syndicate line soldier.', hp: 4, aim: 51, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'hunker'], perks: [], uses: {} },
   raider: { id: 'raider', name: 'Raider', blurb: 'Rushes your flanks with a scatter blaster.', hp: 5, aim: 53, move: 8, weapon: W.scatter, abilities: ['shoot', 'overwatch'], perks: [], uses: {} },
   gunner: { id: 'gunner', name: 'Gunner', blurb: 'Pins your soldiers down.', hp: 6, aim: 49, move: 5, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'suppress'], perks: [], uses: {} },
@@ -25,6 +26,12 @@ export const CLASSES: Record<ClassId, UnitClass> = {
 export const SIGHT = 15;
 export const THROW = 8;
 export const BLAST = { grenade: { radius: 1.5, damage: 3 }, rocket: { radius: 2.3, damage: 6 } } as const;
+/** An air strike hits this many tiles each way from the one marked: 3 by 3. */
+export const STRIKE = { reach: 1, damage: 4 } as const;
+/** Going down this often without treatment is death. */
+export const MAX_DOWNS = 3;
+/** Rounds to hold the command center, and how near to it counts. */
+export const HOLD = 3, HOLD_REACH = 4;
 export const HEAL = 4;
 export const HEAL_RANGE = 1.5;
 /** Special abilities that work by themselves. */
@@ -46,6 +53,15 @@ export const COVER = { half: 25, full: 45 } as const;
 export const TEAM: { cls: ClassId; name: string }[] = [
   { cls: 'assault', name: 'Mara Quill' }, { cls: 'heavy', name: 'Bran Okoro' }, { cls: 'sharpshooter', name: 'Isk Tavian' }, { cls: 'medic', name: 'Wen Sollis' },
 ];
+
+/** Everyone a quick battle can be fought with: one of each role. */
+export const SQUAD: { cls: ClassId; name: string }[] = [...TEAM, { cls: 'comms', name: 'Dael Orin' }];
+export const SQUAD_SIZE = 4;
+/** First names given to women, so the view can give them the right body. */
+export const WOMEN = ['Mara', 'Isk', 'Wen', 'Juno', 'Tessa', 'Rhea', 'Noor', 'Ilse', 'Suri'];
+
+/** The roles a player can send, in the order offered. */
+export const ROLES: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'comms'];
 
 /** What each kind of piece does: high ones are full cover and block sight, soft ones are destroyed by explosives. */
 export const LOOKS: Record<Look, { high: boolean; soft: boolean }> = (() => {

@@ -3,11 +3,11 @@ import { blocked, CLASSES, costOf, targetsOf, type AbilityId, type GroundState, 
 import type { IconId } from './radialIcons';
 
 export type Aimed = 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry';
-export type Thrown = 'grenade' | 'rocket';
+export type Thrown = 'grenade' | 'rocket' | 'strike';
 export const AIMED: AbilityId[] = ['shoot', 'sidearm', 'suppress', 'heal', 'revive', 'carry'];
 /** Aimed at comrades. */
 export const FRIENDLY: AbilityId[] = ['heal', 'revive', 'carry'];
-export const THROWN: AbilityId[] = ['grenade', 'rocket'];
+export const THROWN: AbilityId[] = ['grenade', 'rocket', 'strike'];
 
 /** A new ability needs only a line here. `key` is its letter on a keyboard (1-4 pick soldiers). */
 export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; about: string; key: string }> = {
@@ -21,6 +21,7 @@ export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; abo
   suppress: { name: 'Suppress', icon: 'suppress', key: 'u', about: 'Ends the turn. The target aims worse (−30), and is shot at if it moves.' },
   grenade: { name: 'Grenade', icon: 'grenade', key: 'g', about: 'One action. Never misses. Hurts everyone near, and destroys soft cover.' },
   rocket: { name: 'Rocket', icon: 'rocket', key: 't', about: 'One action. A big blast at long range. Never misses.' },
+  strike: { name: 'Air strike', icon: 'strike', key: 'i', about: 'One action. Marks a 3 by 3 area in sight. The fighters hit it when the turn ends, friends included.' },
   heal: { name: 'Stim pack', icon: 'heal', key: 'e', about: 'Give 4 health back, to themselves or a soldier beside them. One action.' },
   plant: { name: 'Set charge', icon: 'plant', key: 'c', about: 'Set the charge on the reactor, then get out.' },
   carry: { name: 'Carry', icon: 'carry', key: 'y', about: 'Pick up the downed soldier beside them.' },
@@ -49,7 +50,7 @@ export function ringItems(s: GroundState, u: Unit): Item[] {
     return {
       ...info, id, count, hot: SITUATIONAL.includes(id), name: gun ? c.weapon.name : info.name, icon: gun ? c.weapon.kind : info.icon,
       why: no ?? (count === 0 ? (id === 'heal' ? 'Nobody hurt beside them' : 'No enemy in sight') : null),
-      left: gun ? `${costOf(u, id)} ${costOf(u, id) > 1 ? 'actions' : 'action'}` : id in u.uses ? `×${u.uses[id] ?? 0}` : id === 'rungun' && u.cooldown ? `${u.cooldown} rds` : '',
+      left: gun ? `${costOf(u, id)} ${costOf(u, id) > 1 ? 'actions' : 'action'}` : id in u.uses ? `×${u.uses[id] ?? 0}` : id === 'strike' ? `×${s.strikes}` : id === 'rungun' && u.cooldown ? `${u.cooldown} rds` : '',
     };
   };
   const move: Item = { ...ITEMS.move, id: 'move', why: u.ap < 1 ? 'No actions left' : null, left: '', count: null, hot: false };

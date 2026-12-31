@@ -1,9 +1,10 @@
 # War map (demo)
 
-A short war that joins the fleet and squadron games. It tests one question: is choosing what to attack, and how much
-to prepare, fun? It is separate from the campaign and saves under its own key (`xw-war`).
+A short war that joins the fleet, squadron and ground games. It is separate from the campaign and saves under its own key (`xw-war`).
+What comes next is in `docs/WAR_PLAN.md`.
 
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
+- `apps/web/src/war/soldiers.ts`: the soldiers, who goes by default, and what a mission does to them.
 - `apps/web/src/war/warUi.ts`: the panels (system, attack plan, pilots).
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
@@ -12,7 +13,7 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 ## Places
 - `apps/web/src/shell.ts`, `shell.css`: the command bar, the fade between places (`travel`), and the look every menu and panel shares.
   It runs along the top, or the bottom of a phone. The campaign's command ship uses it too (Missions, Hangar, Pilots, Med bay).
-- The war's places are Bridge, Map, Hangar, Pilots and Shipyard, switched by `goTo` in `warUi.ts`. A war opens on the bridge; a battle returns to the map.
+- The war's places are Bridge, Map, Hangar, Crew, Med bay and Shipyard, switched by `goTo` in `warUi.ts`. A war opens on the bridge; a battle returns to the map.
 - `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
   Hangar and Pilots are likewise one scene.
 - `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
@@ -22,32 +23,42 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 
 ## Rules
 - **Levels** (`LEVELS`, chosen when a war starts): Easy, Normal and Difficult differ in supplies, income, when the second raiding group
-  forms and when enemy ships are refitted. The simulated player won 77%, 57% and 43% of 400 wars each (half with spying and sabotage, half
-  without; margin about 5 points). Targets are 75, 55 and 40. Re-measure after changing any war rule. Wars saved before levels are Difficult.
+  forms and when enemy ships are refitted. The simulated player won 80%, 53% and 41% of 160 wars each (half with raids, spying and
+  sabotage, half without; margin about 8 points). Targets are 75, 55 and 40. Re-measure after changing any war rule.
 - Five systems. Take Blackreef by the end of turn 14 (`LAST_TURN`) to win. Losing Haven loses the war.
-- **Turns**: every fleet can move one system (`move`), and there is one big action (`acted`): an attack, a landing, a mission or a way
-  station raid. A fleet moves or attacks, not both. `endTurn` then moves the raiders. Spending supplies and arranging fleets take no time.
+- **Leaders** (`LEADERS`, `used`): the Admiral, the Ace and the General each give one order a turn: an attack, a squadron mission, a ground
+  mission. Every fleet can also move one system (`move`); a fleet moves or attacks, not both. `endTurn` then moves the raiders.
+  Spending supplies and arranging fleets take no time.
+- **Taking a world** takes three steps, each at least a turn after the last:
+  1. Space: win the fleet battle, or move in if nobody guards it. You hold its orbit (`holdsOrbit`) while a fleet stays there.
+  2. Skies (`skies`): the squadron destroys the air defenses. Losing orbit loses them. Won: 1 air strike; won without a loss: 2.
+  3. Capital (`groundFight`): up to four soldiers take the command center, on the map in `GROUND`. A company stays to hold the world.
+  Failing step 2 or 3 adds a company to the garrison. The garrison sets how many enemies the capital has (`extra`; 4 is usual).
+- **Blockade**: every `GROWTH` turns each enemy world gains a company, unless your fleet is in its orbit. A fleet over Blackreef also stops new raiders forming.
+- **Reactor raid**: once per world, before its skies are won. Winning leaves the air defenses a fighter short (`dark`).
+- **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. XP is counted but not spent yet.
+  They share the pilots' crew quarters and med bay (`Troops` on `Home` in `campaign.ts`). Portraits: `soldierFaces.ts`.
+- **Hospital**: three beds, shared with injured pilots. The third time a soldier goes down without treatment kills them; treatment takes a turn
+  for each time down and resets the count.
 - **Fleets** (`Fleet`): up to three, of up to five ships and four squadrons. They split, swap and merge where they meet (`transfer`, `merge`);
   joining ships that have moved uses up the fleet's move. Fleets next to the same target can attack together, up to five ships in all.
-  The command ship is with the main fleet (`main`): pilots, fighters and troops travel with it, so missions, raids and landings start
+  The command ship is with the main fleet (`main`): pilots, fighters and soldiers travel with it, so missions, raids and assaults start
   there. If that fleet is lost, the command ship gets away to the nearest other one.
 - **Alert** (Unaware, Normal, Warned, Fortified) sets the size of a system's defense and who places ships first.
   It settles back after two quiet turns.
 - **Intel** (`intelOf`): nothing is known of a system until you are next door (capital ships, number of squadrons, alert).
   A spy flight shows everything for four turns. The Relay tracks the raiders.
-- **Attack plan** (`Plan`): which ships and squadrons go, how many companies land, and the approach: straight in, a feint
-  (a ship left behind draws the raiders off and takes 1 damage) or a bombardment (+20% landing, you place first).
-  Win and the troops land by the odds shown; a failed landing costs a third of them.
-- **Missions** (each once per system, except the jailbreak): spy flight (reaches two systems; intel, +20% landing, they place
+- **Attack plan** (`Plan`): which ships and squadrons go, and the approach: straight in, a feint
+  (a ship left behind draws the raiders off and takes 1 damage) or a bombardment (win and the garrison loses a company, but you place first).
+- **Missions** (each once per system, except the jailbreak): spy flight (reaches two systems; intel, they place
   first), sabotage (the biggest ship starts at half hull), relay strike (raiders next door can't reinforce; alert falls),
   jailbreak (frees captured pilots). Failing, or leaving a pilot behind, raises the alert.
-- **Way station raid (troops):** settled by the odds shown until there is a ground game. Success adds 35% to the landing.
 - **Pilots:** the campaign's roster code, with the turn as its mission index. The Medevac flies every mission. Rescued pilots
   sit out a turn; captured ones are held at the system for five turns, and are freed by a jailbreak or by taking it.
   The player picks each mission's crew and ships (`Crew`), or takes the suggestion.
 - **Squadron leaders** (`leadersOf`): pilots lead squadrons in fleet battles, chosen in the attack plan (the best by default, and
   always in defense). They live aboard the command ship, so only where the main fleet fights, and not while resting. A leader adds
-  1 hull; an ace (initiative 4+, `ACE`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
+  1 hull; a veteran (initiative 4+, `VETERAN`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
   is destroyed, its leader is picked up and sits out a turn when the battle was won, and is captured when it wasn't (`leadersHome`).
 - **Ship bay** (`openWarDeck` in `campaign.ts`): the campaign's command ship, showing the war's squadron through the `Home` interface.
   Fit gear at the pads, spend experience in the crew quarters, and buy fighters and gear from the quartermaster (`FIGHTERS`, `GEAR`)
@@ -66,4 +77,4 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
   groups return after three turns. Attacks are answered one at a time. Fleets defend where they are; the squadron can defend
   another system, then rests a turn; Haven has a home guard, which turns out if fewer than three ships are there. A drawn battle goes to the defender.
 
-Not in the demo: story, and playable ground battles.
+Not in yet: story, chained missions, and promotions and gear for soldiers.

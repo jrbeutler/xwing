@@ -1,15 +1,24 @@
-// The war map demo's rules (docs/WAR.md): five systems, up to three fleets, one big action a turn. Pure: every
+// The war's rules (docs/WAR.md): five systems, up to three fleets, and three leaders with one order each a turn. Pure: every
 // function takes a War and returns a new one, and the RNG is one integer in it. The battles themselves are the
-// fleet and squadron games; this module says what each is fought with, and what its result changes.
+// fleet, squadron and ground games; this module says what each is fought with, and what its result changes.
 import { FLEET_SHIPS, SQUADRONS, type FleetSetup, type FleetState, COMMANDERS, FLEET_UPGRADES, refitProblem, shipHull, type FleetUpgradeSlot } from '@xw/fleet';
 import {
   applyGrant, applyReport, canFly, crewShips, defaultCrew, defaultShips, defend, gearCost, missionReport, newShip, nextFloat, recon, rescue, startingRoster, strike,
   withMedic, withReplacements, withReplacementShips, UPGRADES,
   type CampaignMission, type GameState, type PilotReport, type RosterPilot, type Squadron,
 } from '@xw/engine';
+import { canStrikeHere, CLASSES, MAPS, SQUAD_SIZE, type ClassId, type Goal, type GroundReport, type Recruit } from '@xw/ground';
+import { alive, applyGroundReport, BEDS, canFight, MAX_SOLDIERS, recruitSoldier, startingSoldiers, suggestSquad, type Soldier } from './soldiers';
 
 export type SystemId = 'haven' | 'relay' | 'depot' | 'gate' | 'blackreef';
 export type Side = 'you' | 'enemy';
+/** The three who give the orders, from the bridge: each has one a turn. */
+export type Leader = 'admiral' | 'ace' | 'general';
+export const LEADERS: Record<Leader, { name: string; orders: string }> = {
+  admiral: { name: 'Admiral', orders: 'attacks with the fleets' },
+  ace: { name: 'Ace', orders: 'flies the squadron\'s missions' },
+  general: { name: 'General', orders: 'sends the soldiers in' },
+};
 /** 0 unaware, 1 normal, 2 warned, 3 fortified. */
 export type Alert = 0 | 1 | 2 | 3;
 export const ALERT_NAME = ['Unaware', 'Normal', 'Warned', 'Fortified'] as const;
@@ -22,7 +31,7 @@ export const ALERT_TEXT = [
 
 export interface SystemDef { id: SystemId; name: string; role: string; gives: string; /** Supplies a turn while you hold it. */ pays?: number; x: number; y: number; links: SystemId[] }
 export const SYSTEMS: Record<SystemId, SystemDef> = {
-  haven: { id: 'haven', name: 'Haven', role: 'Home shipyard', gives: 'The shipyard. Cheap repairs, new squadrons and troops. If it falls, the war is lost.', x: 90, y: 200, links: ['relay', 'depot'] },
+  haven: { id: 'haven', name: 'Haven', role: 'Home shipyard', gives: 'The shipyard. Cheap repairs, new squadrons and recruits. If it falls, the war is lost.', x: 90, y: 200, links: ['relay', 'depot'] },
   relay: { id: 'relay', name: 'Orrin Relay', role: 'Listening post', gives: 'Shows where the raiders go next.', x: 270, y: 90, links: ['haven', 'gate'] },
   depot: { id: 'depot', name: 'Kessa Depot', role: 'Supply depot', gives: 'Their supply depot.', pays: 2, x: 270, y: 310, links: ['haven', 'gate'] },
   gate: { id: 'gate', name: 'Marrow Gate', role: 'Jump gate', gives: 'The only way to Blackreef.', pays: 1, x: 460, y: 200, links: ['relay', 'depot', 'blackreef'] },
@@ -38,8 +47,12 @@ export interface WarSystem {
   garrison: number;
   /** Prepared already: each only once per system. */
   struck: boolean; raided: boolean; spied: boolean; sabotaged: boolean;
-  /** Won by preparing: raiders next door can't come to help; the landing is easier. */
-  cut: boolean; foothold: boolean;
+  /** Won by preparing: raiders next door can't come to help; the air defenses have no power. */
+  cut: boolean; dark: boolean;
+  /** The turn your fleets last took its orbit. It is held as long as one of them stays there. */
+  orbitOn: number;
+  /** Its skies, held only while you hold its orbit: 0 not yours, 1 won, 2 won without a loss. And the turn they were won. */
+  skies: 0 | 1 | 2; skiesOn: number;
   /** Spies' reports are good through this turn: everything there is known, and they place their ships first. */
   intelUntil: number;
   /** The biggest ship there was crippled: it starts the battle at half hull. */
@@ -56,12 +69,15 @@ export interface Fleet { id: number; at: SystemId; ships: WarShip[]; squadrons: 
 export interface ShipRef { fleet: number; i: number }
 export interface Raiders { id: number; at: SystemId; next: SystemId | null; wait: number; ships: string[]; squadrons: string[] }
 export interface War {
-  v: 4; level: Level; rng: number; turn: number;
+  v: 5; level: Level; rng: number; turn: number;
   fleets: Fleet[];
   /** The fleet the command ship is with: the pilots, their fighters and the troops travel with it. */
   main: number;
-  /** This turn's one big action (an attack, a landing, a mission or a raid) is used. */
-  acted: boolean;
+  /** Which leaders have given their order this turn. */
+  used: Record<Leader, boolean>;
+  soldiers: Soldier[];
+  /** How many soldiers have ever joined. */
+  enlisted: number;
   troops: number; supplies: number;
   /** Ships being built at Haven. */
   yard: { typeId: string; ready: number }[];
@@ -114,7 +130,7 @@ const levelOf = (w: War) => LEVELS[w.level];
 /** What Haven can build: supplies, and turns on the slip. */
 export const BUILD: Record<string, { cost: number; turns: number }> = { lancer: { cost: 5, turns: 2 }, warden: { cost: 8, turns: 3 }, bastion: { cost: 13, turns: 4 } };
 export const SLIPS = 2;
-export const COST = { squadron: 2, troops: 2, repairHome: 1, repairAway: 2 };
+export const COST = { squadron: 2, troops: 2, soldier: 3, repairHome: 1, repairAway: 2 };
 /** What the quartermaster sells: fighters (supplies each), and gear at half its points. */
 export const FIGHTERS: Record<string, number> = { kestrel: 2, javelin: 2, anvil: 3 };
 export const MAX_FIGHTERS = 10;
@@ -140,28 +156,20 @@ function numbered(w: War): War {
   return w;
 }
 
-/** A saved war, brought up to date. Null if it can't be used. */
+/** A saved war. Null if it can't be used. */
 export function restoreWar(x: unknown): War | null {
   const w = x as { v: number } | null;
-  // Wars from before there were levels were fought at what is now Difficult.
-  if (w?.v === 4) return numbered({ level: 'difficult', ...w } as War);
-  if (w?.v !== 3 && w?.v !== 2) return null;
-  // Before version 4 there was one fleet, ships waiting for it at Haven, and one raiding group; before 3, no hangar.
-  type Old = Omit<War, 'v' | 'raiders'> & { fleet: Omit<Fleet, 'id' | 'moved'>; reserve?: WarShip[]; raiders: Omit<Raiders, 'id'> | null; raidersBack: number };
-  const { fleet, reserve = [], raiders, raidersBack, ...rest } = { stores: {}, commanders: [], convoyOn: 1, ...(w.v === 2 ? { squadron: startingSquadron() } : {}), ...w } as unknown as Old;
-  const fleets: Fleet[] = [{ ...fleet, id: 1, moved: false }];
-  for (let i = 0; i < reserve.length && fleets.length < MAX_FLEETS; i += MAX_SHIPS) fleets.push({ id: fleets.length + 1, at: 'haven', ships: reserve.slice(i, i + MAX_SHIPS), squadrons: [], moved: false });
-  return numbered({ ...rest, v: 4, level: 'difficult', fleets, main: 1, acted: false, raiders: raiders ? [{ ...raiders, id: 1 }] : [], attacker: rest.attack ? 1 : null, queue: [],
-    due: [...(raiders ? [] : [raidersBack]), Math.max(LEVELS.difficult.secondRaid, rest.turn + 2)] });
+  // Wars from before the three leaders were fought by rules too different to carry over.
+  return w?.v === 5 ? (w as War) : null;
 }
 
 export function newWar(seed: number, level: Level = 'normal'): War {
   const lv = LEVELS[level];
-  const sys = (owner: Side, x: Partial<WarSystem> = {}): WarSystem => ({ owner, alert: 1, rest: 1, ships: [], squadrons: [], garrison: 0, struck: false, raided: false, spied: false, sabotaged: false, cut: false, foothold: false, intelUntil: 0, crippled: false, touched: 0, ...x });
+  const sys = (owner: Side, x: Partial<WarSystem> = {}): WarSystem => ({ owner, alert: 1, rest: 1, ships: [], squadrons: [], garrison: 0, struck: false, raided: false, spied: false, sabotaged: false, cut: false, dark: false, orbitOn: 0, skies: 0, skiesOn: 0, intelUntil: 0, crippled: false, touched: 0, ...x });
   // Six pilots for four seats, so there is a choice of who flies (and who rests).
   const first = startingRoster('Vale'), crew = withReplacements(first.roster, first.recruited, 1, 6);
   const w: War = {
-    v: 4, level, rng: seed || 1, turn: 1, main: 1, acted: false,
+    v: 5, level, rng: seed || 1, turn: 1, main: 1, used: { admiral: false, ace: false, general: false }, soldiers: startingSoldiers(), enlisted: 6,
     fleets: [{ id: 1, moved: false, at: 'haven', ships: [{ typeId: 'warden', damage: 0 }, { typeId: 'lancer', damage: 0 }, { typeId: 'lancer', damage: 0 }], squadrons: ['kestrelSq', 'javelinSq', 'anvilSq'] }],
     troops: lv.troops, supplies: lv.supplies, readyOn: 1, convoyOn: 1, yard: [], stores: {}, commanders: [], pilots: crew.roster, recruited: crew.recruited, squadron: startingSquadron(), prison: null,
     systems: {
@@ -179,22 +187,22 @@ export function newWar(seed: number, level: Level = 'normal'): War {
 
 /** "A, B and C". */
 export const listed = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '');
-const edit = (w: War, f: (n: War) => void): War => { const n = structuredClone(w); f(n); return n; };
+const edit = (w: War, f: (n: War) => void): War => { const n = structuredClone(w); f(n); for (const id of SYSTEM_IDS) if (n.systems[id].skies && !holdsOrbit(n, id)) n.systems[id].skies = 0; return n; };
 const note = (w: War, text: string, good?: boolean) => { w.log.push({ turn: w.turn, text, ...(good === undefined ? {} : { good }) }); };
 const raise = (w: War, id: SystemId, by: number) => { const s = w.systems[id]; s.alert = clampAlert(s.alert + by); s.touched = w.turn; };
 export const canPlay = (w: War) => !w.result && !w.attack;
-/** The big action is still to be had this turn. */
-export const canAct = (w: War) => canPlay(w) && !w.acted;
+/** The leader's order is still to be had this turn. */
+export const canOrder = (w: War, who: Leader) => canPlay(w) && !w.used[who];
+/** One of your fleets is above this enemy world. */
+export const holdsOrbit = (w: War, id: SystemId) => w.systems[id].owner === 'enemy' && w.fleets.some((f) => f.at === id);
 export const fleetName = (id: number) => ['1st', '2nd', '3rd'][id - 1] + ' Fleet';
 export const fleetOf = (w: War, id: number) => w.fleets.find((f) => f.id === id);
 export const mainFleet = (w: War): Fleet => fleetOf(w, w.main) ?? w.fleets[0];
 /** Your fleets at a system, the main one first. */
 export const fleetsAt = (w: War, id: SystemId) => w.fleets.filter((f) => f.at === id).sort((a, b) => Number(b.id === w.main) - Number(a.id === w.main));
 const nextTo = (f: Fleet, id: SystemId) => SYSTEMS[f.at].links.includes(id);
-/** The fleets that can still move to a system, or join an attack on it, this turn: the main one first. */
-export const inReach = (w: War, id: SystemId) => (canPlay(w) ? w.fleets.filter((f) => !f.moved && nextTo(f, id)).sort((a, b) => Number(b.id === w.main) - Number(a.id === w.main)) : []);
-/** The companies that could land there: they travel with the main fleet, which can't have moved. */
-export const troopsFor = (w: War, id: SystemId) => { const m = mainFleet(w); return !m.moved && nextTo(m, id) ? w.troops : 0; };
+/** The fleets that can still move to a system, or join an attack on it, this turn: the main one first. Nobody goes past a world the enemy still holds. */
+export const inReach = (w: War, id: SystemId) => (canPlay(w) ? w.fleets.filter((f) => !f.moved && nextTo(f, id) && (w.systems[id].owner === 'you' || w.systems[f.at].owner === 'you')).sort((a, b) => Number(b.id === w.main) - Number(a.id === w.main)) : []);
 export const fightersReady = (w: War) => w.turn >= w.readyOn;
 
 /** Raiders head for Haven, through whichever of your systems no fleet (and no other group) is at. */
@@ -219,14 +227,14 @@ export type Approach = 'direct' | 'feint' | 'bombard';
 export const APPROACHES: Record<Approach, { name: string; text: string }> = {
   direct: { name: 'Straight in', text: 'No tricks, no risks.' },
   feint: { name: 'Feint', text: 'A ship you leave behind draws the raiders off, and takes 1 damage doing it.' },
-  bombard: { name: 'Bombard', text: '+20% landing, but you place your ships first.' },
+  bombard: { name: 'Bombard', text: 'Win and one company on the ground is gone, but you place your ships first.' },
 };
-/** Which ships and squadrons go, from any fleets in reach, the companies that land, and how you come in. */
-export interface Plan { ships: ShipRef[]; squadrons: ShipRef[]; troops: number; approach: Approach; /** Pilot ids leading each of `squadrons`; without it, the suggestion. */ leaders?: (string | null)[] }
+/** Which ships and squadrons go, from any fleets in reach, and how you come in. */
+export interface Plan { ships: ShipRef[]; squadrons: ShipRef[]; approach: Approach; /** Pilot ids leading each of `squadrons`; without it, the suggestion. */ leaders?: (string | null)[] }
 export const sameRef = (a: ShipRef) => (b: ShipRef | null) => b?.fleet === a.fleet && b.i === a.i;
 const refs = (fs: Fleet[], key: 'ships' | 'squadrons') => fs.flatMap((f) => (f[key] as unknown[]).map((_, i): ShipRef => ({ fleet: f.id, i })));
 /** Everyone in reach, up to what one battle holds. */
-export const fullPlan = (w: War, id: SystemId): Plan => { const fs = inReach(w, id); return { ships: refs(fs, 'ships').slice(0, MAX_SHIPS), squadrons: refs(fs, 'squadrons').slice(0, MAX_SQUADRONS), troops: troopsFor(w, id), approach: 'direct' }; };
+export const fullPlan = (w: War, id: SystemId): Plan => { const fs = inReach(w, id); return { ships: refs(fs, 'ships').slice(0, MAX_SHIPS), squadrons: refs(fs, 'squadrons').slice(0, MAX_SQUADRONS), approach: 'direct' }; };
 /** Why a plan can't go ahead, or null. */
 export const planProblem = (w: War, id: SystemId, p: Plan): string | null => !p.ships.length ? 'Send at least one ship.'
   : p.ships.length > MAX_SHIPS ? `One battle holds ${MAX_SHIPS} of your ships.` : p.squadrons.length > MAX_SQUADRONS ? `One battle holds ${MAX_SQUADRONS} of your squadrons.`
@@ -289,7 +297,7 @@ export function fleetFight(w: War, id: SystemId, chosen?: Plan): FleetFight {
     ? { ships: r!.ships.map(enemyShip(w, 'raiders')), squadrons: r!.squadrons.map((typeId) => ({ typeId, from: 'raiders' as const })), raiders: r!.id }
     : defenseOf(w, id, chosen?.approach);
   const here = fleetsAt(w, id);
-  const plan: Plan = defending ? { ships: refs(here, 'ships').slice(0, MAX_SHIPS), squadrons: refs(here, 'squadrons').slice(0, MAX_SQUADRONS), troops: 0, approach: 'direct' } : chosen ?? fullPlan(w, id);
+  const plan: Plan = defending ? { ships: refs(here, 'ships').slice(0, MAX_SHIPS), squadrons: refs(here, 'squadrons').slice(0, MAX_SQUADRONS), approach: 'direct' } : chosen ?? fullPlan(w, id);
   const led1 = leadersOf(w, plan);
   const who: FleetFight['mine'] = { ships: [...plan.ships], squadrons: [...plan.squadrons], leaders: led1.map((p) => p?.id ?? null) };
   const mine = { ships: plan.ships.map((x) => shipAt(w, x)!), squadrons: plan.squadrons.map((x) => fleetOf(w, x.fleet)!.squadrons[x.i]) };
@@ -396,40 +404,19 @@ function takeLosses(w: War, f: FleetFight, r: FleetReport) {
 /** A raiding group is finished; another forms in three turns. */
 const disband = (w: War, r: Raiders) => { w.raiders = w.raiders.filter((x) => x.id !== r.id); w.due.push(w.turn + 3); };
 
-/** After you win the space above a system, the troops go in. The chance, and what makes it up. */
-export function landingOdds(w: War, id: SystemId, plan: Pick<Plan, 'troops' | 'approach'> = fullPlan(w, id), garrison = w.systems[id].garrison): { chance: number; parts: { label: string; value: number }[] } {
-  const s = w.systems[id], troops = Math.min(plan.troops, troopsFor(w, id));
-  const parts = [
-    { label: 'Orbital support', value: 45 },
-    { label: `${troops} of your companies against ${garrison}`, value: (troops - garrison) * 15 },
-    ...(plan.approach === 'bombard' ? [{ label: 'Bombardment', value: 20 }] : []),
-    ...(w.turn <= s.intelUntil ? [{ label: 'Spies\' report', value: 20 }] : []),
-    ...(s.foothold ? [{ label: 'Way station held', value: 35 }] : []),
-  ];
-  return { chance: troops ? Math.max(10, Math.min(95, parts.reduce((a, p) => a + p.value, 0))) : 0, parts };
-}
-
-/** `going`: the fleets that took the space above it, and move in if the troops take the ground. The main fleet comes with the troops. */
-function land(w: War, id: SystemId, plan: Pick<Plan, 'troops' | 'approach'>, going: number[] = []) {
+/** The world is yours, and one company stays to hold it. */
+function capture(w: War, id: SystemId) {
   const s = w.systems[id], name = SYSTEMS[id].name;
-  const troops = Math.min(plan.troops, troopsFor(w, id));
-  if (!troops) { note(w, `You hold the space above ${name}, but no troops landed. Its orbit is open: land them from your main fleet.`, false); return; }
-  if (nextFloat(w) * 100 < landingOdds(w, id, plan).chance) {
-    w.troops -= 1;
-    Object.assign(s, { owner: 'you', ships: [], squadrons: [], garrison: 0, alert: 1, rest: 1, cut: false, foothold: false, crippled: false } satisfies Partial<WarSystem>);
-    for (const x of w.fleets) if (x.id === w.main || going.includes(x.id)) x.at = id;
-    note(w, `${name} is yours. One company stays to hold it.`, true);
-    if (w.prison?.at === id) freePilots(w);
-    if (id === 'blackreef') { w.result = 'won'; w.why = `Blackreef fell on turn ${w.turn}, before the Tyrant could reach it.`; }
-  } else {
-    const lost = Math.ceil(troops / 3);
-    w.troops -= lost;
-    s.garrison = Math.max(1, s.garrison - 1);
-    note(w, `The landing on ${name} was thrown back: ${lost === 1 ? 'a company' : `${lost} companies`} lost. Its orbit is still open, so you can land again.`, false);
-  }
+  w.troops--;
+  Object.assign(s, { owner: 'you', ships: [], squadrons: [], garrison: 0, alert: 1, rest: 1, cut: false, dark: false, orbitOn: 0, skies: 0, skiesOn: 0, crippled: false } satisfies Partial<WarSystem>);
+  note(w, `${name} is yours. One company stays to hold it.`, true);
+  if (w.prison?.at === id) freePilots(w);
+  if (id === 'blackreef') { w.result = 'won'; w.why = `Blackreef fell on turn ${w.turn}, before the Tyrant could reach it.`; }
 }
+export const MAX_GARRISON = 6;
+const reinforce = (w: War, id: SystemId) => { const s = w.systems[id]; s.garrison = Math.min(MAX_GARRISON, s.garrison + 1); };
 
-/** The result of a fleet battle, then the landing if you won an attack. */
+/** The result of a fleet battle. Win an attack and the fleets that fought it hold the orbit. */
 export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
   return edit(w, (n) => {
     const name = SYSTEMS[f.at].name, s = n.systems[f.at];
@@ -442,11 +429,12 @@ export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
       if (r.won) {
         s.ships = []; s.squadrons = [];
         for (const g of n.raiders.filter((x) => x.at === f.at)) driveBack(n, g, f.at === 'blackreef' ? 'gate' : 'blackreef');
-        land(n, f.at, f.plan, going);
-        if (f.plan.troops) mainFleet(n).moved = true;
+        for (const x of n.fleets) if (going.includes(x.id)) x.at = f.at;
+        if (f.plan.approach === 'bombard' && s.garrison > 1) { s.garrison--; note(n, `The bombardment destroyed a company on ${name}.`, true); }
+        s.orbitOn = n.turn;
       } else raise(n, f.at, 1);
       for (const x of n.fleets) if (going.includes(x.id)) x.moved = true;
-      n.acted = true;
+      n.used.admiral = true;
       return;
     }
     takeLosses(n, f, r);
@@ -459,11 +447,8 @@ export function afterFleet(w: War, f: FleetFight, r: FleetReport): War {
   });
 }
 
-/** Orbit already won (or never guarded): the troops go straight in. */
+/** Whether there are ships to beat before you can hold its orbit. */
 export const needsBattle = (w: War, id: SystemId) => defenseOf(w, id).ships.length > 0;
-export const canLand = (w: War, id: SystemId) => canAct(w) && !needsBattle(w, id) && troopsFor(w, id) > 0;
-export const landAgain = (w: War, id: SystemId): War => (canLand(w, id) ? edit(w, (n) => { n.systems[id].touched = n.turn; land(n, id, fullPlan(n, id)); mainFleet(n).moved = true; n.acted = true; }) : w);
-
 /**
  * What the battle meant for the pilots who led squadrons. Shot down in a battle you won (or a defense that held), they
  * are picked up and sit out a turn; otherwise the enemy has the field, and takes them prisoner.
@@ -480,7 +465,7 @@ function leadersHome(w: War, f: FleetFight, r: FleetReport) {
 }
 
 function driveBack(w: War, r: Raiders, to?: SystemId) {
-  const back = [to, 'gate', 'blackreef'].find((x) => x && w.systems[x as SystemId].owner === 'enemy') as SystemId | undefined;
+  const back = [to, 'gate', 'blackreef'].find((x) => x && w.systems[x as SystemId].owner === 'enemy' && !holdsOrbit(w, x as SystemId)) as SystemId | undefined;
   if (!back) return disband(w, r);
   r.at = back; r.wait = 2; r.next = raiderTarget(w, r);
 }
@@ -488,17 +473,23 @@ function driveBack(w: War, r: Raiders, to?: SystemId) {
 function fall(w: War, id: SystemId, r: Raiders) {
   if (id === 'haven') { w.result = 'lost'; w.why = 'Haven has fallen, and the war with it.'; note(w, w.why, false); return; }
   const s = w.systems[id];
-  Object.assign(s, { owner: 'enemy', alert: 1, rest: 1, garrison: 1, ships: [], squadrons: ['waspSq'], struck: false, raided: false, spied: false, sabotaged: false, cut: false, foothold: false, intelUntil: 0, crippled: false, touched: w.turn } satisfies Partial<WarSystem>);
+  if (s.owner === 'enemy') {
+    note(w, `The raiders have broken your hold on ${SYSTEMS[id].name}'s orbit. Your ships fell back to Haven.`, false);
+    for (const x of w.fleets) if (x.at === id) x.at = 'haven';
+    r.at = id; r.wait = 1; r.next = raiderTarget(w, r);
+    return;
+  }
+  Object.assign(s, { owner: 'enemy', alert: 1, rest: 1, garrison: 1, ships: [], squadrons: ['waspSq'], struck: false, raided: false, spied: false, sabotaged: false, cut: false, dark: false, orbitOn: 0, skies: 0, skiesOn: 0, intelUntil: 0, crippled: false, touched: w.turn } satisfies Partial<WarSystem>);
   note(w, `${SYSTEMS[id].name} has fallen to the raiders.`, false);
   for (const x of w.fleets) if (x.at === id) x.at = 'haven';
   r.at = id; r.wait = 1; r.next = raiderTarget(w, r);
 }
 
 // ---- the squadron's missions ----
-export type MissionKind = 'spy' | 'strike' | 'sabotage' | 'rescue' | 'convoy' | 'defend';
+export type MissionKind = 'skies' | 'spy' | 'strike' | 'sabotage' | 'rescue' | 'convoy' | 'defend';
 /** The hulls each mission is flown in; the medic always comes too. */
 export const MISSION_HULLS: Record<MissionKind, string[]> = {
-  spy: ['javelin', 'javelin', 'kestrel'], strike: ['kestrel', 'kestrel', 'javelin', 'anvil'], sabotage: ['kestrel', 'anvil', 'anvil', 'javelin'],
+  skies: ['kestrel', 'kestrel', 'javelin', 'anvil'], spy: ['javelin', 'javelin', 'kestrel'], strike: ['kestrel', 'kestrel', 'javelin', 'anvil'], sabotage: ['kestrel', 'anvil', 'anvil', 'javelin'],
   rescue: ['kestrel', 'kestrel', 'javelin', 'kestrel'], convoy: ['kestrel', 'javelin', 'javelin', 'anvil'], defend: ['kestrel', 'kestrel', 'javelin', 'anvil'],
 };
 /** What winning a mission brings home: supplies, a part for the fighters, or an upgrade for a capital ship. */
@@ -523,12 +514,15 @@ function payOut(w: War, id: SystemId, kind: MissionKind) {
 /** Turns between convoys worth raiding. */
 export const CONVOY_EVERY = 3;
 
+/** Why its skies can't be fought for now, or null. */
+export const skiesProblem = (w: War, id: SystemId): string | null => { const s = w.systems[id]; return s.skies ? 'Already yours.' : !holdsOrbit(w, id) ? 'Take its orbit first.' : s.orbitOn >= w.turn ? 'Orbit was only just taken: next turn.' : null; };
+
 /** How far the mission reaches: spies slip past one more system than the rest. */
 const jumps = (a: SystemId, b: SystemId) => { const d: Partial<Record<SystemId, number>> = { [a]: 0 }; const q = [a]; for (const x of q) for (const y of SYSTEMS[x].links) if (d[y] === undefined) { d[y] = d[x]! + 1; q.push(y); } return d[b]!; };
 export function canFlyMission(w: War, id: SystemId, kind: Exclude<MissionKind, 'defend'>): boolean {
   const s = w.systems[id];
-  if (!canAct(w) || !fightersReady(w) || s.owner !== 'enemy' || jumps(mainFleet(w).at, id) > (kind === 'spy' ? 2 : 1)) return false;
-  return kind === 'spy' ? !s.spied : kind === 'strike' ? !s.struck : kind === 'sabotage' ? !s.sabotaged && s.ships.length > 0 : kind === 'convoy' ? w.turn >= w.convoyOn : w.prison?.at === id;
+  if (!canOrder(w, 'ace') || !fightersReady(w) || s.owner !== 'enemy' || jumps(mainFleet(w).at, id) > (kind === 'spy' ? 2 : 1)) return false;
+  return kind === 'skies' ? !skiesProblem(w, id) : kind === 'spy' ? !s.spied : kind === 'strike' ? !s.struck : kind === 'sabotage' ? !s.sabotaged && s.ships.length > 0 : kind === 'convoy' ? w.turn >= w.convoyOn : w.prison?.at === id;
 }
 /** Who flies it: the officer, then the best pilots fit to fly. */
 export const crewFor = (w: War, kind: MissionKind): RosterPilot[] => defaultCrew(w.pilots, w.turn, MISSION_HULLS[kind].length).map((id) => w.pilots.find((p) => p.id === id)!);
@@ -559,7 +553,10 @@ export function warMission(w: War, id: SystemId, kind: MissionKind, crew: Crew =
   });
   const medic = 'If someone is shot down, get the Medevac to their pod before its air runs out.';
   const guards = warned ? ['wasp', 'wasp', 'wasp'] : ['wasp', 'wasp'];
-  const m = kind === 'spy' ? recon({ ...base(`Eyes on ${name}`), buoys: 3, enemy: guards,
+  const m = kind === 'skies' ? strike({ ...base(`The skies over ${name}`), enemy: w.systems[id].dark ? ['wasp', 'wasp'] : ['wasp', 'wasp', 'wasp'], target: { hull: 'bulwark', name: 'Air Defense' },
+    briefing: [`${name}'s air defenses are run from a gunship over the capital. Destroy it and the skies are ours: soldiers can land, with fighters above them.`,
+      w.systems[id].dark ? 'With the reactor gone, part of the defense never got off the ground.' : 'Come home without a loss and there will be fighters enough for two air strikes.', medic] })
+    : kind === 'spy' ? recon({ ...base(`Eyes on ${name}`), buoys: 3, enemy: guards,
     briefing: [`Fly past ${name}'s three sensor posts in order and copy what they see: every ship, squadron and company there.`, 'You don\'t have to fight. Come home unseen if you can.', medic] })
     : kind === 'strike' ? strike({ ...base(`Silence ${name}`), enemy: guards, target: { hull: 'bulwark', name: 'Relay Ship' },
       briefing: [`A gunship fitted out as a relay carries every call for help from ${name}. Destroy it, then the system is on its own.`, medic] })
@@ -617,7 +614,11 @@ function freePilots(w: War) {
 export function afterMission(w: War, id: SystemId, kind: Exclude<MissionKind, 'defend'>, r: MissionResult): War {
   return edit(w, (n) => {
     const s = n.systems[id], name = SYSTEMS[id].name, clean = r.won && !r.losses;
-    if (kind === 'spy') {
+    if (kind === 'skies') {
+      s.touched = n.turn;
+      if (r.won) { s.skies = clean ? 2 : 1; s.skiesOn = n.turn; } else reinforce(n, id);
+      note(n, clean ? `The skies over ${name} are ours without a loss: two air strikes for the soldiers.` : r.won ? `The skies over ${name} are ours: one air strike for the soldiers.` : `The air defenses over ${name} held, and another company has dug in.`, r.won);
+    } else if (kind === 'spy') {
       s.spied = true;
       if (r.won) s.intelUntil = n.turn + 4;
       if (!clean) raise(n, id, 1);
@@ -642,33 +643,79 @@ export function afterMission(w: War, id: SystemId, kind: Exclude<MissionKind, 'd
     }
     if (r.won) payOut(n, id, kind);
     debrief(n, id, r);
-    n.acted = true;
+    n.used.ace = true;
   });
 }
 
-// ---- the troops' raid, resolved by the odds until there is a ground game ----
-export function raidOdds(w: War, id: SystemId) {
-  const clean = Math.max(15, Math.min(75, 50 + (w.troops - 3) * 8 - (w.systems[id].alert - 1) * 10));
-  const seen = Math.round((100 - clean) * 0.6);
-  return { clean, seen, fail: 100 - clean - seen };
+// ---- the soldiers' missions ----
+/** Where each world's ground battles are fought. */
+export const GROUND: Record<SystemId, string> = { haven: 'station', relay: 'station', depot: 'reactor', gate: 'ice', blackreef: 'jungle' };
+export type GroundKind = 'capital' | 'raid';
+/** A garrison of this many companies puts the usual number of enemies in the capital; each more or less is one soldier. */
+const USUAL = 4;
+export interface GroundFight { kind: GroundKind; at: SystemId; title: string; map: string; goal: Goal; ids: string[]; team: Recruit[]; seed: number; strikes: number; extra: number; flyers: { hull: string; name: string }[] }
+/** Why the soldiers can't go, or null. They travel with the main fleet. */
+export function groundProblem(w: War, id: SystemId, kind: GroundKind): string | null {
+  const s = w.systems[id];
+  if (!canPlay(w) || s.owner !== 'enemy') return 'Not now.';
+  if (kind === 'capital') {
+    if (!holdsOrbit(w, id)) return 'Take its orbit first.';
+    if (!s.skies) return 'Win its skies first.';
+    if (s.skiesOn >= w.turn) return 'The skies were only just won: next turn.';
+    if (!w.troops) return 'You need a company to hold it afterwards.';
+  } else if (s.raided) return s.dark ? 'Done: its reactor is gone.' : 'Tried already.';
+  if (jumps(mainFleet(w).at, id) > 1) return 'Your soldiers are with the main fleet, too far away.';
+  if (!w.soldiers.some(canFight)) return 'No soldier is fit to go.';
+  return w.used.general ? 'The General has given this turn\'s order.' : null;
 }
-export const canRaid = (w: War, id: SystemId) => canAct(w) && w.troops > 0 && w.systems[id].owner === 'enemy' && !w.systems[id].raided && nextTo(mainFleet(w), id);
-/** c) Troops take the way station. */
-export function raid(w: War, id: SystemId): War {
+/** Whether soldiers chosen earlier can still go. */
+export const squadStands = (w: War, ids: string[]) => ids.length > 0 && ids.length <= SQUAD_SIZE && ids.every((id) => w.soldiers.some((x) => x.id === id && canFight(x)));
+export function groundFight(w: War, id: SystemId, kind: GroundKind, ids: string[] = suggestSquad(w.soldiers)): GroundFight {
+  const s = w.systems[id], map = MAPS.find((m) => m.id === GROUND[id])!, team = ids.map((x) => w.soldiers.find((y) => y.id === x)!);
+  const flyers = w.pilots.filter((p) => canFly(p, w.turn)).sort((a, b) => b.initiative - a.initiative).slice(0, 2).map((p) => ({ hull: 'kestrel', name: p.name }));
+  return {
+    kind, at: id, title: kind === 'capital' ? `The capital of ${SYSTEMS[id].name}` : `Raid on ${SYSTEMS[id].name}`, map: map.id, goal: kind === 'capital' ? 'capital' : 'sabotage', ids, seed: (w.rng % 99991) + w.turn * 7,
+    team: team.map((x) => ({ cls: x.cls, name: x.name, downs: x.downs })), strikes: kind === 'capital' && canStrikeHere(map) ? s.skies : 0,
+    // A raid comes in where they are thinnest.
+    extra: s.garrison - USUAL - (kind === 'raid' ? 1 : 0), flyers,
+  };
+}
+export function afterGround(w: War, f: GroundFight, r: GroundReport): War {
   return edit(w, (n) => {
-    const s = n.systems[id], o = raidOdds(n, id), roll = nextFloat(n) * 100, name = SYSTEMS[id].name;
-    s.raided = true;
-    if (roll < o.clean) { s.foothold = true; raise(n, id, -1); note(n, `The troops took ${name}'s way station without a sound.`, true); }
-    else if (roll < o.clean + o.seen) { s.foothold = true; raise(n, id, 1); note(n, `The troops hold ${name}'s way station, but the alarm went up.`, true); }
-    else { n.troops -= 1; raise(n, id, 1); note(n, `The raid on ${name}'s way station failed: a company lost, and the system is warned.`, false); }
-    n.acted = true;
+    const s = n.systems[f.at], name = SYSTEMS[f.at].name;
+    s.touched = n.turn;
+    n.soldiers = applyGroundReport(n.soldiers, f.ids, r);
+    const dead = n.soldiers.filter((x) => f.ids.includes(x.id) && x.dead).map((x) => x.name);
+    if (dead.length) note(n, `${listed(dead)} ${dead.length > 1 ? 'were' : 'was'} killed on ${name}.`, false);
+    if (f.kind === 'raid') {
+      s.raided = true;
+      if (r.won) s.dark = true;
+      raise(n, f.at, r.won && !dead.length ? 0 : 1);
+      note(n, r.won ? `The reactor on ${name} is gone: its air defenses are short of power.` : `The raid on ${name}'s reactor failed, and it has been warned.`, r.won);
+    } else if (r.won) capture(n, f.at);
+    else { reinforce(n, f.at); note(n, `The assault on ${name}'s capital was beaten off, and another company has dug in. You still hold its skies.`, false); }
+    muster(n);
+    n.used.general = true;
   });
 }
+/** Haven sends recruits, so there is always a full squad alive. */
+function muster(w: War) {
+  const all: ClassId[] = ['assault', 'medic', 'comms', 'sharpshooter', 'heavy'];
+  while (alive(w.soldiers).length < SQUAD_SIZE) enlist(w, all.find((c) => !alive(w.soldiers).some((x) => x.cls === c)) ?? 'assault');
+}
+function enlist(w: War, cls: ClassId) { const x = recruitSoldier(w.enlisted++, cls); w.soldiers.push(x); note(w, `${x.name}, ${CLASSES[cls].name.toLowerCase()}, has joined the soldiers.`, true); }
+
+// ---- the hospital, shared by pilots and soldiers ----
+export const inBed = (w: War) => ({ soldiers: w.soldiers.filter((x) => !x.dead && x.bed !== null), pilots: w.pilots.filter((p) => p.status === 'active' && (p.injuredUntil ?? 0) > w.turn) });
+export const freeBeds = (w: War) => { const b = inBed(w); return Math.max(0, BEDS - b.soldiers.length - b.pilots.length); };
+export const canTreat = (w: War, id: string) => canPlay(w) && freeBeds(w) > 0 && w.soldiers.some((x) => x.id === id && canFight(x) && x.downs > 0);
+/** A turn for each time they went down, and they are as good as new. */
+export const treat = (w: War, id: string): War => (canTreat(w, id) ? edit(w, (n) => { const x = n.soldiers.find((y) => y.id === id)!; x.bed = n.turn + x.downs; }) : w);
 
 // ---- moving and arranging the fleets, supplies ----
-/** Each fleet can move one system a turn, between the systems you hold. */
-export const canMove = (w: War, fleet: number, id: SystemId) => w.systems[id].owner === 'you' && inReach(w, id).some((f) => f.id === fleet);
-export const move = (w: War, fleet: number, id: SystemId): War => (canMove(w, fleet, id) ? edit(w, (n) => { const f = fleetOf(n, fleet)!; f.at = id; f.moved = true; note(n, `${fleetName(fleet)} moved to ${SYSTEMS[id].name}.`); }) : w);
+/** Each fleet can move one system a turn: to those you hold, or into an orbit nobody defends. */
+export const canMove = (w: War, fleet: number, id: SystemId) => (w.systems[id].owner === 'you' || !needsBattle(w, id)) && inReach(w, id).some((f) => f.id === fleet);
+export const move = (w: War, fleet: number, id: SystemId): War => (canMove(w, fleet, id) ? edit(w, (n) => { const f = fleetOf(n, fleet)!; if (n.systems[id].owner === 'enemy' && !holdsOrbit(n, id)) n.systems[id].orbitOn = n.turn; f.at = id; f.moved = true; note(n, `${fleetName(fleet)} moved to ${SYSTEMS[id].name}.`); }) : w);
 
 const freeId = (w: War) => [1, 2, 3].find((id) => !fleetOf(w, id))!;
 /** Why a ship or squadron can't change fleets, or null. `to`: a fleet at the same system, or 'new' for one of its own. */
@@ -709,7 +756,7 @@ export function merge(w: War, from: number, to: number): War {
 export const canLead = (w: War, id: number) => canPlay(w) && id !== w.main && fleetOf(w, id)?.at === mainFleet(w).at;
 export const makeMain = (w: War, id: number): War => (canLead(w, id) ? edit(w, (n) => { const f = fleetOf(n, id)!; f.moved ||= mainFleet(n).moved; n.main = id; }) : w);
 
-export type Purchase = { kind: 'repair'; ship: ShipRef } | { kind: 'squadron'; typeId: string } | { kind: 'build'; typeId: string } | { kind: 'troops' } | { kind: 'gear'; id: string } | { kind: 'fighter'; hull: string };
+export type Purchase = { kind: 'repair'; ship: ShipRef } | { kind: 'squadron'; typeId: string } | { kind: 'build'; typeId: string } | { kind: 'troops' } | { kind: 'soldier'; cls: ClassId } | { kind: 'gear'; id: string } | { kind: 'fighter'; hull: string };
 /** The fleet at Haven a new squadron joins: the main one if it's there and has room. */
 export const recruits = (w: War) => fleetsAt(w, 'haven').find((f) => f.squadrons.length < MAX_SQUADRONS);
 /** What it costs now, or null if it can't be had here. */
@@ -722,6 +769,7 @@ export function price(w: War, p: Purchase): number | null {
   // Orders reach the shipyard from anywhere.
   if (p.kind === 'build') return BUILD[p.typeId] && w.yard.length < SLIPS ? BUILD[p.typeId].cost : null;
   if (p.kind === 'squadron') return recruits(w) && SQUADRONS[p.typeId]?.faction === 'coalition' ? COST.squadron : null;
+  if (p.kind === 'soldier') return mainFleet(w).at === 'haven' && alive(w.soldiers).length < MAX_SOLDIERS ? COST.soldier : null;
   return mainFleet(w).at === 'haven' && w.troops < 6 ? COST.troops : null;
 }
 /** Spend supplies: takes no time. */
@@ -737,7 +785,8 @@ export function buy(w: War, p: Purchase): War {
     else if (p.kind === 'fighter') {
       const ship = newShip(p.hull, ++n.squadron.built);
       n.squadron.hangar.push(ship);
-    } else n.troops++;
+    } else if (p.kind === 'soldier') enlist(n, p.cls);
+    else n.troops++;
   });
 }
 /** Supplies at the end of each turn: Haven's own, and what the systems you hold pay. */
@@ -802,7 +851,7 @@ function raidersMove(w: War) {
     if (r.wait > 0) r.wait--;
     else if (r.next) {
       const to = r.next;
-      if (w.systems[to].owner === 'you') {
+      if (w.systems[to].owner === 'you' || holdsOrbit(w, to)) {
         w.attack = to; w.attacker = r.id;
         note(w, `Raiders are attacking ${SYSTEMS[to].name}!`, false);
         return;
@@ -813,7 +862,8 @@ function raidersMove(w: War) {
     r.next = raiderTarget(w, r);
   }
   if (w.result) return;
-  for (const t of w.due.filter((x) => w.turn >= x)) {
+  // A fleet over Blackreef keeps new groups from forming.
+  for (const t of holdsOrbit(w, 'blackreef') ? [] : w.due.filter((x) => w.turn >= x)) {
     w.due.splice(w.due.indexOf(t), 1);
     const r: Raiders = { id: Math.max(0, ...w.raiders.map((x) => x.id)) + 1, at: 'blackreef', next: null, wait: 1, ships: ['cutter'], squadrons: ['waspSq'] };
     w.raiders.push(r);
@@ -824,7 +874,7 @@ function raidersMove(w: War) {
 }
 
 /** You can answer with the fighters only where no fleet is, and only if they're rested. Haven has its own guard. */
-export const canScramble = (w: War) => !!w.attack && w.attack !== 'haven' && !fleetsAt(w, w.attack).length && fightersReady(w);
+export const canScramble = (w: War) => !!w.attack && w.systems[w.attack].owner === 'you' && w.attack !== 'haven' && !fleetsAt(w, w.attack).length && fightersReady(w);
 const attackers = (w: War) => w.raiders.find((x) => x.id === w.attacker)!;
 export function afterScramble(w: War, r: MissionResult): War {
   return edit(w, (n) => {
@@ -851,6 +901,8 @@ function launch(w: War, typeId: string): boolean {
   return true;
 }
 
+/** Turns between new companies at each world the enemy holds, unless a fleet of yours blockades it. */
+export const GROWTH = 5;
 function nextTurn(w: War) {
   for (const id of SYSTEM_IDS) {
     const s = w.systems[id];
@@ -866,7 +918,10 @@ function nextTurn(w: War) {
   if (levelOf(w).refits.includes(w.turn)) note(w, w.turn === levelOf(w).refits[0] ? 'The Syndicate is refitting its warships: each now carries an upgrade, and a commander has reached Blackreef.' : 'The Syndicate\'s warships now carry two upgrades each.', false);
   // One with nowhere to go stays on its slip.
   w.yard = w.yard.filter((x) => x.ready > w.turn || !launch(w, x.typeId));
-  w.acted = false;
+  w.used = { admiral: false, ace: false, general: false };
+  for (const x of w.soldiers) if (x.bed !== null && w.turn >= x.bed) { x.bed = null; x.downs = 0; note(w, `${x.name} is out of the hospital, fit again.`, true); }
+  // Worlds you don't blockade bring in more soldiers.
+  if (w.turn % GROWTH === 0) for (const id of SYSTEM_IDS) if (w.systems[id].owner === 'enemy' && !holdsOrbit(w, id)) reinforce(w, id);
   for (const f of w.fleets) f.moved = false;
   replenish(w);
 }
