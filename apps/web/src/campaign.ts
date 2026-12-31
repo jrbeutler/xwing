@@ -97,7 +97,7 @@ export function openSchool(go: CampaignNav) {
 }
 
 /** The main menu. `war` is where the war in progress stands, if there is one. */
-export function openStart(go: { campaign(): void; school(): void; skirmish(): void; quick(): void; fleet(): void; war(): void }, war: string | null) {
+export function openStart(go: { campaign(): void; school(): void; skirmish(): void; quick(): void; fleet(): void; ground(): void; war(): void }, war: string | null) {
   const p = loadProgress(), lessons = TRAINING.filter((m) => p.done.includes(m.id)).length;
   const { root, close } = overlay('start', '');
   const page = (sub: string, choices: [string, string, string, (() => void) | null, boolean?][], back?: () => void) => {
@@ -111,13 +111,14 @@ export function openStart(go: { campaign(): void; school(): void; skirmish(): vo
   const home = () => page('Fly the fighters. Command the fleet. Win the war.', [
     ['war', war ? 'Continue the war' : 'Start a war', war ?? 'Command a task force: scout, prepare, and fight fleet and squadron battles over five systems.', go.war, true],
     ['campaign', p.campaign ? 'Continue campaign' : 'Campaign', campaignStatus(p), go.campaign],
-    ['battles', 'Quick battle', 'One fight: a random squad, one you build, or a fleet.', null],
+    ['battles', 'Quick battle', 'One fight: a random squad, one you build, a fleet, or troops on the ground.', null],
     ['school', 'Training', p.officer ? (trainingDone(p) ? 'Fly any of the nine lessons again.' : `Nine short lessons · ${lessons} done`) : 'Learn to fly in nine short lessons.', go.school],
   ]);
   const battles = () => page('Quick battle', [
     ['quick', 'Fly now', 'Straight in against the AI: your last squad, or a random one.', go.quick, true],
     ['skirmish', 'Build a squad', 'Choose ships, pilots and gear. Fight the AI, a friend on this device, or online.', go.skirmish],
     ['fleet', 'Fleet battle', 'Capital ships, against the AI or a friend on this device.', go.fleet],
+    ['ground', 'Ground battle', 'First try-out: lead four soldiers in to sabotage a reactor, and get them out.', go.ground],
   ], home);
   home();
 }

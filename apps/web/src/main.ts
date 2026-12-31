@@ -16,6 +16,7 @@ import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
 import { badge, grantItems, itemIcon, lootGrid } from './upgradeIcons';
 import { fightWarBattle, openFleet } from './fleet/fleetUi';
+import { openGround } from './ground/groundUi';
 import { hideBar } from './shell';
 import type { WarPlace } from './war/attention';
 import { openWar, warStatus } from './war/warUi';
@@ -210,7 +211,7 @@ function showStart() {
   document.getElementById('setup')?.remove();
   scene.paused = false;
   hideBar();
-  openStart({ campaign: showCampaign, school: () => openSchool(campaignNav), skirmish: () => newGame(), quick: quickBattle, fleet: showFleet, war: () => showWar('bridge') }, warStatus());
+  openStart({ campaign: showCampaign, school: () => openSchool(campaignNav), skirmish: () => newGame(), quick: quickBattle, fleet: showFleet, ground: showGround, war: () => showWar('bridge') }, warStatus());
 }
 
 /** A fleet battle: its own view over the squadron table, which stops drawing meanwhile. */
@@ -223,6 +224,13 @@ function showFleet() {
     ringBox.checked = ringMenu;
     showStart();
   });
+}
+
+/** A ground battle, also in its own view. */
+function showGround() {
+  leaveMission();
+  scene.paused = true;
+  openGround(showStart);
 }
 
 /** The war: it hands its battles to the fleet and squadron games, and gets their results back. */
