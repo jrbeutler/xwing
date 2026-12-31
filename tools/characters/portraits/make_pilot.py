@@ -419,8 +419,12 @@ def area_light(name, loc, target, power, size, colour=(1, 1, 1), size_y=None):
     return lo
 
 
-def main():
+def main(tune=None, dress=None):
+    """One portrait. soldier/portrait.py reuses it: tune(spec) changes the person, and dress(basemesh, by_type) puts armour on
+    them in place of the pressure suit (it returns the heights the framing needs), keeping what is already in the scene."""
     spec = build_spec(args.seed)
+    if tune:
+        tune(spec)
     g = gear.gear_spec(args.seed)
     if args.helmet != "auto":
         g["helmet"] = args.helmet == "on"
@@ -430,8 +434,9 @@ def main():
     print("PILOT TARGETS", len(spec["targets"]))
 
     # clean scene
-    for o in list(bpy.data.objects):
+    for o in [] if dress else list(bpy.data.objects):
         bpy.data.objects.remove(o, do_unlink=True)
+    before = set(bpy.data.objects)
 
     hi = HumanService._create_default_human_info_dict()
     hi["name"] = f"pilot{args.seed}"
@@ -452,7 +457,7 @@ def main():
     basemesh = HumanService.deserialize_from_dict(hi, ds)
     t_build = time.time() - T0
 
-    objs = [o for o in bpy.data.objects if o.type == "MESH"]
+    objs = [o for o in bpy.data.objects if o.type == "MESH" and o not in before]
     by_type = {}
     for o in objs:
         ot = ObjectService.get_object_type(o)
@@ -478,9 +483,12 @@ def main():
 
     # ---- pressure suit + helmet (procedural, fitted to this body)
     t_g = time.time()
-    body = gear.Body(basemesh, (by_type.get("Eyebrows") or [None])[0])
+    body = None if dress else gear.Body(basemesh, (by_type.get("Eyebrows") or [None])[0])
     cam_side = 1 if spec["head_turn"] > 0 else -1
-    gear_parts, nf, gear_mats = gear.build_suit_all(body, g, cam_side)
+    if dress:
+        nf = dress(basemesh, by_type)
+    else:
+        gear_parts, nf, gear_mats = gear.build_suit_all(body, g, cam_side)
     helmet_top = None
     if g["helmet"]:
         hparts, helmet_top = gear.build_helmet(body, g, nf, gear_mats, cam_side=cam_side)
@@ -500,6 +508,7 @@ def main():
     # neck ring and a hint of the chest unit at the bottom, the whole head/helmet in frame
     frame_top = top + 0.020
     frame_bot = max(eye_c.z - 0.232, min(eye_c.z - 0.19, nf.get("unit_top", eye_c.z - 0.2) - 0.026))
+    frame_bot = nf.get("bottom", frame_bot)
     print("FRAME eye=%.3f ring=%.3f unit_top=%.3f top=%.3f h=%.3f" % (
         eye_c.z, nf["C"][2], nf.get("unit_top", 0), top, frame_top - frame_bot))
     target = Vector((eye_c.x, eye_c.y + 0.03, (frame_top + frame_bot) / 2))

@@ -9,6 +9,9 @@ import {
   withHangar, gearFor, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
   type CampaignMission, type CampaignProgress, type Grant, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
+import { CLASSES, MAX_DOWNS, SQUAD_SIZE, WOMEN, type ClassId } from '@xw/ground';
+import { atRisk, BEDS, canFight, MAX_SOLDIERS, roleName, type Soldier } from './war/soldiers';
+import { soldierFace } from './soldierFaces';
 import { ask } from './dialog';
 import { hideBar, showBar } from './shell';
 import type { DeckPerson, DeckView, Room } from './commandShip';
@@ -432,6 +435,16 @@ export interface Home {
   /** What a captured pilot can hope for. */
   captured: string;
   save(change: { roster?: RosterPilot[]; squadron?: Pick<Squadron, 'hangar' | 'stock'> }): void;
+  /** The soldiers who share the crew quarters and the med bay (the war has them; the campaign doesn't). */
+  troops?: Troops;
+}
+export interface Troops {
+  soldiers: Soldier[];
+  /** Med bay beds with nobody in them, pilots counted. */
+  free: number;
+  canTreat(id: string): boolean; treat(id: string): void;
+  /** What a recruit costs in supplies, or why there can't be one now. */
+  recruit: number | string; supplies: number; hire(cls: ClassId): void;
 }
 const campaignHome = (): Home => {
   const { p, c, at } = deckState();
@@ -460,17 +473,20 @@ function deckView(): DeckView {
 /** The ship with a squadron aboard: its fighters on the pads, and a count on each room with something waiting. */
 function squadronView(h: Home, head: { title: string; sub: string; cmd?: string; cmdName?: string }): DeckView {
   const active = h.roster.filter((x) => x.status === 'active'), fit = active.filter((x) => canFly(x, h.at)), hurt = active.filter((x) => !canFly(x, h.at));
-  const train = active.filter(canSpend).length;
+  const train = active.filter(canSpend).length, men = h.troops?.soldiers ?? [], beds = men.filter((x) => !x.dead && x.bed !== null), up = men.filter(canFight).map(offDuty), pilots = fit.map(aboard);
   return {
     title: head.title, sub: head.sub, cmdName: head.cmdName, ships: h.squadron.hangar,
-    badges: { crew: train ? String(train) : undefined, med: hurt.length ? String(hurt.length) : undefined, cmd: head.cmd },
+    badges: { crew: train ? String(train) : undefined, med: hurt.length + beds.length ? String(hurt.length + beds.length) : undefined, cmd: head.cmd },
     // who the rooms show: fit pilots in the crew quarters, the injured in the med bay's beds. Standing pilots get a
     // woman's body for a woman's face; anyone lying down (a bunk, a bed) or in the bacta pod uses the one patient
     // model, a man's body, whatever their face: there is no woman's patient model yet.
-    crew: { fit: fit.map(aboard), hurt: hurt.map(aboard) },
+    // A pilot and a soldier talk at the table; the next pilot has the bunk.
+    crew: { fit: up.length ? [...pilots.slice(0, 1), up[0], ...pilots.slice(1), ...up.slice(1)] : pilots, hurt: [...hurt.map(aboard), ...beds.map(offDuty)] },
   };
 }
 const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY_SEX.female.includes(portraitOf(x)) });
+
+const offDuty = (x: Soldier): DeckPerson => ({ id: x.id, female: WOMEN.includes(x.name.split(' ')[0]), soldier: true });
 
 /** The command ship during a war: the same rooms, with the war's squadron and a quartermaster in the command center. */
 export interface WarDeck { room(r?: Room): void; refresh(): void; close(): void }
@@ -485,7 +501,7 @@ export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, ref
       render: (x, hull, body) => {
         if (x === 'cmd') return o.stores(body, refresh);
         if (x === 'crew') return crewRoom(body, refresh, home());
-        if (x === 'med') return medBay(body, home());
+        if (x === 'med') return medBay(body, home(), refresh);
         if (hull) shipBay(body, hull, refresh, home());
       },
       overlay: (hull, el) => hullOverlay(el, hull),
@@ -587,9 +603,43 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
   body.querySelector<HTMLButtonElement>('[data-school]')!.onclick = () => { leave(); openTraining(go, true); };
 }
 
+/** Which half of the crew quarters is showing, where soldiers share them. */
+let bunks: 'pilots' | 'soldiers' = 'pilots';
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const downsText = (x: Soldier) => (x.downs ? `Down ${x.downs} of ${MAX_DOWNS}${atRisk(x) ? ': once more kills them' : ''}` : '');
+/** A soldier's row, the same as a pilot's: face, name, how they are, their record. */
+function soldierRow(x: Soldier, h: Home, how: { note?: string; under?: string; actions?: string; bed?: boolean }) {
+  const why = how.note ?? downsText(x);
+  return `<li class="pilot-row has-face${x.dead || (x.bed !== null && !how.bed) ? ' unfit' : ''}">
+      ${soldierFace(x, 52, x.dead ? 'lost' : x.bed !== null || x.downs ? 'injured' : undefined)}
+      <div class="pilot-body">
+        <div class="pilot-head"><b>${esc(x.name)}</b>${why ? `<span class="hint warn">${why}</span>` : ''}</div>
+        ${how.under ?? `<span class="hint">${esc(roleName(x))} · ${x.xp} XP · ${count(x.kills, 'kill')} · ${count(x.missions, 'mission')}</span>`}
+        ${how.actions ? `<div class="pilot-actions">${how.actions}</div>` : ''}
+      </div>
+    </li>`;
+}
+const treatBtn = (x: Soldier, t: Troops) => (x.downs ? `<button class="${atRisk(x) ? 'go' : 'opt'} mini" data-treat="${x.id}" ${t.canTreat(x.id) ? '' : 'disabled'}>${t.free ? `Treat · ${count(x.downs, 'turn')} in the med bay` : 'Every bed is taken'}</button>` : '');
+const bindTreat = (body: HTMLElement, t: Troops, refresh: () => void) => body.querySelectorAll<HTMLButtonElement>('[data-treat]').forEach((b) => { b.onclick = () => { t.treat(b.dataset.treat!); refresh(); }; });
+const bunkTabs = () => `<div class="crew-tabs" role="group" aria-label="Who to show">${(['pilots', 'soldiers'] as const).map((x) => `<button aria-pressed="${bunks === x}" data-bunks="${x}">${x === 'pilots' ? 'Pilots' : 'Soldiers'}</button>`).join('')}</div>`;
+
+/** The soldiers' half of the crew quarters: their records, and new recruits. */
+function soldierBunks(body: HTMLElement, refresh: () => void, home: Home, t: Troops) {
+  const here = t.soldiers.filter((x) => !x.dead), roles = [...new Set(t.soldiers.map((x) => x.cls))];
+  body.innerHTML = `
+    <h2>Crew quarters</h2>${bunkTabs()}
+    <p class="lead">${here.length} of ${MAX_SOLDIERS} soldiers. Up to ${SQUAD_SIZE} go on a mission. Going down ${MAX_DOWNS} times without treatment is death.</p>
+    <ul class="pilot-list">${here.map((x) => soldierRow(x, home, x.bed !== null ? { note: `In the med bay: ${count(x.bed - home.at, 'more turn')}` } : { actions: treatBtn(x, t) })).join('')}</ul>
+    <h3>Recruit</h3>${typeof t.recruit === 'string' ? `<p class="hint">${t.recruit}</p>` : `<p class="hint">${t.recruit} supplies each. You have ${t.supplies}.</p><div class="pilot-actions">${roles.map((c) => `<button class="opt mini" data-hire="${c}" ${(t.recruit as number) > t.supplies ? 'disabled' : ''}>${esc(CLASSES[c].name)}</button>`).join('')}</div>`}`;
+  bindTreat(body, t, refresh);
+  body.querySelectorAll<HTMLButtonElement>('[data-hire]').forEach((b) => { b.onclick = () => { t.hire(b.dataset.hire as ClassId); refresh(); }; });
+}
+
 /** Crew quarters: each pilot's record, and experience to spend on initiative or talents. */
 function crewRoom(body: HTMLElement, refresh: () => void, home = campaignHome()) {
   const { at } = home, c = home;
+  const tabs = () => body.querySelectorAll<HTMLButtonElement>('[data-bunks]').forEach((b) => { b.onclick = () => { bunks = b.dataset.bunks as typeof bunks; body.scrollTop = 0; crewRoom(body, refresh, home); }; });
+  if (home.troops && bunks === 'soldiers') { soldierBunks(body, refresh, home, home.troops); tabs(); return; }
   const row = (x: RosterPilot) => {
     const why = unfitReason(x, at);
     const promo = x.initiative >= MAX_INITIATIVE ? '' : `<button class="${canPromote(x) ? 'go' : 'opt'} mini" data-promote="${x.id}" ${canPromote(x) ? '' : 'disabled'}>Initiative ${x.initiative + 1} · ${promoteCost(x)} XP</button>`;
@@ -609,40 +659,44 @@ function crewRoom(body: HTMLElement, refresh: () => void, home = campaignHome())
   };
   const active = c.roster.filter((x) => x.status === 'active');
   body.innerHTML = `
-    <h2>Crew quarters</h2>
+    <h2>Crew quarters</h2>${home.troops ? bunkTabs() : ''}
     <p class="lead">Pilots earn experience for coming home: 2 XP, +1 for a win, +1 per kill (you +1 for leading). Spend it on initiative (twice the new value)
       or on talents (${TALENT_COST} XP; one slot at initiative 3, a second at 5).</p>
     <ul class="pilot-list">${active.map(row).join('')}</ul>`;
   const save = (roster: RosterPilot[]) => { home.save({ roster }); refresh(); };
+  tabs();
   body.querySelectorAll<HTMLButtonElement>('[data-promote]').forEach((b) => { b.onclick = () => save(promote(c.roster, b.dataset.promote!)); });
   body.querySelectorAll<HTMLButtonElement>('[data-learn]').forEach((b) => { b.onclick = () => save(learnTalent(c.roster, b.dataset.learn!, b.dataset.talent!)); });
 }
 
-/** The med bay: pilots recovering from being shot down, and those lost or missing. */
-function medBay(body: HTMLElement, home = campaignHome()) {
+/** The med bay: pilots and soldiers recovering, soldiers who need treatment, and those lost or missing. */
+function medBay(body: HTMLElement, home = campaignHome(), refresh = () => {}) {
   const { at } = home, c = home;
   const hurt = c.roster.filter((x) => x.status === 'active' && !canFly(x, at));
   const gone = c.roster.filter((x) => x.status !== 'active');
   const left = (x: RosterPilot) => Math.max(1, (x.injuredUntil ?? 0) - at);
+  const t = home.troops, men = t?.soldiers ?? [], beds = men.filter((x) => !x.dead && x.bed !== null), worn = men.filter((x) => canFight(x) && x.downs).sort((a, b) => b.downs - a.downs), dead = men.filter((x) => x.dead);
   body.innerHTML = `
     <h2>Med bay</h2>
-    <p class="lead">Pilots shot down eject. Picked up by the medic, they recover here and sit out the next ${home.unit}.</p>
-    ${hurt.length ? `<ul class="pilot-list">${hurt.map((x) => `<li class="pilot-row has-face">
+    <p class="lead">Pilots shot down eject. Picked up by the medic, they recover here and sit out the next ${home.unit}.${t ? ` Soldiers who have gone down are treated here, a turn for each time. ${t.free} of ${BEDS} beds free.` : ''}</p>
+    ${hurt.length + beds.length ? `<ul class="pilot-list">${hurt.map((x) => `<li class="pilot-row has-face">
       ${portraitImg(x, 52, 'injured')}
       <div class="pilot-body">
         <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">Recovering</span></div>
         <div class="ix-bar hurt"><i style="width:${left(x) > 1 ? 25 : 60}%"></i></div>
         <span class="hint">Sits out the next ${left(x) > 1 ? `${left(x)} ${home.unit}s` : home.unit}.</span>
       </div>
-    </li>`).join('')}</ul>` : '<p class="ix-empty">Every bed is empty: the whole squadron is fit to fly.</p>'}
-    ${gone.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map((x) => `<li class="pilot-row has-face unfit">
+    </li>`).join('')}${beds.map((x) => soldierRow(x, home, { bed: true, note: 'Recovering', under: `<div class="ix-bar hurt"><i style="width:${x.bed! - at > 1 ? 25 : 60}%"></i></div><span class="hint">${esc(roleName(x))}. Back in ${count(x.bed! - at, 'turn')}, good as new.</span>` })).join('')}</ul>` : `<p class="ix-empty">Every bed is empty${t ? '.' : ': the whole squadron is fit to fly.'}</p>`}
+    ${worn.length ? `<h3>Needs treatment</h3><ul class="pilot-list">${worn.map((x) => soldierRow(x, home, { actions: treatBtn(x, t!) })).join('')}</ul>` : ''}
+    ${gone.length + dead.length ? `<h3>Fallen and missing</h3><ul class="pilot-list">${gone.map((x) => `<li class="pilot-row has-face unfit">
       ${portraitImg(x, 52)}
       <div class="pilot-body">
         <div class="pilot-head"><b>${esc(x.name)}</b><span class="hint warn">${x.status === 'captured' ? 'Captured' : 'Lost'}</span></div>
         ${x.status === 'captured' ? `<span class="hint">${esc(home.captured)}</span>` : ''}
         ${pilotStats(x)}
       </div>
-    </li>`).join('')}</ul>` : ''}`;
+    </li>`).join('')}${dead.map((x) => soldierRow(x, home, { note: 'Killed in action' })).join('')}</ul>` : ''}`;
+  if (t) bindTreat(body, t, refresh);
 }
 
 /** What a mission's win brings the squadron, for its card on the board. */

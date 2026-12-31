@@ -15,8 +15,8 @@ const initials = (name: string) => name.trim().split(/\s+/).filter((w) => /^\p{L
 export type PortraitState = 'injured' | 'lost' | 'captured';
 
 /** A face by seed, `size` px square, with the name as its alt text; initials if the pool doesn't have it. */
-export function portraitHtml(seed: number, name: string, size = 48, state?: PortraitState, extra = '') {
-  const url = portraitUrl(seed);
+export const portraitHtml = (seed: number, name: string, size = 48, state?: PortraitState, extra = '') => faceHtml(portraitUrl(seed), name, size, state, extra);
+export function faceHtml(url: string | undefined, name: string, size = 48, state?: PortraitState, extra = '') {
   const cls = `portrait${state ? ` ${state}` : ''}${extra ? ` ${extra}` : ''}`;
   const style = `style="--pz:${size}px"`;
   const title = state === 'injured' ? `${name} (injured)` : state === 'lost' ? `${name} (lost)` : state === 'captured' ? `${name} (captured)` : name;

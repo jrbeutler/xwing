@@ -23,7 +23,7 @@ import { loadDroids, makeDroid, type Droid, type DroidId } from './droidAsset';
 
 /** Someone aboard: a stable id (for their suit colour and build) and whether the body should be a woman's (standing
  *  pilots only: the patient model, used for anyone lying down or in the bacta pod, is a man's body). */
-export interface DeckPerson { id: string; female?: boolean }
+export interface DeckPerson { id: string; female?: boolean; /** Off duty, in the army's green. */ soldier?: boolean }
 /** Who is aboard: pilots fit to fly (the quarters show up to three) and the injured (the med bay's beds). */
 export interface DeckCrew { fit: DeckPerson[]; hurt: DeckPerson[] }
 
@@ -560,7 +560,7 @@ export class DeckLife {
 
     // crew quarters: two at the table, a third resting on a bunk (in the flight undersuit; not on phones)
     const fit = c.fit.slice(0, hh ? 2 : 3);
-    const standing = fit.slice(0, 2).map((p, i) => put('crew', pilotBody(p), cq.group, cq.stand[i], 'idle', hashStr(p.id), pick1(PILOT_SUITS, p.id)));
+    const standing = fit.slice(0, 2).map((p, i) => put('crew', pilotBody(p), cq.group, cq.stand[i], 'idle', hashStr(p.id), p.soldier ? 0x46543a : pick1(PILOT_SUITS, p.id)));
     if (standing.length === 2) pair(standing[0], standing[1]);
     if (fit[2] && cq.rest[0]) put('crew', 'patient', cq.group, cq.rest[0], 'lie', hashStr(fit[2].id), undefined, 1.62, 1.8);
 

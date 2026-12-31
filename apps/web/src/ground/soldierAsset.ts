@@ -21,7 +21,7 @@ export interface ClipInfo { duration: number; loop: boolean; rate: number; speed
 export interface Grip { at: THREE.Vector3; turn: THREE.Quaternion }
 
 /** Class colours, on shoulders, crests and knees. */
-export const CLASS_COLOR: Partial<Record<ClassId, number>> = { assault: 0xe0483e, heavy: 0xf0b93a, sharpshooter: 0x9a6bf0, medic: 0xf2f5fa, raider: 0xb3262c, captain: 0xffc64a };
+export const CLASS_COLOR: Partial<Record<ClassId, number>> = { assault: 0xe0483e, heavy: 0xf0b93a, sharpshooter: 0x9a6bf0, medic: 0xf2f5fa, comms: 0x2fbf7f, raider: 0xb3262c, captain: 0xffc64a };
 type Paint = Record<string, number>;
 const SIDES: Record<string, Paint> = {
   p1: { suit: 0x4c6480, glove: 0x20242b, armour: 0x9db8d2, accent: 0x3d9be0, trim: 0xd5e2ee, dark: 0x2a2f38, gun: 0x4a5058, steel: 0x9aa2ac, visor: 0x123a58, cross: 0xd01f1f, lamp: 0x57c7ff },
@@ -174,7 +174,7 @@ function paint(key: string, from: { mat: string; geo: THREE.BufferGeometry }[], 
   return out;
 }
 const colours = (type: ClassId, side: string): Paint => { const s = SIDES[side] ?? SIDES.p1; return { ...s, accent: CLASS_COLOR[type] ?? s.accent }; };
-const KITS: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'trooper', 'raider', 'gunner', 'captain'];
+const KITS: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'comms', 'trooper', 'raider', 'gunner', 'captain'];
 export function outfit(l: Loaded, type: ClassId, side: string, female: boolean) {
   const s = side === 'p2' ? 'p2' : 'p1', own = female ? l.woman : l.man, kit = KITS.includes(type) ? type : s === 'p2' ? 'trooper' : 'assault';
   return paint(`${type} ${s} ${female}`, [...own.get('body')!, ...own.get('limbs')!, ...own.get(`chest_${s}`)!, ...l.man.get(`helm_${s}`)!, ...l.man.get(`kit_${kit}`)!], colours(type, side));

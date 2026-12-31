@@ -103,6 +103,9 @@ blender -b --python tools/characters/soldier/build.py -- --sex male --out /tmp/x
 #   in the game: apps/web/src/ground/soldierAsset.ts + trooper.ts; dev viewer: /soldier-viewer.html
 ```
 
+- Portraits: `python3 tools/characters/soldier/portraits.py` renders everyone in its `CAST` to `apps/web/src/assets/soldiers/`, one picture for each
+  class they can have. `portrait.py` makes one person: a portraits/make_pilot.py face on this armour, helmet off. A new name in the game's
+  list needs an entry in `CAST`; until then the game shows initials.
 - `base.py` makes the body with fullbody/make_body.py's helpers (loaded without its last line, `main()`; the crew is not affected),
   with the hands closed round a grip. The woman's body is moved onto the man's skeleton, so clips, helmets and kits are shared.
 - `geo.py` has the building blocks. A `Limb` fits a smooth radius to the body round an axis; `plate` lays bevelled armour over it.

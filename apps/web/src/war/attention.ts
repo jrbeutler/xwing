@@ -2,9 +2,10 @@
 import { commandersOf } from '@xw/fleet';
 import { canLearnTalent, canPromote, fitProblem } from '@xw/engine';
 import * as W from './rules';
+import { atRisk } from './soldiers';
 import type { War } from './rules';
 
-export type WarPlace = 'bridge' | 'map' | 'hangar' | 'pilots' | 'shipyard';
+export type WarPlace = 'bridge' | 'map' | 'hangar' | 'crew' | 'med' | 'shipyard';
 /** `alarm`: it can cost you something. `todo`: worth doing. `news`: only worth knowing, so the bar doesn't count it. */
 export interface Notice { place: WarPlace; kind: 'alarm' | 'todo' | 'news'; text: string; /** The system to show on the map. */ at?: W.SystemId }
 
@@ -18,10 +19,16 @@ export function attention(w: War): Notice[] {
   if (!w.attack && w.systems.relay.owner === 'you') for (const at of new Set(w.raiders.flatMap((x) => x.next ?? []))) out.push({ place: 'map', kind: 'news', at, text: `Raiders are heading for ${name(at)}.` });
   if (w.attack) return out; // everything else waits until the raiders are answered
 
+  for (const at of W.SYSTEM_IDS.filter((x) => W.holdsOrbit(w, x))) {
+    if (!W.groundProblem(w, at, 'capital')) out.push({ place: 'map', kind: 'todo', at, text: `The way to ${name(at)}'s capital is open. Send the soldiers in.` });
+    else if (W.canFlyMission(w, at, 'skies')) out.push({ place: 'map', kind: 'todo', at, text: `You hold ${name(at)}'s orbit. Win its skies next.` });
+  }
+  const worn = w.soldiers.filter((x) => atRisk(x) && W.canTreat(w, x.id)).length;
+  if (worn) out.push({ place: 'med', kind: 'todo', text: `${plural(worn, 'soldier')} will die if they go down again. The med bay has a bed free.` });
   const convoy = W.SYSTEM_IDS.find((id) => W.canFlyMission(w, id, 'convoy'));
   if (convoy) out.push({ place: 'map', kind: 'news', at: convoy, text: `A supply convoy is passing ${name(convoy)}. Raid it for supplies.` });
   const train = w.pilots.filter((p) => p.status === 'active' && (canPromote(p) || canLearnTalent(p))).length;
-  if (train) out.push({ place: 'pilots', kind: 'todo', text: `${plural(train, 'pilot')} can train.` });
+  if (train) out.push({ place: 'crew', kind: 'todo', text: `${plural(train, 'pilot')} can train.` });
   const { hangar, stock } = w.squadron;
   const spare = Object.keys(stock).filter((id) => stock[id] && hangar.some((h) => !fitProblem(h, id, stock, w.turn))).reduce((n, id) => n + stock[id], 0);
   if (spare) out.push({ place: 'hangar', kind: 'todo', text: `${plural(spare, 'spare part')} in the armory, ready to fit.` });

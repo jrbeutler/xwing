@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { ClassId } from '@xw/ground';
 import { Trooper, loadSoldiers } from './trooper';
 
-const ALL: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'trooper', 'raider', 'gunner', 'captain'];
+const ALL: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'comms', 'trooper', 'raider', 'gunner', 'captain'];
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;

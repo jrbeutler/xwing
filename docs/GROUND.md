@@ -1,7 +1,7 @@
-# Ground missions (first try-out)
+# Ground missions
 
-Four soldiers sabotage a reactor and get out, against eight or nine enemies in three groups. On the menu under **Quick battle**. It is not
-joined to the war yet. It replaced a squad-against-squad version that alternated squads and rolled volleys of dice.
+Four soldiers sabotage a reactor or take a capital, against eight or nine enemies in three groups. On the menu under **Quick battle**, and
+the third step to taking a world in the war (`docs/WAR.md`), which passes `openGround` a `GroundBattle`. It replaced a squad-against-squad version that alternated squads and rolled volleys of dice.
 
 - `packages/ground`: the rules and the computer opponent, no graphics. Plain state with its own random seed;
   `applyGround(state, command)` returns the new state, with what happened in `log` (each event carries the units as they stood).
@@ -44,6 +44,12 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
   - `rally` (medic): anyone they revive can act at once, with one action.
   - `finisher` (sharpshooter): any enemy brought to a third of their health (`FINISH`) within range and sight is shot dead, whoever hurt them.
   - A new one needs a `PerkId`, a line in `PERKS` and its effect in `game.ts`.
+  - Comms specialist: a plain rifle, and the only one who can call an air strike.
+- Air strike (`STRIKE`): one action marks 3×3 tiles they can see. It lands when the turn ends, never misses, does 4 damage to everyone there, yours
+  too, and destroys soft cover. None under a roof or aboard a station (`canStrikeHere`), or with the comms specialist down.
+- Goals (`Goal`): `sabotage`, or `capital`: take the command console, then keep someone within 4 tiles of it for `HOLD` rounds.
+- `Recruit.downs` carries over between missions in the war; at `MAX_DOWNS` (3) going down is death at once.
+- `createGroundGame`'s `extra` adds or removes enemies: the war sets it from the garrison.
 - The charge blows after 6 rounds. More enemies land from round 9, every 3 rounds.
 
 ## Maps

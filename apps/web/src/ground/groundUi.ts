@@ -1,6 +1,7 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
-import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, key, landing, line, HEAL, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
-  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, PERKS, TEAM } from '@xw/ground';
+import { soldierFace } from '../soldierFaces';
+import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, HEAL, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
+  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, MAX_DOWNS } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
@@ -18,7 +19,23 @@ function sketch(m: GroundMap) {
   return `<svg viewBox="0 0 ${m.w} ${m.h}" aria-hidden="true" style="background:${THEMES[m.theme] ?? '#6b7480'}">${m.floors.map((f) => box(f, 'rgba(10,16,28,.35)')).join('')}${m.pieces.map((p) => box(p, p.look === 'reactor' ? '#6fffd2' : p.high ? '#141c28' : 'rgba(20,28,40,.6)')).join('')}${m.evac.map((e) => box(e, 'rgba(79,208,255,.75)')).join('')}${m.starts.map((e) => box(e, '#fff')).join('')}${box(m.reactor, '#6fffd2')}</svg>`;
 }
 
-export function openGround(back: () => void) {
+/** A mission set by the war: who goes, where, and who hears how it went. */
+export interface GroundBattle {
+  title: string; map: GroundMap; goal: Goal; team: Recruit[]; seed: number;
+  strikes: number;
+  /** Enemies more, or fewer, than the map has. */
+  extra: number;
+  /** The fighters overhead: what each flies, and the pilot's name. */
+  flyers: { hull: string; name: string }[];
+  done(r: GroundReport): void;
+}
+const FLYERS = [{ hull: 'kestrel', name: 'Vale' }, { hull: 'kestrel', name: 'Brandt' }];
+const GOALS: Record<Goal, { name: string; spot: string; about: string }> = {
+  sabotage: { name: 'Sabotage', spot: 'Reactor', about: 'Blow up the reactor, then get out.' },
+  capital: { name: 'Take the capital', spot: 'Command center', about: `Take the command center, and hold it for ${HOLD} rounds.` },
+};
+
+export function openGround(back: () => void, war?: GroundBattle) {
   const root = document.createElement('div');
   root.id = 'ground';
   root.innerHTML = `<div class="fl-view"></div>
@@ -30,6 +47,8 @@ export function openGround(back: () => void) {
   document.body.append(root);
   const $ = <E extends HTMLElement>(q: string) => root.querySelector<E>(q)!;
   const logEl = $('.fl-log'), menu = $('.fl-menu'), bannerEl = $('.fl-banner'), card = $('.xcard'), team = $('.xteam'), overEl = $('.xover');
+  let goal: Goal = war?.goal ?? 'sabotage', squad = SQUAD.slice(0, SQUAD_SIZE).map((x) => x.cls);
+  const flyers = war?.flyers.length ? war.flyers : FLYERS;
   let s: GroundState, place: GroundMap, picking = false, ringOpen = false, scene: GroundScene | undefined, live = true, busy = true, run = 0, speed = 1;
   let sel: string | null = null, mode: Mode = { kind: 'idle' }, ways = new Map<number, Way>();
   /** Enemies on the view just now. */
@@ -94,12 +113,16 @@ export function openGround(back: () => void) {
         await v.tween(650);
         break;
       }
+      case 'called': { draw(e.units); v.marked(s.incoming.map((x) => x.at)); banner('AIR STRIKE CALLED', 'round', 1300); log(`${who(u(e.id))} calls an air strike. It lands when your turn ends.`, true); await v.signal(e.id); break; }
       case 'blast': {
-        await v.look(e.at, { ms: 350 });
-        await v.blast(e.id, e.at, e.how, BLAST[e.how].radius, e.broken);
+        if (e.how === 'strike') {
+          await v.look(e.at, { ms: 450, dist: 30 });
+          banner(`${flyers[0].name.toUpperCase()}: COMING IN HOT`, 'round', 2200);
+          await v.strike(e.at, flyers.map((f) => f.hull), e.broken);
+        } else { await v.look(e.at, { ms: 350 }); await v.blast(e.id, e.at, e.how, BLAST[e.how].radius, e.broken); }
         for (const h of e.hits) v.float(h.id, `−${h.damage}`, 'hit');
         draw(hurt(e.units, e.hits));
-        log(`${who(u(e.id))}: ${e.how}. ${e.hits.map((h) => `${who(u(h.id))} −${h.damage}`).join(', ') || 'Nobody hit'}${e.broken.length ? '; cover destroyed' : ''}.`);
+        log(`${e.how === 'strike' ? `<b>Air strike</b> (${flyers.map((f) => f.name).join(', ')})` : `${who(u(e.id))}: ${e.how}`}. ${e.hits.map((h) => `${who(u(h.id))} −${h.damage}`).join(', ') || 'Nobody hit'}${e.broken.length ? '; cover destroyed' : ''}.`);
         await v.tween(500);
         break;
       }
@@ -127,9 +150,10 @@ export function openGround(back: () => void) {
       }
       case 'perk': { draw(e.units); v.float(e.id, `${PERKS[e.what].name.toUpperCase()} · +1 ACTION`, 'good'); log(`${who(u(e.id))}: ${PERKS[e.what].name.toLowerCase()}, one more action.`); await v.look(u(e.id), { ms: 300 }); await v.signal(e.id); await v.tween(300); break; }
       case 'bleeding': { const x = u(e.id); draw(e.units); log(`${who(x)} is down, and must be revived next turn.`); break; }
-      case 'planted': await v.plant(e.id); v.goals(true); draw(e.units); banner(`CHARGE SET · ${FUSE} ROUNDS TO GET OUT`, 'destroyed', 2600); log('<b>The charge is set. Get to the way out.</b>', true); await v.look(s.map.evac[4], { ms: 900 }); await v.tween(1100); break;
+      case 'planted': await v.plant(e.id); draw(e.units); if (s.goal === 'capital') { v.hold(HOLD); banner(`COMMAND CENTER TAKEN · HOLD IT ${HOLD} ROUNDS`, 'round', 2600); log(`<b>The command center is ours. Keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds.</b>`, true); await v.tween(1100); break; } v.goals(true); banner(`CHARGE SET · ${FUSE} ROUNDS TO GET OUT`, 'destroyed', 2600); log('<b>The charge is set. Get to the way out.</b>', true); await v.look(s.map.evac[4], { ms: 900 }); await v.tween(1100); break;
       case 'reinforced': draw(e.units); banner('MORE ENEMIES ARRIVE', 'hull', 1800); log('<b>More enemies have arrived.</b>', true); await v.tween(900); break;
-      case 'warned': if (e.what === 'blowing') log(`The reactor blows in ${e.rounds}.`, true); break;
+      case 'warned': if (e.what === 'blowing') log(`The reactor blows in ${e.rounds}.`, true); if (e.what === 'holding') { v.hold(e.rounds); log(`Hold the command center: ${e.rounds} more.`, true); } break;
+      case 'holdLost': v.hold(null); banner('COMMAND CENTER LOST', 'hull', 2000); log('<b>Nobody was left to hold the command center. Take it again.</b>', true); await v.tween(900); break;
       case 'over': draw(e.units); break;
     }
   }
@@ -144,7 +168,7 @@ export function openGround(back: () => void) {
     if (s.over) { busy = false; return finish(); }
     // Stay with the soldier the player chose, even when they are done: only the player moves on to another.
     busy = false;
-    if (actor && ['shoot', 'sidearm', 'grenade', 'rocket'].includes(c.type)) await scene.back();
+    if (actor && ['shoot', 'sidearm', 'grenade', 'rocket', 'strike'].includes(c.type)) await scene.back();
     if (!live || mine !== run || busy) return;
     if (!actor) { pick(sel, true, false); return; }
     if (unitOf(s, actor).status !== 'up') { sel = null; scene.picked = null; draw(s.units); return render(); }
@@ -204,9 +228,11 @@ export function openGround(back: () => void) {
     const u = me();
     if (!u || busy) return;
     if (mode.kind === 'target') void play({ type: mode.what, unit: u.id, target: mode.id });
-    else if (mode.kind === 'throw' && mode.at && canThrow(s, u, mode.at, mode.what)) void play({ type: mode.what, unit: u.id, at: mode.at });
+    else if (mode.kind === 'throw' && mode.at && lands(u, mode.at, mode.what)) void play({ type: mode.what, unit: u.id, at: mode.at });
     else if (mode.kind === 'walk' && mode.to) void play({ type: 'move', unit: u.id, to: mode.to });
   }
+  const lands = (u: Unit, at: Tile, what: Thrown) => (what === 'strike' ? canMark(s, u, at) : canThrow(s, u, at, what));
+  const showArea = (at: Tile | null, what: Thrown, ok = true) => (what === 'strike' ? scene!.showStrike(at, ok) : scene!.showBlast(at, BLAST[what].radius, ok));
   /** What waits on a tile: the way there, its cover, and who would see or flank a soldier on it. */
   function preview(t: Tile | null) {
     const u = me(), w = t ? ways.get(key(t)) : undefined;
@@ -233,8 +259,9 @@ export function openGround(back: () => void) {
     root.classList.toggle('busy', busy);
     $('.fl-round').textContent = `Round ${s.round}`;
     const land = landing(s);
-    $('.xgoaltext').innerHTML = s.fuse !== null ? `<b class="xbad">Reactor blows in ${s.fuse}</b> · get out` : `Set a charge on the reactor${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`;
-    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${[`${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}`, ...x.perks.map((p) => `${PERKS[p].name}: ${PERKS[p].about}`)].join('\n')}"><b>${last(x)}</b><small>${x.status === 'up' ? CLASSES[x.cls].name : { down: 'Revive now', dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
+    $('.xgoaltext').innerHTML = s.goal === 'capital' ? (s.fuse !== null ? (holding(s) ? `<b class="xgood">Hold the command center: ${s.fuse}</b>` : '<b class="xbad">Get back to the command center</b>') : `Take the command center${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`)
+      : s.fuse !== null ? `<b class="xbad">Reactor blows in ${s.fuse}</b> · get out` : `Set a charge on the reactor${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`;
+    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${[`${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}`, ...x.perks.map((p) => `${PERKS[p].name}: ${PERKS[p].about}`)].join('\n')}">${soldierFace(x, 38, x.status === 'dead' ? 'lost' : x.hp ? undefined : 'injured')}<b>${last(x)}</b><small>${x.status === 'up' ? CLASSES[x.cls].name : { down: 'Revive now', dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
       + `<button class="xend" data-end ${up(s, 'p1').some((x) => x.ap > 0) ? '' : 'data-ready'}><b>End turn</b></button>`;
     team.querySelectorAll<HTMLButtonElement>('[data-u]').forEach((b) => { b.onclick = () => tapSoldier(b.dataset.u!); });
     team.querySelector<HTMLButtonElement>('[data-end]')!.onclick = () => void play({ type: 'endTurn' });
@@ -276,11 +303,11 @@ export function openGround(back: () => void) {
       if (p) go = p.used > 1 ? `Move (${p.used} actions)` : 'Move (1 action)';
       html += `<p class="xkey">${Array.from({ length: u.ap }, (_, i) => `<span data-n="${i + 1}">${i + 1} ${i ? 'actions' : 'action'}</span>`).join('')}</p>`;
     } else if (mode.kind === 'throw') {
-      const { at, what } = mode, ok = !!at && canThrow(s, u, at, what), hit = at ? inBlast(s, at, what).filter((x) => x.side === 'p1' || shown.has(x.id)) : [], own = hit.filter((x) => x.side === 'p1');
+      const { at, what } = mode, ok = !!at && lands(u, at, what), hit = at ? (what === 'strike' ? inStrike(s, at) : inBlast(s, at, what)).filter((x) => x.side === 'p1' || shown.has(x.id)) : [], own = hit.filter((x) => x.side === 'p1');
       scene!.choices = new Set();
-      scene!.showBlast(at, BLAST[what].radius, ok);
-      html = at ? (ok ? `<p><b>${BLAST[what].damage} damage</b> to ${hit.length ? hit.map(who).join(', ') : 'nobody in sight'}. Breaks soft cover.${own.length ? ' <b class="xbad">That includes your own.</b>' : ''}</p>` : '<p class="xbad">Out of range or sight.</p>') : `<p>Tap where the ${what} should land.</p>`;
-      go = what === 'rocket' ? 'Launch' : 'Throw'; off = !ok;
+      showArea(at, what, ok);
+      html = at ? (ok ? `<p><b>${what === 'strike' ? STRIKE.damage : BLAST[what].damage} damage</b> to ${hit.length ? hit.map(who).join(', ') : 'nobody in sight'}. Breaks soft cover.${what === 'strike' ? ' Lands when your turn ends.' : ''}${own.length ? ' <b class="xbad">That includes your own.</b>' : ''}</p>` : '<p class="xbad">Out of range or sight.</p>') : `<p>Tap where the ${what === 'strike' ? 'fighters should hit' : `${what} should land`}.</p>`;
+      go = what === 'strike' ? 'Call it in' : what === 'rocket' ? 'Launch' : 'Throw'; off = !ok;
     } else {
       const { what, id } = mode, t = unitOf(s, id), all = targetsOf(s, u, what);
       scene!.showPath(null);
@@ -317,14 +344,15 @@ export function openGround(back: () => void) {
   }
 
   // ---- start, help and the end ----
-  const HELP = `<h2>Sabotage the reactor</h2><p>Four soldiers. Find the reactor, stand next to it and set a charge, then get to the way out within ${FUSE} rounds. More enemies arrive from round ${LANDINGS}, then every ${EVERY} rounds.</p>
+  const help = () => `<h2>${GOALS[goal].name}</h2><p>${goal === 'capital' ? `Four soldiers. Stand next to the command console and take it, then keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds. They counterattack at once. ` : 'Four soldiers. Find the reactor, stand next to it and set a charge, then get to the way out within ' + FUSE + ' rounds. '}More enemies arrive from round ${LANDINGS}, then every ${EVERY} rounds.</p>
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
     <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
     <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
-    <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health. The dead stay dead.</li>
+    <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>
+    <li><b>Air strikes</b> need a comms specialist, and fighters who hold the skies. They mark a 3 by 3 area, and it is hit when your turn ends. Nobody is hit inside a station.</li>
     <li><b>Stim packs</b> give health back. The medic carries three, the assault one. Everyone has one grenade.</li>
-    <li><b>Special abilities</b> work by themselves:<ul>${TEAM.flatMap((t) => CLASSES[t.cls].perks.map((p) => `<li><b>${PERKS[p].name}</b> (${CLASSES[t.cls].name.toLowerCase()}): ${PERKS[p].about}</li>`)).join('')}</ul></li></ul>`;
+    <li><b>Special abilities</b> work by themselves:<ul>${SQUAD.flatMap((t) => CLASSES[t.cls].perks.map((p) => `<li><b>${PERKS[p].name}</b> (${CLASSES[t.cls].name.toLowerCase()}): ${PERKS[p].about}</li>`)).join('')}</ul></li></ul>`;
   function sheet(html: string, buttons: [string, () => void][]) {
     overEl.hidden = false;
     overEl.innerHTML = `<div>${html}<div class="xgo">${buttons.map(([t], i) => `<button class="${i === buttons.length - 1 ? 'go' : 'opt'}">${t}</button>`).join('')}</div></div>`;
@@ -334,22 +362,30 @@ export function openGround(back: () => void) {
   function places() {
     picking = true;
     overEl.hidden = false;
-    overEl.innerHTML = `<div><h2>Choose the ground</h2><div class="xmaps">${MAPS.map((m) => `<button data-map="${m.id}">${sketch(m)}<span><b>${m.name}</b><small>${m.blurb}</small></span></button>`).join('')}<button data-map="random">${icon('random')}<span><b>Anywhere</b><small>One of these, picked at random.</small></span></button></div><div class="xgo"><button class="opt" data-back>Main menu</button></div></div>`;
+    const full = squad.length === SQUAD_SIZE;
+    overEl.innerHTML = `<div><h2>Ground mission</h2><div class="xpick">${(Object.keys(GOALS) as Goal[]).map((g) => `<button data-goal="${g}" aria-pressed="${g === goal}"><b>${GOALS[g].name}</b><small>${GOALS[g].about}</small></button>`).join('')}</div>
+      <h3>Your squad <small>${squad.length} of ${SQUAD_SIZE}${full ? (squad.includes('comms') ? ' · two air strikes to call' : ' · no air strikes without a comms specialist') : ': choose who goes'}</small></h3><div class="xpick xsquad">${SQUAD.map((x) => `<button data-cls="${x.cls}" aria-pressed="${squad.includes(x.cls)}">${soldierFace(x, 38)}<span><b>${CLASSES[x.cls].name}</b><small>${CLASSES[x.cls].blurb}</small></span></button>`).join('')}</div>
+      <h3>Choose the ground to start</h3><div class="xmaps">${MAPS.map((m) => `<button data-map="${m.id}" ${full ? '' : 'disabled'}>${sketch(m)}<span><b>${m.name}</b><small>${m.blurb}</small></span></button>`).join('')}<button data-map="random" ${full ? '' : 'disabled'}>${icon('random')}<span><b>Anywhere</b><small>One of these, picked at random.</small></span></button></div><div class="xgo"><button class="opt" data-back>Main menu</button></div></div>`;
+    const again = () => { const box = overEl.firstElementChild!, at = box.scrollTop; places(); overEl.firstElementChild!.scrollTop = at; };
+    overEl.querySelectorAll<HTMLButtonElement>('[data-goal]').forEach((b) => { b.onclick = () => { goal = b.dataset.goal as Goal; again(); }; });
+    // Whoever is chosen past the fourth takes the place of the one chosen longest ago.
+    overEl.querySelectorAll<HTMLButtonElement>('[data-cls]').forEach((b) => { b.onclick = () => { const c = b.dataset.cls as Unit['cls']; squad = squad.includes(c) ? squad.filter((x) => x !== c) : [...squad, c].slice(-SQUAD_SIZE); again(); }; });
     overEl.querySelectorAll<HTMLButtonElement>('[data-map]').forEach((b) => { b.onclick = () => begin(MAPS.find((m) => m.id === b.dataset.map) ?? MAPS[Math.floor(Math.random() * MAPS.length)]); });
     overEl.querySelector<HTMLButtonElement>('[data-back]')!.onclick = leave;
   }
   function finish() {
     render();
     const o = s.over!, own = s.units.filter((u) => u.side === 'p1');
-    sheet(`<h2>${o.won ? 'Mission complete' : 'Mission failed'}</h2><p>${o.why}</p><ul class="xroll">${own.map((u) => `<li class="${u.status}"><b>${u.name}</b> <small>${CLASSES[u.cls].name}</small><span>${u.status === 'out' ? (u.hp ? 'Got out' : 'Carried out') : 'Lost'} · ${u.kills} ${u.kills === 1 ? 'kill' : 'kills'}</span></li>`).join('')}</ul><p>${s.units.filter((u) => u.side === 'p2' && u.status === 'dead').length} enemies killed in ${s.round} rounds.</p>`, [['Main menu', leave], ['Another place', places], ['Try again', () => begin(place)]]);
+    sheet(`<h2>${o.won ? 'Mission complete' : 'Mission failed'}</h2><p>${o.why}</p><ul class="xroll">${own.map((u) => `<li class="${u.status}">${soldierFace(u, 40, u.status === 'dead' ? 'lost' : u.hp ? undefined : 'injured')}<b>${u.name}</b> <small>${CLASSES[u.cls].name}</small><span>${u.status === 'out' ? (u.hp ? 'Got out' : 'Carried out') : u.status === 'dead' ? 'Lost' : u.status === 'up' ? 'Safe' : 'Wounded'} · ${u.kills} ${u.kills === 1 ? 'kill' : 'kills'}</span></li>`).join('')}</ul><p>${s.units.filter((u) => u.side === 'p2' && u.status === 'dead').length} enemies killed in ${s.round} rounds.</p>`, war ? [['Continue', leave]] : [['Main menu', leave], ['Another place', places], ['Try again', () => begin(place)]]);
   }
   function begin(map: GroundMap) {
     run++; busy = true; place = map; picking = false; ring.show(null, false);
     scene?.dispose();
     $('.fl-view').replaceChildren(); logEl.replaceChildren(); fallen.clear(); shown.clear();
-    s = createGroundGame({ seed: (Math.random() * 2 ** 31) | 0, map });
+    s = createGroundGame(war ? { seed: war.seed, map, goal, team: war.team, strikes: war.strikes, extra: war.extra }
+      : { seed: (Math.random() * 2 ** 31) | 0, map, goal, team: SQUAD.filter((x) => squad.includes(x.cls)), strikes: squad.includes('comms') && canStrikeHere(map) ? 2 : 0 });
     sel = 'a1'; mode = { kind: 'idle' };
-    scene = new GroundScene($('.fl-view'), s.map);
+    scene = new GroundScene($('.fl-view'), s.map, GOALS[goal].spot);
     scene.speed = speed;
     scene.onFrame = follow;
     if (import.meta.env.DEV) (window as unknown as { __gr?: unknown }).__gr = { scene, get s() { return s; }, set s(v) { s = v; }, get busy() { return busy; }, get mode() { return mode; }, get ringOpen() { return ringOpen; }, pick, draw: () => draw(s.units) };
@@ -371,13 +407,13 @@ export function openGround(back: () => void) {
       // A mouse has already shown the way by pointing; a finger shows it first, and a second tap goes.
       if (!touch || (mode.to && same(mode.to, t))) { mode = { kind: 'walk', to: t }; confirm(); } else { mode = { kind: 'walk', to: t }; render(); }
     };
-    scene.onHover = (t) => { if (busy || !me()) return; if (mode.kind === 'throw') { if (t && onMap(s, t)) scene!.showBlast(t, BLAST[mode.what].radius, canThrow(s, me()!, t, mode.what)); else scene!.showBlast(mode.at, BLAST[mode.what].radius); } else if (mode.kind === 'walk' && !mode.to) { const p = preview(t), el = card.querySelector('.xinfo'); if (el) el.innerHTML = about(p); } };
-    draw(s.units); scene.goals(false);
+    scene.onHover = (t) => { if (busy || !me()) return; if (mode.kind === 'throw') { if (t && onMap(s, t)) showArea(t, mode.what, lands(me()!, t, mode.what)); else showArea(mode.at, mode.what, !mode.at || lands(me()!, mode.at, mode.what)); } else if (mode.kind === 'walk' && !mode.to) { const p = preview(t), el = card.querySelector('.xinfo'); if (el) el.innerHTML = about(p); } };
+    draw(s.units); scene.goals(false); scene.showExit(goal === 'sabotage');
     void scene.look(s.units[0], { dist: 24, ms: 0 });
     busy = false; overEl.hidden = true;
     let read = false; try { read = localStorage.getItem('xw-ground-help') === 'tactics'; } catch { /* storage unavailable */ }
     pick('a1');
-    if (!read) sheet(HELP, [['Start', () => { try { localStorage.setItem('xw-ground-help', 'tactics'); } catch { /* storage unavailable */ } }]]);
+    if (!read) sheet(help(), [['Start', () => { try { localStorage.setItem('xw-ground-help', 'tactics'); } catch { /* storage unavailable */ } }]]);
   }
   const keys = (e: KeyboardEvent) => {
     if (!live || !scene || busy || !overEl.hidden || e.metaKey || e.ctrlKey || (e.target as HTMLElement).closest?.('input, select, dialog')) return;
@@ -391,8 +427,9 @@ export function openGround(back: () => void) {
     else if (item && !item.why) aim(item.id);
   };
   addEventListener('keydown', keys);
-  function leave() { live = false; run++; removeEventListener('keydown', keys); scene?.dispose(); root.remove(); back(); }
+  function leave() { live = false; run++; removeEventListener('keydown', keys); scene?.dispose(); root.remove(); if (war) war.done(s ? groundReport(s) : { won: false, rounds: 0, soldiers: war.team.map((x) => ({ home: true, kills: 0, downs: x.downs ?? 0 })) }); else back(); }
 
+  if (war) { $('.fl-hud .xgoaltext').before(Object.assign(document.createElement('span'), { className: 'xplace', textContent: war.title })); menu.querySelector<HTMLElement>('[data-m=again]')!.hidden = true; menu.querySelector('[data-m=leave]')!.textContent = 'Withdraw'; }
   $('.fl-menubtn').onclick = () => { menu.hidden = !menu.hidden; };
   root.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('.fl-menu, .fl-menubtn')) menu.hidden = true; });
   $('.fl-logbtn').onclick = () => { logEl.hidden = !logEl.hidden; $('.fl-logbtn').setAttribute('aria-expanded', String(!logEl.hidden)); logEl.scrollTop = logEl.scrollHeight; };
@@ -400,9 +437,9 @@ export function openGround(back: () => void) {
     const m = b.dataset.m;
     if (m === 'speed') { speed = speed === 1 ? 2 : 1; if (scene) scene.speed = speed; b.innerHTML = `Animation speed: <b>${speed}×</b>`; return; }
     menu.hidden = true;
-    if (m === 'help') { if (picking) sheet(HELP, [['Back', places]]); else if (overEl.hidden) sheet(HELP, [['Back to the mission', () => {}]]); }
+    if (m === 'help') { if (picking) sheet(help(), [['Back', places]]); else if (overEl.hidden) sheet(help(), [['Back to the mission', () => {}]]); }
     else if (m === 'again') { if (scene && !picking && await ask('Start this mission again?', 'Start again')) begin(place); }
-    else if (!scene || s.over || await ask('Leave this mission?', 'Leave')) leave();
+    else if (!scene || s.over || await ask(war ? 'Withdraw? The mission fails. Whoever is standing gets away; anyone down is lost.' : 'Leave this mission?', war ? 'Withdraw' : 'Leave')) leave();
   }; });
-  void loadSoldiers().then(() => { if (live) places(); }, () => sheet('<p>The soldiers could not be loaded. Check your connection and try again.</p>', [['Main menu', leave]]));
+  void loadSoldiers().then(() => { if (!live) return; if (war) begin(war.map); else places(); }, () => sheet('<p>The soldiers could not be loaded. Check your connection and try again.</p>', [['Main menu', leave]]));
 }

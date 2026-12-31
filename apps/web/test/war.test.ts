@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { fitGear } from '@xw/engine';
 import { createFleetGame, refitProblem } from '@xw/fleet';
-import { WAR_PLAYERS, autoFleet, autoMission } from '../src/war/auto';
+import { WAR_PLAYERS, autoFleet, autoMission, autoSoldiers } from '../src/war/auto';
 import * as W from '../src/war/rules';
+import type { GroundReport } from '@xw/ground';
 import type { FleetReport, War } from '../src/war/rules';
 
 /** Ships of the first fleet. */
 const at = (...xs: number[]) => xs.map((i) => ({ fleet: 1, i }));
 /** A war with the fleet at the Relay, next to the Gate, and no raiders about. */
 const atRelay = (f: (w: War) => void = () => {}) => { const w = W.newWar(7, 'difficult'); w.fleets[0].at = 'relay'; w.supplies = 6; w.systems.gate.ships = ['marauder']; w.raiders = []; w.due = []; f(w); return w; };
+/** Your fleet over an enemy world whose ships are gone, since last turn. */
+const over = (id: W.SystemId, f: (w: War) => void = () => {}) => atRelay((n) => { n.turn = 3; n.fleets[0].at = id; Object.assign(n.systems[id], { ships: [], squadrons: [], orbitOn: 1 }); f(n); });
+const ground = (n: number, x: Partial<GroundReport> = {}): GroundReport => ({ won: true, rounds: 8, soldiers: Array.from({ length: n }, () => ({ home: true, kills: 0, downs: 0 })), ...x });
 const report = (w: War, id: W.SystemId, x: Partial<FleetReport> = {}): FleetReport => {
   const f = W.fleetFight(w, id).setup;
   return { won: true, drew: false, withdrew: false, mine: f.damage!.p1.map((damage) => ({ lost: false, damage })), mySquadrons: f.squadrons!.p1.map(() => false), theirs: f.fleets.p2.map(() => true), theirSquadrons: f.squadrons!.p2.map(() => true), ...x };
@@ -23,7 +27,7 @@ describe('war map', () => {
     expect(W.defenseOf(clean, 'gate').raiders).toBeNull();
     expect(W.afterMission(w, 'gate', 'strike', { won: true, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: true });
     expect(W.afterMission(w, 'gate', 'strike', { won: false, losses: 1 }).systems.gate).toMatchObject({ alert: 2, cut: false });
-    expect([clean.turn, clean.acted, W.endTurn(clean).turn]).toEqual([w.turn, true, w.turn + 1]);
+    expect([clean.turn, clean.used.ace, W.endTurn(clean).turn]).toEqual([w.turn, true, w.turn + 1]);
   });
 
   it('alert changes the defense and who places first', () => {
@@ -46,10 +50,9 @@ describe('war map', () => {
     expect(s.ships[0].cards).toHaveLength(3);
   });
 
-  it('taking Blackreef wins; losing Haven or running out of turns loses', () => {
-    const near = atRelay((n) => { n.fleets[0].at = 'gate'; n.systems.gate.owner = 'you'; n.troops = 6; n.systems.blackreef.garrison = 0; });
-    const wars = Array.from({ length: 12 }, (_, i) => { const w = { ...near, rng: i * 99991 + 1 }; return W.afterFleet(w, W.fleetFight(w, 'blackreef'), report(w, 'blackreef')); });
-    expect(wars.some((w) => w.result === 'won')).toBe(true);
+  it('taking Blackreef\'s capital wins; losing Haven or running out of turns loses', () => {
+    const near = over('blackreef', (n) => { n.systems.gate.owner = 'you'; n.systems.blackreef.skies = 1; });
+    expect(W.afterGround(near, W.groundFight(near, 'blackreef', 'capital'), ground(4)).result).toBe('won');
     const raid = atRelay((n) => { n.raiders = [{ id: 1, at: 'relay', next: 'haven', wait: 0, ships: ['cutter'], squadrons: [] }]; });
     const hit = W.endTurn(raid);
     expect(hit.attack).toBe('haven');
@@ -106,7 +109,7 @@ describe('war map', () => {
 
   it('a plan sends only the ships chosen; a feint keeps the raiders away and costs the decoy', () => {
     const w = atRelay((n) => { n.raiders = [{ id: 1, at: 'gate', next: null, wait: 9, ships: ['cutter'], squadrons: [] }]; });
-    const plan: W.Plan = { ships: at(0, 2), squadrons: at(1), troops: 2, approach: 'feint' };
+    const plan: W.Plan = { ships: at(0, 2), squadrons: at(1), approach: 'feint' };
     expect(W.planProblem(w, 'gate', plan)).toBeNull();
     expect(W.planProblem(w, 'gate', { ...plan, ships: at(0, 1, 2) })).toMatch(/decoy/);
     const f = W.fleetFight(w, 'gate', plan);
@@ -142,11 +145,62 @@ describe('war map', () => {
     expect(W.endTurn(w).fleets.map((f) => f.moved)).toEqual([false, false]);
   });
 
-  it('one big action a turn, whatever it is', () => {
+  it('each leader gives one order a turn', () => {
     const w = W.afterMission(second('haven'), 'gate', 'spy', { won: true, losses: 0 });
-    expect([W.canFlyMission(w, 'gate', 'strike'), W.canRaid(w, 'gate'), W.canAct(w)]).toEqual([false, false, false]);
+    expect([W.canFlyMission(w, 'gate', 'strike'), W.canOrder(w, 'admiral'), W.groundProblem(w, 'gate', 'raid')]).toEqual([false, true, null]);
     expect(W.move(w, 2, 'relay').fleets[1].at).toBe('relay');
-    expect(W.canRaid(W.endTurn(w), 'gate')).toBe(true);
+    const n = W.afterGround(w, W.groundFight(w, 'gate', 'raid'), ground(4));
+    expect([n.systems.gate.dark, W.canOrder(n, 'general')]).toEqual([true, false]);
+    expect(W.canFlyMission(W.endTurn(n), 'gate', 'strike')).toBe(true);
+  });
+
+  it('a world falls in three steps, a turn apart: space, skies, capital', () => {
+    let w = atRelay();
+    expect([W.skiesProblem(w, 'gate'), W.groundProblem(w, 'gate', 'capital')]).toEqual([expect.stringMatching(/orbit/), expect.stringMatching(/orbit/)]);
+    w = W.afterFleet(w, W.fleetFight(w, 'gate'), report(w, 'gate'));
+    expect([w.fleets[0].at, W.holdsOrbit(w, 'gate'), W.canFlyMission(w, 'gate', 'skies')]).toEqual(['gate', true, false]);
+    w = W.endTurn(w);
+    expect(W.canFlyMission(w, 'gate', 'skies')).toBe(true);
+    w = W.afterMission(w, 'gate', 'skies', { won: true, losses: 0 });
+    expect([w.systems.gate.skies, W.groundProblem(w, 'gate', 'capital')]).toEqual([2, expect.stringMatching(/next turn/)]);
+    w = W.endTurn(w);
+    const f = W.groundFight(w, 'gate', 'capital');
+    expect([f.goal, f.strikes, f.team.length]).toEqual(['capital', 2, 4]);
+    const lost = W.afterGround(w, f, ground(4, { won: false }));
+    expect(lost.systems.gate).toMatchObject({ owner: 'enemy', skies: 2, garrison: w.systems.gate.garrison + 1 });
+    const n = W.afterGround(w, f, ground(4));
+    expect([n.systems.gate.owner, n.troops, n.systems.gate.skies]).toEqual(['you', w.troops - 1, 0]);
+  });
+
+  it('leaving orbit loses the skies; a fleet there keeps more soldiers out', () => {
+    const w = over('gate', (n) => { n.systems.gate.skies = 2; n.turn = W.GROWTH - 1; }), g = w.systems.gate.garrison;
+    expect(W.move(w, 1, 'relay').systems.gate.skies).toBe(0);
+    expect(W.endTurn(w).systems.gate.garrison).toBe(g);
+    expect(W.endTurn(W.move(w, 1, 'relay')).systems.gate.garrison).toBe(g + 1);
+  });
+
+  it('a third time down is death; the hospital takes a turn for each and is shared with pilots', () => {
+    let w = over('gate', (n) => { n.systems.gate.skies = 1; });
+    const f = W.groundFight(w, 'gate', 'capital'), r = ground(4, { won: false });
+    r.soldiers[0] = { home: true, kills: 1, downs: 2 }; r.soldiers[1] = { home: false, kills: 0, downs: 3 };
+    w = W.afterGround(w, f, r);
+    const [a, b] = f.ids.map((id) => w.soldiers.find((x) => x.id === id)!);
+    expect([a.downs, a.xp, b.dead]).toEqual([2, 3, true]);
+    expect(W.groundFight(w, 'gate', 'capital', [a.id]).team[0].downs).toBe(2);
+    const full = structuredClone(w); full.pilots.slice(0, 3).forEach((p) => { p.injuredUntil = full.turn + 2; });
+    expect([W.canTreat(full, a.id), W.canTreat(w, a.id)]).toEqual([false, true]);
+    w = W.treat(w, a.id);
+    expect([W.freeBeds(w), W.squadStands(w, [a.id])]).toEqual([2, false]);
+    w = W.endTurn(W.endTurn(w));
+    expect(w.soldiers.find((x) => x.id === a.id)).toMatchObject({ bed: null, downs: 0 });
+  });
+
+  it('recruits always make up a full squad', () => {
+    const w = over('gate', (n) => { n.systems.gate.skies = 1; }), r = ground(4, { won: false });
+    r.soldiers.forEach((x) => { x.home = false; });
+    const n = W.afterGround(w, W.groundFight(w, 'gate', 'capital'), r);
+    expect(n.soldiers.filter((x) => !x.dead)).toHaveLength(4);
+    expect(new Set(n.soldiers.map((x) => x.id)).size).toBe(n.soldiers.length);
   });
 
   it('fleets from different systems attack together, and losses go to the right one', () => {
@@ -156,15 +210,15 @@ describe('war map', () => {
     r.mine[0].damage = 2; r.mine[3].lost = true;
     const n = W.afterFleet(w, f, r);
     expect(n.fleets.map((x) => [x.id, x.ships.map((y) => y.damage)])).toEqual([[1, [2, 0, 0]]]);
-    n.fleets[0].ships.push(...[0, 0, 0].map(() => ({ typeId: 'lancer', damage: 0 }))); n.fleets[0].moved = false; n.acted = false;
+    n.fleets[0].ships.push(...[0, 0, 0].map(() => ({ typeId: 'lancer', damage: 0 }))); n.fleets[0].moved = false; n.used.admiral = false;
     expect(W.fullPlan(n, 'gate').ships).toHaveLength(W.MAX_SHIPS);
   });
 
-  it('only the main fleet brings troops; another can still clear the way', () => {
-    const w = second('relay', (n) => { n.fleets[0].at = 'haven'; }), f = W.fleetFight(w, 'gate');
-    expect([W.troopsFor(w, 'gate'), f.setup.fleets.p1]).toEqual([0, ['lancer']]);
-    const n = W.afterFleet(w, f, report(w, 'gate'));
-    expect([n.systems.gate.owner, n.systems.gate.ships, n.troops, n.fleets[1].at]).toEqual(['enemy', [], 5, 'relay']);
+  it('soldiers travel with the main fleet; another can still hold an orbit', () => {
+    const w = second('relay', (n) => { n.fleets[0].at = 'haven'; }), n = W.afterFleet(w, W.fleetFight(w, 'gate'), report(w, 'gate'));
+    expect([n.systems.gate.owner, n.systems.gate.ships, n.fleets.map((f) => f.at)]).toEqual(['enemy', [], ['haven', 'gate']]);
+    n.systems.gate.skies = 1;
+    expect(W.groundProblem(n, 'gate', 'capital')).toMatch(/too far/);
   });
 
   it('losing the main fleet sends the command ship to the other one', () => {
@@ -210,13 +264,9 @@ describe('war map', () => {
     expect([w.attack, w.turn, w.raiders]).toEqual([null, 2, []]);
   });
 
-  it('a war from when there was one fleet loads, its waiting ships as a second', () => {
-    const { fleets, main: _m, acted: _a, attacker: _t, queue: _q, due: _d, raiders, ...rest } = W.newWar(7, 'difficult');
-    const old = { ...rest, v: 3, turn: 9, fleet: { at: 'relay', ships: fleets[0].ships, squadrons: fleets[0].squadrons }, reserve: [{ typeId: 'lancer', damage: 1 }], raiders: (({ id: _i, ...x }) => x)(raiders[0]), raidersBack: 0 };
-    const w = W.restoreWar(JSON.parse(JSON.stringify(old)))!;
-    expect(w.fleets.map((f) => [f.id, f.at, f.ships.length])).toEqual([[1, 'relay', 3], [2, 'haven', 1]]);
-    expect([w.v, w.main, w.raiders[0].id, w.due]).toEqual([4, 1, 1, [11]]);
-    expect(W.endTurn(w).turn).toBe(10);
+  it('a war from before the three leaders is not carried over', () => {
+    const w = W.newWar(7);
+    expect([W.restoreWar(JSON.parse(JSON.stringify(w))), W.restoreWar({ ...w, v: 4 }), W.restoreWar(null)]).toEqual([w, null, null]);
   });
 
   it('captured pilots can be broken out, or are lost when time runs out; the medic flies every mission', () => {
@@ -286,13 +336,11 @@ describe('war map', () => {
     expect([W.leader(n), n.commanders, n.log.some((l) => /flagship was lost/.test(l.text))]).toEqual([null, ['reth'], true]);
   });
 
-  it('the level sets supplies and how fast the enemy builds up; older wars are Difficult', () => {
+  it('the level sets supplies and how fast the enemy builds up', () => {
     const w = (['easy', 'normal', 'difficult'] as const).map((l) => W.newWar(7, l));
     expect(w.map((x) => [x.supplies, W.income(x), x.due[0]])).toEqual([[14, 5, 11], [8, 4, 8], [8, 3, 7]]);
     const fitted = (x: War) => W.defenseOf({ ...x, turn: 6 }, 'gate').ships.some((s) => s.upgrades);
     expect(w.map(fitted)).toEqual([false, true, true]);
-    const { level: _, ...old } = w[2];
-    expect(W.restoreWar(old)!.level).toBe('difficult');
     expect(W.restoreWar(w[0])!.level).toBe('easy');
   });
 
@@ -356,6 +404,7 @@ describe('war map', () => {
     const r = autoFleet(W.fleetFight(w, 'gate'), 5);
     expect(r.mine).toHaveLength(3);
     expect(autoMission(W.warMission(w, 'gate', 'strike'), 5)).toHaveProperty('won');
-    for (const k of ['spy', 'sabotage', 'rescue', 'convoy', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
+    expect(autoSoldiers(W.groundFight(w, 'gate', 'raid')).soldiers).toHaveLength(4);
+    for (const k of ['skies', 'spy', 'sabotage', 'rescue', 'convoy', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
   }, 30000);
 });

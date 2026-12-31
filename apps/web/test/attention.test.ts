@@ -18,7 +18,7 @@ describe('what needs attention', () => {
     expect(texts(w)).not.toContain('can train');
     w.pilots[1].xp = 20;
     expect(texts(w)).toContain('1 pilot can train.');
-    expect(badgeFor(attention(w), 'pilots').badge).toBe('1');
+    expect(badgeFor(attention(w), 'crew').badge).toBe('1');
   });
 
   it('only mentions what the player can afford', () => {
