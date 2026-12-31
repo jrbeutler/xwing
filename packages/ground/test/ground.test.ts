@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece } from '../src';
+import { CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -99,26 +99,39 @@ describe('ground mission', () => {
     expect(inBlast(s, { x: 5, y: 7 }, 'grenade').map((u) => u.id)).not.toContain('e1');
     expect(inBlast(field(), { x: 5, y: 10 }, 'grenade').map((u) => u.id)).toContain('e1');
   });
-  it('firing costs one action, so a soldier can shoot and then move, but attacks once a turn', () => {
-    const s = field(); put(s, 'a2', 5, 4);
-    const f = applyGround(s, { type: 'shoot', unit: 'a2', target: 'e1' }), u = unitOf(f, 'a2');
-    expect(u.ap).toBe(1);
-    expect(blocked(f, u, 'shoot')).toBe('Already attacked this turn');
-    expect(blocked(f, u, 'overwatch')).toBe('Already attacked this turn');
-    expect(unitOf(applyGround(f, { type: 'move', unit: 'a2', to: { x: 7, y: 4 } }), 'a2')).toMatchObject({ x: 7, ap: 0 });
-    const again = applyGround(applyGround(f, { type: 'endTurn' }), { type: 'endTurn' });
-    if (unitOf(again, 'a2').status === 'up') expect(unitOf(again, 'a2').fired).toBe(false);
+  it('there are three actions: light guns fire for one, as often as there are actions, and heavy ones for two', () => {
+    const s = field(); put(s, 'a4', 5, 4); unitOf(s, 'e1').hp = unitOf(s, 'e1').maxHp = 99;
+    let f = s;
+    for (let left = 2; left >= 0; left--) { f = applyGround(f, { type: 'shoot', unit: 'a4', target: 'e1' }); expect(unitOf(f, 'a4').ap).toBe(left); }
+    expect(blocked(f, unitOf(f, 'a4'), 'shoot')).toBe('No actions left');
+    put(s, 'a3', 5, 3);
+    const long = applyGround(s, { type: 'shoot', unit: 'a3', target: 'e1' });
+    expect(unitOf(long, 'a3').ap).toBe(1);
+    expect(blocked(long, unitOf(long, 'a3'), 'shoot')).toBe('Needs 2 actions');
+    expect(unitOf(applyGround(long, { type: 'move', unit: 'a3', to: { x: 6, y: 3 } }), 'a3')).toMatchObject({ x: 6, ap: 0 });
   });
-  it('a move costs one action, a dash both, and run and gun fires after a dash', () => {
-    const s = field(), far = { x: 5 + 7 + 4, y: 5 };
-    expect(unitOf(applyGround(s, { type: 'move', unit: 'a1', to: { x: 8, y: 5 } }), 'a1').ap).toBe(1);
-    const d = applyGround(s, { type: 'move', unit: 'a1', to: far });
-    expect(blocked(d, unitOf(d, 'a1'), 'shoot')).toBe('No actions left');
-    const r = applyGround(applyGround(s, { type: 'rungun', unit: 'a1' }), { type: 'move', unit: 'a1', to: { x: 13, y: 9 } });
-    expect(blocked(r, unitOf(r, 'a1'), 'shoot')).toBeNull();
-    expect(() => applyGround(s, { type: 'move', unit: 'a1', to: { x: 5, y: 25 } })).toThrow('out of reach');
-    const m = field(); put(m, 'a3', 5, 3);
-    expect(blocked(applyGround(m, { type: 'move', unit: 'a3', to: { x: 6, y: 3 } }), unitOf(applyGround(m, { type: 'move', unit: 'a3', to: { x: 6, y: 3 } }), 'a3'), 'shoot')).toBe('Needs both actions');
+  it('the long rifle hits far more often than a carbine at the same target', () => {
+    const s = field([[5, 10, false]]); put(s, 'a3', 5, 3); put(s, 'a4', 5, 3);
+    expect(shotAt(s, unitOf(s, 'a3'), unitOf(s, 'e1'))!.chance - shotAt(s, unitOf(s, 'a4'), unitOf(s, 'e1'))!.chance).toBeGreaterThanOrEqual(30);
+  });
+  it('a move costs an action for each stride, and run and gun gives one more', () => {
+    const s = field(), go = (x: number, y: number) => unitOf(applyGround(s, { type: 'move', unit: 'a1', to: { x, y } }), 'a1').ap;
+    expect([go(8, 5), go(16, 5), go(22, 5)]).toEqual([2, 1, 0]);
+    const r = applyGround(s, { type: 'rungun', unit: 'a1' });
+    expect(unitOf(r, 'a1').ap).toBe(4);
+    expect(blocked(r, unitOf(r, 'a1'), 'rungun')).toMatch('Ready in');
+    expect(() => applyGround(s, { type: 'move', unit: 'a1', to: { x: 5, y: 31 } })).toThrow('out of reach');
+  });
+  it('a finishing shot kills an enemy brought to a third of their health, for no action, if the sharpshooter can see them', () => {
+    const s = field(); put(s, 'a3', 5, 3); Object.assign(unitOf(s, 'e1'), { hp: 5, maxHp: 9 });
+    // The grenade does 3, which leaves 2 of 9.
+    const f = applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } });
+    expect(f.log.find((e) => e.type === 'shot')).toMatchObject({ id: 'a3', target: 'e1', how: 'finish', damage: 2 });
+    expect([unitOf(f, 'e1').status, unitOf(f, 'a3').ap, unitOf(f, 'a3').kills]).toEqual(['dead', 3, 1]);
+    unitOf(s, 'e1').hp = 7;
+    expect(kinds(applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } }))).not.toContain('shot');
+    unitOf(s, 'e1').hp = 5; s.pieces = [2, 3, 4, 5, 6, 7, 8].map((x, i) => ({ id: `w${i}`, x, y: 9, w: 1, h: 1, high: true, soft: false, look: 'wall' }));
+    expect(kinds(applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } }))).not.toContain('shot');
   });
   it('overwatch fires once at an enemy who moves in sight', () => {
     let s = field(); put(s, 'a2', 5, 4);
@@ -126,6 +139,25 @@ describe('ground mission', () => {
     s = applyGround(s, { type: 'move', unit: 'e1', to: { x: 8, y: 11 } });
     expect(s.log.filter((e) => e.type === 'shot' && e.how === 'overwatch').length).toBe(1);
     expect(unitOf(s, 'a2').overwatch).toBe(false);
+  });
+  it('overwatch needs one action whatever the gun, and ends the turn', () => {
+    for (const ap of [1, 3]) for (const id of ['a3', 'a4']) {
+      const s = field(); unitOf(s, id).ap = ap;
+      expect(unitOf(applyGround(s, { type: 'overwatch', unit: id }), id)).toMatchObject({ ap: 0, overwatch: true });
+    }
+  });
+  it('the chance shown for a tile is the chance they get there', () => {
+    const s = field(), to = { x: 6, y: 5 }; put(s, 'a3', 5, 4); put(s, 'a4', 3, 4);
+    unitOf(s, 'a4').suppressedBy = 'e1'; unitOf(s, 'e1').status = 'up';
+    const e = unitOf(s, 'e1'), m = unitOf(s, 'a3'), seen = shotFrom(s, m, to, e, 1)!;
+    const after = applyGround(s, { type: 'move', unit: 'a3', to });
+    expect(seen).toMatchObject({ how: 'shot', now: true, chance: shotAt(after, unitOf(after, 'a3'), unitOf(after, 'e1'))!.chance });
+    // The long rifle needs two actions, so with one left it is the sidearm, and with none the rifle next turn.
+    const near = { x: e.x, y: e.y - 3 };
+    expect(shotFrom(s, m, near, e, 2)).toMatchObject({ how: 'sidearm', now: true });
+    expect(shotFrom(s, m, near, e, 3)).toMatchObject({ how: 'shot', now: false });
+    const free = structuredClone(s); unitOf(free, 'a4').suppressedBy = null;
+    expect(shotFrom(s, unitOf(s, 'a4'), to, e, 1)!.chance).toBe(shotFrom(free, unitOf(free, 'a4'), to, e, 1)!.chance);
   });
   it('suppression lowers aim, and fires if the target moves', () => {
     let s = field(); put(s, 'a2', 5, 4);
@@ -136,26 +168,38 @@ describe('ground mission', () => {
     expect(s.log[0]).toMatchObject({ type: 'shot', how: 'suppress' });
   });
   it('explosives never miss and take soft cover with them', () => {
-    let s = field([[5, 10, false]]);
+    let s = field([[5, 10, false]]); unitOf(s, 'a3').perks = [];
     s = applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } });
     expect(unitOf(s, 'e1').hp).toBe(CLASSES.trooper.hp - 3);
     expect(s.pieces).toEqual([]);
     expect(() => applyGround(s, { type: 'grenade', unit: 'a4', at: { x: 5, y: 20 } })).toThrow('out of range');
   });
-  it('a downed soldier bleeds out unless the medic gets there, and can be carried out', () => {
-    let s = field(); s.map = { ...s.map, evac: [{ x: 2, y: 2 }] };
-    s.units = s.units.filter((u) => u.id !== 'e1');
-    const down = (g: GroundState) => { Object.assign(unitOf(g, 'a2'), { status: 'down', hp: 0, bleed: 3 }); return g; };
-    down(s); put(s, 'a2', 3, 1);
-    let left = s;
-    for (let i = 0; i < 3; i++) left = applyGround(applyGround(left, { type: 'endTurn' }), { type: 'endTurn' });
-    expect(unitOf(left, 'a2').status).toBe('dead');
-    s = applyGround(s, { type: 'heal', unit: 'a4', target: 'a2' });
-    expect(unitOf(s, 'a2')).toMatchObject({ status: 'down', stable: true });
-    s = applyGround(s, { type: 'carry', unit: 'a4', target: 'a2' });
+  it('anyone can revive a downed soldier before the next turn ends, with half their health; after that they are dead', () => {
+    let s = field(); s.units = s.units.filter((u) => u.id !== 'e1');
+    put(s, 'a2', 3, 1); Object.assign(unitOf(s, 'a2'), { status: 'down', hp: 0, bleed: 1 });
+    expect(unitOf(applyGround(s, { type: 'endTurn' }), 'a2').status).toBe('dead');
+    put(s, 'a1', 3, 2);
+    s = applyGround(s, { type: 'revive', unit: 'a1', target: 'a2' });
+    expect(unitOf(s, 'a2')).toMatchObject({ status: 'up', hp: Math.ceil(CLASSES.heavy.hp / 2), ap: 0 });
+    expect(unitOf(s, 'a1').ap).toBe(2);
     s = applyGround(applyGround(s, { type: 'endTurn' }), { type: 'endTurn' });
+    expect(unitOf(s, 'a2')).toMatchObject({ status: 'up', ap: 3 });
+  });
+  it('a downed soldier can be carried out', () => {
+    let s = field(); s.map = { ...s.map, evac: [{ x: 2, y: 2 }] };
+    put(s, 'a2', 3, 1); Object.assign(unitOf(s, 'a2'), { status: 'down', hp: 0, bleed: 1 });
+    s = applyGround(s, { type: 'carry', unit: 'a4', target: 'a2' });
     s = applyGround(applyGround(s, { type: 'move', unit: 'a4', to: { x: 2, y: 2 } }), { type: 'evac', unit: 'a4' });
     expect([unitOf(s, 'a4').status, unitOf(s, 'a2').status]).toEqual(['out', 'out']);
+  });
+  it('a stim pack gives health back until they run out, and a recruit can bring more slots', () => {
+    const s = field(); put(s, 'a4', 5, 4); unitOf(s, 'a1').hp = 1;
+    const h = applyGround(s, { type: 'heal', unit: 'a4', target: 'a1' });
+    expect([unitOf(h, 'a1').hp, unitOf(h, 'a4').uses.heal]).toEqual([5, 2]);
+    expect(targetsOf(s, unitOf(s, 'a1'), 'heal').map((u) => u.id)).toContain('a1');
+    expect(blocked(s, unitOf(s, 'a2'), 'heal')).toBe('Not theirs');
+    const more = createGroundGame({ seed: 1, team: [{ cls: 'medic', name: 'X', uses: { grenade: 3 } }] });
+    expect(more.units[0].uses).toEqual({ heal: 3, grenade: 3 });
   });
   it('a group that is found runs for cover and can be shot from then on', () => {
     const s = createGroundGame({ seed: 3 });

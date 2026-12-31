@@ -1,5 +1,5 @@
 // The ring of choices around the chosen soldier. Tap a wedge, or press, slide to one and let go.
-import type { Item } from './radialItems';
+import { FRIENDLY, type Aimed, type Item } from './radialItems';
 import { icon } from './radialIcons';
 
 /** Outer and inner radius (px). The hole shows the soldier, and closes the ring. */
@@ -75,7 +75,7 @@ export class Radial {
     const it = this.items[i];
     this.tip.hidden = !it || this.el.hidden;
     if (!it) return;
-    const many = it.count && it.id !== 'heal' && it.id !== 'carry' ? ` · ${it.count} ${it.count > 1 ? 'targets' : 'target'}` : '';
+    const many = it.count && !FRIENDLY.includes(it.id as Aimed) ? ` · ${it.count} ${it.count > 1 ? 'targets' : 'target'}` : '';
     this.tip.innerHTML = `<b>${it.name}${it.left ? ` <small>${it.left}</small>` : ''}${many}</b><span>${it.about}</span>${it.why ? `<em>${it.why}</em>` : ''}`;
   }
   /** Show these choices, or none. `keys` writes each one's letter on it. */
@@ -89,7 +89,7 @@ export class Radial {
     this.el.innerHTML = `<svg viewBox="${-size / 2} ${-size / 2} ${size} ${size}" width="${size}" height="${size}">${items.map((it, i) => `<path data-i="${i}" class="${it.why ? 'off' : ''} ${it.hot ? 'hot' : ''}" d="${sector(i, n)}"/>`).join('')}<line class="xlead"/></svg>`
       + items.map((it, i) => {
         const a = (i / n) * Math.PI * 2, x = size / 2 + Math.sin(a) * mid, y = size / 2 - Math.cos(a) * mid;
-        const badge = it.count && it.id !== 'heal' && it.id !== 'carry' ? `<i>${it.count}</i>` : '';
+        const badge = it.count && !FRIENDLY.includes(it.id as Aimed) ? `<i>${it.count}</i>` : '';
         const sub = it.id === 'shoot' && it.count === 0 ? `${it.left} · none` : it.left;
         return `<button data-i="${i}" data-a="${it.id}" class="${it.why ? 'off' : ''} ${it.hot ? 'hot' : ''}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" aria-disabled="${!!it.why}" aria-label="${it.name}${it.left ? `, ${it.left}` : ''}${it.why ? `. ${it.why}` : ''}">${icon(it.icon)}<span>${it.name}</span>${sub ? `<small>${sub}</small>` : ''}${badge}${keys ? `<kbd>${it.key}</kbd>` : ''}</button>`;
       }).join('') + `<button class="xhub" aria-label="Close the choices">${icon('close')}</button>`;

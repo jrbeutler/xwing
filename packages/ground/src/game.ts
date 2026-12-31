@@ -1,5 +1,5 @@
 import { nextInt } from '@xw/core';
-import { BLAST, BLEED, CLASSES, COVER, EVERY, FUSE, HEAL, HEAL_RANGE, LANDINGS, PISTOL, REACTOR, TEAM, THROW } from './content';
+import { ACTIONS, BLAST, CLASSES, COVER, EVERY, FINISH, FUSE, HEAL, HEAL_RANGE, LANDINGS, PISTOL, REACTOR, TEAM, THROW } from './content';
 import { canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
 import type { AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Side, Tile, Unit } from './types';
 
@@ -11,18 +11,20 @@ const pct = (s: GroundState) => nextInt(s, 100);
 
 const unit = (id: string, side: Side, cls: ClassId, name: string, at: Tile, pod: number): Unit => {
   const c = CLASSES[cls];
-  return { id, side, cls, name, x: at.x, y: at.y, hp: c.hp, maxHp: c.hp, ap: 2, ammo: c.weapon.clip, uses: { ...c.uses }, cooldown: 0, running: false, fired: false, overwatch: false, hunkered: false, suppressedBy: null,
-    status: 'up', bleed: 0, stable: false, carrying: null, pod, awake: side === 'p1', kills: 0 };
+  return { id, side, cls, name, x: at.x, y: at.y, hp: c.hp, maxHp: c.hp, ap: ACTIONS, uses: { ...c.uses }, cooldown: 0, perks: [...c.perks], overwatch: false, hunkered: false, suppressedBy: null,
+    status: 'up', bleed: 0, carrying: null, pod, awake: side === 'p1', kills: 0 };
 };
 /** The free tile nearest to one. */
 function near(s: GroundState, at: Tile): Tile {
   for (let r = 0; r < 8; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) { const t = { x: at.x + x, y: at.y + y }; if (Math.max(Math.abs(x), Math.abs(y)) === r && isFree(s, t)) return t; }
   return at;
 }
-export function createGroundGame(o: { seed: number; map?: GroundMap; team?: { cls: ClassId; name: string }[] }): GroundState {
+/** `uses` and `perks` replace the class's own: more grenade slots, say. */
+export interface Recruit { cls: ClassId; name: string; uses?: Unit['uses']; perks?: Unit['perks'] }
+export function createGroundGame(o: { seed: number; map?: GroundMap; team?: Recruit[] }): GroundState {
   const map = o.map ?? REACTOR;
   const s: GroundState = { rng: o.seed | 0, map, pieces: map.pieces.map((p) => ({ ...p })), units: [], turn: 'p1', round: 1, fuse: null, over: null, log: [] };
-  (o.team ?? TEAM).forEach((t, i) => s.units.push(unit(`a${i + 1}`, 'p1', t.cls, t.name, map.starts[i], -1)));
+  (o.team ?? TEAM as Recruit[]).forEach((t, i) => { const u = unit(`a${i + 1}`, 'p1', t.cls, t.name, map.starts[i], -1); Object.assign(u.uses, t.uses); if (t.perks) u.perks = [...t.perks]; s.units.push(u); });
   let n = 0;
   map.pods.forEach((p, i) => p.cls.forEach((c) => { n++; s.units.push(unit(`e${n}`, 'p2', c, CLASSES[c].name, near(s, nextInt(s, 2) ? p.at : p.walk), i)); }));
   // Keep each group together: whoever landed away from its first member joins it.
@@ -37,6 +39,7 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   const how = o.how ?? 'shot', w = how === 'sidearm' ? PISTOL : CLASSES[a.cls].weapon, from = o.from ?? a, to = o.to ?? b, d = range(from, to);
   if (d > w.range || !sees(s, from, to)) return null;
   const cover = coverFrom(s, to, from), why: [string, number][] = [['Aim', CLASSES[a.cls].aim]], add = (t: string, n: number) => { n = Math.round(n); if (n) why.push([t, n]); };
+  add(w.name, w.aim);
   if (cover) add(cover === 2 ? 'Full cover' : 'Half cover', -(cover === 2 ? COVER.full : COVER.half));
   if (!cover) add('In the open', 12);
   if (b.hunkered && cover) add('Hunkered down', -25);
@@ -51,24 +54,35 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   const crit = how === 'overwatch' || how === 'suppress' ? 0 : Math.max(0, Math.min(100, w.crit + (cover ? 0 : 50) + (b.awake ? 0 : 20) - (b.hunkered ? 50 : 0)));
   return { chance: Math.max(1, Math.min(100, why.reduce((n, x) => n + x[1], 0))), crit, min: w.min, max: w.max, cover, flanked, why };
 }
-function hurt(s: GroundState, u: Unit, damage: number, by?: Unit) {
+function hurt(s: GroundState, u: Unit, damage: number, by?: Unit): void {
   u.hp -= damage;
-  if (u.hp > 0) return;
+  if (u.hp > 0) return finish(s, u);
   // Your soldiers usually go down bleeding; a blow far past their strength kills.
   const dead = u.side === 'p2' || u.hp <= -5;
-  u.hp = 0; u.status = dead ? 'dead' : 'down'; u.bleed = dead ? 0 : BLEED; u.stable = false;
-  u.overwatch = u.hunkered = u.running = false; u.ap = 0; u.suppressedBy = null;
+  u.hp = 0; u.status = dead ? 'dead' : 'down'; 
+  // Your team has until the end of its next turn; one who falls in your own turn gets the rest of it as well.
+  u.bleed = dead ? 0 : s.turn === 'p1' ? 2 : 1;
+  u.overwatch = u.hunkered = false; u.ap = 0; u.suppressedBy = null;
   for (const x of s.units) if (x.suppressedBy === u.id) x.suppressedBy = null;
   if (by && by.side !== u.side) by.kills++;
   if (u.carrying) { const c = unitOf(s, u.carrying); u.carrying = null; c.status = 'down'; Object.assign(c, near(s, u)); }
   tell(s, { type: 'fell', id: u.id, dead });
+}
+/** Someone brought low is shot dead by the first finisher on the other side with a line to them. */
+function finish(s: GroundState, u: Unit): void {
+  if (u.hp > u.maxHp * FINISH) return;
+  for (const a of up(s, other(u.side))) {
+    const way = a.perks.includes('finisher') && !a.carrying && range(a, u) <= CLASSES[a.cls].weapon.range ? line(s, a, u) : null;
+    if (!way) continue;
+    tell(s, { type: 'shot', id: a.id, target: u.id, how: 'finish', chance: 100, hit: true, crit: false, damage: u.hp, from: way.from, to: way.to });
+    return hurt(s, u, u.hp, a);
+  }
 }
 function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'overwatch' | 'suppress') {
   const o = shotAt(s, a, b, { how });
   if (!o) return;
   const hit = pct(s) < o.chance, crit = hit && pct(s) < o.crit, damage = hit ? o.min + nextInt(s, o.max - o.min + 1) + (crit ? 2 + nextInt(s, 2) : 0) : 0;
   const way = line(s, a, b)!;
-  if (how !== 'sidearm') a.ammo = Math.max(0, a.ammo - 1);
   tell(s, { type: 'shot', id: a.id, target: b.id, how, chance: o.chance, hit, crit, damage, from: way.from, to: way.to });
   if (hit) hurt(s, b, damage, a);
   if (b.side === 'p2') wake(s, b.pod, a);
@@ -96,8 +110,8 @@ function look(s: GroundState) {
 }
 
 // ---- what a unit can do now ----
-/** One of these a turn. */
-const ATTACKS: AbilityId[] = ['shoot', 'sidearm', 'suppress', 'overwatch', 'grenade', 'rocket', 'rungun'];
+/** Actions an ability takes. Overwatch, hunkering and suppressing also use up whatever is left. */
+export const costOf = (u: Unit, a: AbilityId | 'move') => (a === 'shoot' || a === 'suppress' ? CLASSES[u.cls].weapon.cost : a === 'evac' || a === 'rungun' ? 0 : 1);
 /** Why an ability can't be used, or null when it can. Targets are checked separately. */
 export function blocked(s: GroundState, u: Unit, a: AbilityId): string | null {
   const c = CLASSES[u.cls];
@@ -106,21 +120,30 @@ export function blocked(s: GroundState, u: Unit, a: AbilityId): string | null {
   if (u.ap < 1) return 'No actions left';
   if (a === 'plant') return s.fuse !== null ? 'Already set' : range(u, s.map.reactor) > 1.5 ? 'Stand next to the reactor' : null;
   if (u.carrying) return 'Carrying someone';
-  if (a === 'carry') return null;
+  if (a === 'carry' || a === 'revive') return null;
   if (!c.abilities.includes(a)) return 'Not theirs';
-  if (u.fired && ATTACKS.includes(a)) return 'Already attacked this turn';
-  if (a === 'reload') return u.ammo >= c.weapon.clip ? 'Already full' : null;
-  if (a === 'rungun') return u.running ? 'Already running' : u.cooldown ? `Ready in ${u.cooldown} rounds` : null;
-  if ((a === 'shoot' || a === 'overwatch' || a === 'suppress') && !u.ammo) return 'Reload first';
-  if ((a === 'shoot' || a === 'overwatch') && u.cls === 'sharpshooter' && u.ap < 2) return 'Needs both actions';
-  if (a === 'suppress' && u.ammo < 2) return 'Needs 2 ammo';
-  if (a in c.uses && !u.uses[a]) return 'None left';
+  if (a === 'rungun') return u.cooldown ? `Ready in ${u.cooldown} rounds` : null;
+  if (u.ap < costOf(u, a)) return `Needs ${costOf(u, a)} actions`;
+  if (a in u.uses && !u.uses[a]) return 'None left';
   return null;
 }
-export function targetsOf(s: GroundState, u: Unit, a: 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'carry'): Unit[] {
-  if (a === 'heal') return s.units.filter((x) => x.side === u.side && range(x, u) <= HEAL_RANGE && ((x.status === 'up' && x.hp < x.maxHp) || (x.status === 'down' && !x.stable)));
-  if (a === 'carry') return s.units.filter((x) => x.side === u.side && x.status === 'down' && range(x, u) <= 1.5);
+export function targetsOf(s: GroundState, u: Unit, a: 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry'): Unit[] {
+  if (a === 'heal') return s.units.filter((x) => x.side === u.side && range(x, u) <= HEAL_RANGE && x.status === 'up' && x.hp < x.maxHp);
+  if (a === 'carry' || a === 'revive') return s.units.filter((x) => x.side === u.side && x.status === 'down' && range(x, u) <= 1.5);
   return up(s, other(u.side)).filter((x) => shotAt(s, u, x, { how: a === 'shoot' ? 'shot' : a }));
+}
+/**
+ * The shot a soldier would have at an enemy from another tile, `used` actions from now; null when there is none.
+ * It is the main gun's, or the sidearm's when only that could still be fired. `now` is false when neither could be this turn.
+ */
+export function shotFrom(s: GroundState, u: Unit, t: Tile, foe: Unit, used: number): (Shot & { how: 'shot' | 'sidearm'; now: boolean }) | null {
+  if (u.carrying) return null;
+  // Moving shakes off suppression.
+  const a = { ...u, suppressedBy: null }, left = u.ap - used, c = CLASSES[u.cls], main = shotAt(s, a, foe, { from: t });
+  if (main && left >= costOf(u, 'shoot')) return { ...main, how: 'shot', now: true };
+  const side = c.abilities.includes('sidearm') && left >= costOf(u, 'sidearm') ? shotAt(s, a, foe, { how: 'sidearm', from: t }) : null;
+  if (side) return { ...side, how: 'sidearm', now: true };
+  return main && { ...main, how: 'shot', now: false };
 }
 /** Walls stop a blast. */
 export const inBlast = (s: GroundState, at: Tile, how: 'grenade' | 'rocket') => s.units.filter((x) => (x.status === 'up' || x.status === 'down') && range(x, at) <= BLAST[how].radius && clear(s, at, x));
@@ -137,25 +160,24 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
     if (u.ap < 1) throw new Error('No actions left');
     const step = stride(u), ways = walk(s, u, step * u.ap), w = ways.get(key(c.to));
     if (!canStop(w)) throw new Error('out of reach');
-    const path = route(ways, c.to), dash = w.cost > step;
+    const path = route(ways, c.to), used = Math.ceil(w.cost / step);
     letUp(s, u);
-    // Run and gun: a dash leaves an action to fire with.
-    u.ap = dash ? (u.running ? 1 : 0) : u.ap - 1;
+    u.ap -= used;
     u.hunkered = u.overwatch = false;
     march(s, u, path);
   } else if (c.type === 'shoot' || c.type === 'sidearm' || c.type === 'suppress') {
     no(blocked(s, u, c.type));
     const t = targetsOf(s, u, c.type).find((x) => x.id === c.target);
     if (!t) throw new Error('no shot');
-    letUp(s, u); u.fired = true; u.running = false; u.hunkered = false;
-    // The long rifle takes both actions, and suppressing means staying on the target.
-    u.ap = c.type === 'suppress' || (c.type === 'shoot' && u.cls === 'sharpshooter') ? 0 : u.ap - 1;
-    if (c.type === 'suppress') { u.ammo--; t.suppressedBy = u.id; t.overwatch = false; tell(s, { type: 'did', id: u.id, what: 'suppress', target: t.id }); if (t.side === 'p2') wake(s, t.pod, u); }
+    letUp(s, u); u.hunkered = false;
+    // Suppressing means staying on the target.
+    u.ap = c.type === 'suppress' ? 0 : u.ap - costOf(u, c.type);
+    if (c.type === 'suppress') { t.suppressedBy = u.id; t.overwatch = false; tell(s, { type: 'did', id: u.id, what: 'suppress', target: t.id }); if (t.side === 'p2') wake(s, t.pod, u); }
     else fire(s, u, t, c.type === 'shoot' ? 'shot' : 'sidearm');
   } else if (c.type === 'grenade' || c.type === 'rocket') {
     no(blocked(s, u, c.type));
     if (!canThrow(s, u, c.at, c.type)) throw new Error('out of range');
-    letUp(s, u); u.ap--; u.fired = true; u.running = false; u.uses[c.type]!--;
+    letUp(s, u); u.ap--; u.uses[c.type]!--;
     const b = BLAST[c.type], hits = inBlast(s, c.at, c.type), broken = s.pieces.filter((p) => p.soft && Math.hypot(Math.max(p.x - c.at.x, 0, c.at.x - p.x - p.w + 1), Math.max(p.y - c.at.y, 0, c.at.y - p.y - p.h + 1)) <= b.radius).map((p) => p.id);
     s.pieces = s.pieces.filter((p) => !broken.includes(p.id));
     tell(s, { type: 'blast', id: u.id, at: c.at, how: c.type, hits: hits.map((x) => ({ id: x.id, damage: b.damage })), broken });
@@ -167,8 +189,15 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
     const t = targetsOf(s, u, 'heal').find((x) => x.id === c.target);
     if (!t) throw new Error('nobody to heal there');
     u.ap--; u.uses.heal!--;
-    if (t.status === 'down') { t.stable = true; t.bleed = 0; } else t.hp = Math.min(t.maxHp, t.hp + HEAL);
-    tell(s, { type: 'healed', id: u.id, target: t.id, hp: t.hp });
+    t.hp = Math.min(t.maxHp, t.hp + HEAL);
+    tell(s, { type: 'healed', id: u.id, target: t.id, hp: t.hp, revived: false });
+  } else if (c.type === 'revive') {
+    no(blocked(s, u, 'revive'));
+    const t = targetsOf(s, u, 'revive').find((x) => x.id === c.target);
+    if (!t) throw new Error('nobody to revive there');
+    // Back on their feet, and able to act from the next turn.
+    letUp(s, u); u.ap--; Object.assign(t, { status: 'up', hp: Math.ceil(t.maxHp / 2), bleed: 0, ap: 0 });
+    tell(s, { type: 'healed', id: u.id, target: t.id, hp: t.hp, revived: true });
   } else if (c.type === 'carry') {
     no(blocked(s, u, 'carry'));
     const t = targetsOf(s, u, 'carry').find((x) => x.id === c.target);
@@ -184,8 +213,7 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
       tell(s, { type: 'did', id: u.id, what: 'evac', ...(with_ ? { target: with_.id } : {}) });
     } else if (c.type === 'plant') { u.ap--; s.fuse = FUSE; tell(s, { type: 'planted', id: u.id }); }
     else {
-      if (c.type === 'reload') { u.ap--; u.ammo = CLASSES[u.cls].weapon.clip; }
-      if (c.type === 'rungun') { u.running = true; u.cooldown = 4; }
+      if (c.type === 'rungun') { u.ap++; u.cooldown = 4; }
       if (c.type === 'overwatch' || c.type === 'hunker') { u.ap = 0; letUp(s, u); if (c.type === 'overwatch') u.overwatch = true; else u.hunkered = true; }
       tell(s, { type: 'did', id: u.id, what: c.type });
     }
@@ -198,7 +226,7 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
 function march(s: GroundState, u: Unit, path: Tile[]) {
   let done: Tile[] = [path[0]];
   const flush = () => { if (done.length > 1) tell(s, { type: 'move', id: u.id, path: done }); done = [{ x: u.x, y: u.y }]; };
-  if (u.suppressedBy) { const by = unitOf(s, u.suppressedBy); u.suppressedBy = null; if (by.status === 'up' && by.ammo) fire(s, by, u, 'suppress'); }
+  if (u.suppressedBy) { const by = unitOf(s, u.suppressedBy); u.suppressedBy = null; if (by.status === 'up') fire(s, by, u, 'suppress'); }
   for (const t of path.slice(1)) {
     if (u.status !== 'up') return;
     u.x = t.x; u.y = t.y; done.push(t);
@@ -220,9 +248,10 @@ function check(s: GroundState) {
 }
 function endTurn(s: GroundState) {
   const next = other(s.turn);
+  // Whoever was not reached in time.
+  if (next === 'p2') for (const x of s.units) if (x.status === 'down') { x.bleed--; if (x.bleed <= 0) { x.status = 'dead'; tell(s, { type: 'fell', id: x.id, dead: true }); } else tell(s, { type: 'bleeding', id: x.id, left: x.bleed }); }
   if (next === 'p1') {
     s.round++;
-    for (const x of s.units) if (x.status === 'down' && !x.stable) { x.bleed--; tell(s, { type: 'bleeding', id: x.id, left: x.bleed }); if (x.bleed <= 0) { x.status = 'dead'; tell(s, { type: 'fell', id: x.id, dead: true }); } }
     if (s.fuse !== null && --s.fuse <= 0) {
       for (const x of s.units) if (['up', 'down', 'carried'].includes(x.status) && x.side === 'p1') x.status = 'dead';
       check(s);
@@ -231,7 +260,7 @@ function endTurn(s: GroundState) {
     if (s.fuse !== null) tell(s, { type: 'warned', what: 'blowing', rounds: s.fuse });
   }
   s.turn = next;
-  for (const x of up(s, next)) { x.ap = 2; x.overwatch = x.hunkered = x.running = x.fired = false; if (x.cooldown) x.cooldown--; letUp(s, x); }
+  for (const x of up(s, next)) { x.ap = ACTIONS; x.overwatch = x.hunkered = false; if (x.cooldown) x.cooldown--; letUp(s, x); }
   tell(s, { type: 'turn', side: next, round: s.round });
   if (next === 'p2' && landing(s) === 0) {
     const at = [...s.map.drops].sort((a, b) => Math.min(...up(s, 'p1').map((p) => range(p, a))) - Math.min(...up(s, 'p1').map((p) => range(p, b)))).find((d) => !up(s, 'p1').some((p) => range(p, d) < 5)) ?? s.map.drops[0];

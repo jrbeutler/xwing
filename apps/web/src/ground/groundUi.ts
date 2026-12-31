@@ -1,12 +1,12 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
-import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, key, landing, line, LANDINGS, onMap, route, same, sees, shotAt, stride, targetsOf, unitOf, up, vision, walk, MAPS,
+import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, key, landing, line, HEAL, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
   type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
 import { OUT, Radial, ringCentre } from './radial';
 import { icon } from './radialIcons';
-import { AIMED, ITEMS, ringItems, THROWN, type Aimed, type Thrown } from './radialItems';
+import { AIMED, FRIENDLY, ITEMS, ringItems, THROWN, type Aimed, type Thrown } from './radialItems';
 import './ground.css';
 
 /** idle: nothing chosen yet (the ring may be open). walk: choosing where to go. */
@@ -54,7 +54,7 @@ export function openGround(back: () => void) {
       const cover = Math.max(...faces(now, u)), on = u.side === 'p1' || shown.has(u.id) || (u.status === 'dead' && fallen.has(u.id));
       const marks = `${u.overwatch ? '<em>◉</em>' : ''}${u.hunkered ? '<em>⛊</em>' : ''}${u.suppressedBy ? '<em class="bad">≋</em>' : ''}${u.side === 'p2' && !u.awake ? '<em>?</em>' : ''}`;
       return { shown: on, cover: faces(now, u), pose: u.hunkered || u.suppressedBy || cover === 1 ? 'kneel' : 'ready', cls: `${u.id === sel ? 'sel' : ''} ${u.status}`,
-        html: u.status === 'down' ? `<b>${last(u)}</b><em class="bad">${u.stable ? 'stable' : `bleeding: ${u.bleed}`}</em>` : `<b>${u.side === 'p1' ? last(u) : u.name}</b>${pips(u)}${marks}` };
+        html: u.status === 'down' ? `<b>${last(u)}</b><em class="bad">${u.bleed > 1 ? 'down' : 'down: last turn'}</em>` : `<b>${u.side === 'p1' ? last(u) : u.name}</b>${pips(u)}${marks}` };
     });
     scene!.setFog(vision(now, 'p1'));
   }
@@ -85,10 +85,11 @@ export function openGround(back: () => void) {
         const a = u(e.id), b = u(e.target);
         if (at(e.id)) await v.shoulder(e.id, e.target, undefined, e.from); else await v.look(b);
         if (e.how === 'overwatch') { banner('OVERWATCH', 'round', 900); await v.tween(200); }
+        if (e.how === 'finish') { banner('FINISHING SHOT', 'round', 1100); await v.tween(250); }
         await v.fire(e.id, e.target, e.hit, e.crit, e.how === 'sidearm' ? 'pistol' : CLASSES[a.cls].weapon.kind, e);
         v.float(e.target, e.hit ? `${e.crit ? 'CRIT ' : ''}−${e.damage}` : 'MISS', e.hit ? (e.crit ? 'crit' : 'hit') : 'miss');
         if (e.hit) draw(hurt(e.units, [{ id: e.target, damage: e.damage }]));
-        log(`${at(e.id) ? who(a) : 'Someone unseen'} ${e.how === 'overwatch' ? 'reacts at' : 'fires at'} ${who(b)} (${e.chance}%): ${e.hit ? `<b>${e.crit ? 'critical, ' : ''}${e.damage} damage</b>` : 'miss'}.`);
+        log(`${at(e.id) ? who(a) : 'Someone unseen'} ${e.how === 'overwatch' ? 'reacts at' : e.how === 'finish' ? 'finishes off' : 'fires at'} ${who(b)} (${e.chance}%): ${e.hit ? `<b>${e.crit ? 'critical, ' : ''}${e.damage} damage</b>` : 'miss'}.`);
         await v.tween(650);
         break;
       }
@@ -105,18 +106,17 @@ export function openGround(back: () => void) {
         const x = u(e.id); if (at(e.id)) fallen.add(e.id);
         draw(e.units);
         if (x.side === 'p1') { banner(e.dead ? `${last(x).toUpperCase()} IS DEAD` : `${last(x).toUpperCase()} IS DOWN`, 'destroyed', 2200); await v.tween(700); }
-        log(`<b>${who(x)} ${x.side === 'p2' ? 'is killed' : e.dead ? 'is dead' : `is down, and bleeding out: ${x.bleed} rounds`}.</b>`, true);
+        log(`<b>${who(x)} ${x.side === 'p2' ? 'is killed' : e.dead ? 'is dead' : 'is down: revive them before your turn ends'}.</b>`, true);
         await v.tween(400);
         break;
       }
-      case 'healed': { const x = u(e.target); await v.heal(e.id, e.target); draw(e.units); v.float(e.target, x.status === 'down' ? 'STABLE' : `${x.hp} HP`, 'good'); log(`${who(u(e.id))} treats ${who(x)}.`); await v.tween(120); break; }
+      case 'healed': { const x = u(e.target); await v.heal(e.id, e.target); draw(e.units); v.float(e.target, e.revived ? 'REVIVED' : `${x.hp} HP`, 'good'); log(`${who(u(e.id))} ${e.revived ? 'revives' : 'treats'} ${who(x)}.`); await v.tween(120); break; }
       case 'did': {
         // Only what can be seen takes time, or shows at all.
         if (!at(e.id)) { draw(e.units); break; }
         if (e.what === 'suppress') await v.shoulder(e.id, e.target!);
         v.float(e.id, ITEMS[e.what].name.toUpperCase(), 'good'); log(`${who(u(e.id))}: ${ITEMS[e.what].name.toLowerCase()}${e.target ? ` ${who(u(e.target))}` : ''}.`);
-        if (e.what === 'reload') await v.reload(e.id);
-        else if (e.what === 'suppress') await v.suppress(e.id, e.target!);
+        if (e.what === 'suppress') await v.suppress(e.id, e.target!);
         else if (e.what === 'carry') await v.lift(e.id, e.target!);
         else if (e.what === 'evac') await v.leave(e.id);
         else if (e.what === 'overwatch' || e.what === 'rungun') await v.signal(e.id);
@@ -124,7 +124,7 @@ export function openGround(back: () => void) {
         await v.tween(e.what === 'hunker' ? 450 : 80);
         break;
       }
-      case 'bleeding': { const x = u(e.id); draw(e.units); log(`${who(x)} is bleeding out: ${e.left} left.`); break; }
+      case 'bleeding': { const x = u(e.id); draw(e.units); log(`${who(x)} is down, and must be revived next turn.`); break; }
       case 'planted': await v.plant(e.id); v.goals(true); draw(e.units); banner(`CHARGE SET · ${FUSE} ROUNDS TO GET OUT`, 'destroyed', 2600); log('<b>The charge is set. Get to the way out.</b>', true); await v.look(s.map.evac[4], { ms: 900 }); await v.tween(1100); break;
       case 'reinforced': draw(e.units); banner('MORE ENEMIES ARRIVE', 'hull', 1800); log('<b>More enemies have arrived.</b>', true); await v.tween(900); break;
       case 'warned': if (e.what === 'blowing') log(`The reactor blows in ${e.rounds}.`, true); break;
@@ -134,7 +134,7 @@ export function openGround(back: () => void) {
   async function play(c: GroundCommand) {
     if (busy || !scene) return;
     const mine = run, actor = 'unit' in c ? c.unit : null;
-    busy = true; mode = { kind: 'idle' }; scene.showReach([], []); scene.showPath(null); render();
+    busy = true; mode = { kind: 'idle' }; scene.showReach([]); scene.showPath(null); render();
     const step = async (c: GroundCommand) => { s = applyGround(s, c); for (const e of s.log) { await present(e); if (!live || mine !== run) return false; } return true; };
     if (!await step(c)) return;
     while (!s.over && s.turn === 'p2') if (!await step(groundDecide(s))) return;
@@ -190,8 +190,8 @@ export function openGround(back: () => void) {
   /** Come back from over the soldier's shoulder, if the view went there. */
   const leaveAim = () => { if (mode.kind === 'target') void scene!.back(); };
   const odds = (u: Unit, t: Unit, what: Aimed) => shotAt(s, u, t, { how: what === 'sidearm' ? 'sidearm' : 'shot' });
-  const best = (u: Unit, what: Aimed, list: Unit[]) => (what === 'heal' ? list.slice().sort((a, b) => a.hp - b.hp)[0] : what === 'carry' ? list[0] : list.slice().sort((a, b) => odds(u, b, what)!.chance - odds(u, a, what)!.chance)[0]);
-  function target(what: Aimed, id: string) { mode = { kind: 'target', what, id }; render(); if (what !== 'heal' && what !== 'carry') { const way = line(s, me()!, unitOf(s, id))?.from; void scene!.shoulder(sel!, id, undefined, way); void scene!.face(sel!, id, way); } }
+  const best = (u: Unit, what: Aimed, list: Unit[]) => (what === 'heal' || what === 'revive' ? list.slice().sort((a, b) => a.hp - b.hp)[0] : what === 'carry' ? list[0] : list.slice().sort((a, b) => odds(u, b, what)!.chance - odds(u, a, what)!.chance)[0]);
+  function target(what: Aimed, id: string) { mode = { kind: 'target', what, id }; render(); if (!FRIENDLY.includes(what)) { const way = line(s, me()!, unitOf(s, id))?.from; void scene!.shoulder(sel!, id, undefined, way); void scene!.face(sel!, id, way); } }
   /** Back a step: from aiming or choosing a tile to the ring, and from the ring to nothing. */
   function cancel() {
     if (mode.kind === 'idle') ringOpen = false;
@@ -210,8 +210,19 @@ export function openGround(back: () => void) {
     const u = me(), w = t ? ways.get(key(t)) : undefined;
     if (!u || !t || !canStop(w)) { scene!.showPath(null); return null; }
     const foes = up(s, 'p2').filter((f) => f.awake && shown.has(f.id) && sees(s, f, t)), flank = foes.filter((f) => !coverFrom(s, t, f)).length;
-    scene!.showPath(route(ways, t), faces(s, t), w.cost > stride(u), flank > 0);
-    return { dash: w.cost > stride(u), cover: Math.max(...faces(s, t)), foes: foes.length, flank };
+    scene!.showPath(route(ways, t), faces(s, t), Math.ceil(w.cost / stride(u)), flank > 0);
+    const used = Math.ceil(w.cost / stride(u)), shots = up(s, 'p2').filter((f) => shown.has(f.id)).map((f) => ({ f, o: shotFrom(s, u, t, f, used) }));
+    scene!.showChances(shots.map(({ f, o }) => ({ id: f.id, html: o ? `${o.chance}%` : 'No shot', cls: `${!o ? 'none' : o.chance >= 65 ? 'good' : o.chance >= 40 ? 'fair' : 'poor'}${o && !o.now ? ' later' : ''}` })));
+    return { used, cover: Math.max(...faces(s, t)), foes: foes.length, flank, shots: shots.flatMap(({ f, o }) => (o ? [{ f, o }] : [])).sort((a, b) => b.o.chance - a.o.chance), known: shots.length };
+  }
+  /** The same in words, for the card: it covers enemies off the screen too. */
+  function about(p: ReturnType<typeof preview>) {
+    if (!p) return '<p>Tap where to go.</p>';
+    const cover = `<p><b>${['No cover', 'Half cover', 'Full cover'][p.cover]}</b>${p.foes ? ` · ${p.flank ? `<b class="xbad">flanked by ${p.flank}</b>` : `covered from ${p.foes === 1 ? 'the enemy' : `all ${p.foes}`} in sight`}` : ''}</p>`;
+    if (!p.known) return cover;
+    if (!p.shots.length) return `${cover}<p class="xwhy">No shot from here.</p>`;
+    const more = p.shots.length - 3, later = !p.shots.some((x) => x.o.now);
+    return `${cover}<p>Hit: ${p.shots.slice(0, 3).map(({ f, o }) => `${who(f)} <b>${o.chance}%</b>${o.how === 'sidearm' ? ' (sidearm)' : !o.now && !later ? ' (next turn)' : ''}`).join(' · ')}${more > 0 ? ` · ${more} more` : ''}${later ? ' <span class="xwhy">(next turn: too few actions left)</span>' : ''}</p>`;
   }
 
   function render() {
@@ -221,7 +232,7 @@ export function openGround(back: () => void) {
     $('.fl-round').textContent = `Round ${s.round}`;
     const land = landing(s);
     $('.xgoaltext').innerHTML = s.fuse !== null ? `<b class="xbad">Reactor blows in ${s.fuse}</b> · get out` : `Set a charge on the reactor${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`;
-    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}"><b>${last(x)}</b><small>${x.status === 'up' ? CLASSES[x.cls].name : { down: x.stable ? 'Stable' : `Bleeding ${x.bleed}`, dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
+    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}"><b>${last(x)}</b><small>${x.status === 'up' ? CLASSES[x.cls].name : { down: 'Revive now', dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
       + `<button class="xend" data-end ${up(s, 'p1').some((x) => x.ap > 0) ? '' : 'data-ready'}><b>End turn</b></button>`;
     team.querySelectorAll<HTMLButtonElement>('[data-u]').forEach((b) => { b.onclick = () => tapSoldier(b.dataset.u!); });
     team.querySelector<HTMLButtonElement>('[data-end]')!.onclick = () => void play({ type: 'endTurn' });
@@ -232,8 +243,8 @@ export function openGround(back: () => void) {
     const step = stride(u);
     ways = u.ap ? walk(s, u, step * u.ap) : new Map();
     const free = [...ways.values()].filter(canStop);
-    if (mode.kind === 'walk') scene.showReach(free.filter((w) => w.cost <= step).map((w) => w.t), u.ap > 1 ? free.filter((w) => w.cost > step).map((w) => w.t) : []);
-    else scene.showReach([], []);
+    if (mode.kind === 'walk') scene.showReach(Array.from({ length: u.ap }, (_, i) => free.filter((w) => Math.ceil(w.cost / step) === i + 1).map((w) => w.t)));
+    else scene.showReach([]);
 
     ring.show(mode.kind === 'idle' && ringOpen ? ringItems(s, u) : null, fine);
     root.classList.toggle('ringing', mode.kind === 'idle' && ringOpen);
@@ -250,7 +261,7 @@ export function openGround(back: () => void) {
     let html = '', go = '', off = false;
     // Not the soldier already chosen: a tap on the tile behind them would land on their body.
     scene!.choices = new Set(up(s, 'p1').filter((x) => x !== u).map((x) => x.id));
-    card.classList.toggle('slim', mode.kind === 'walk' && !mode.to);
+    card.classList.toggle('slim', mode.kind === 'walk' && !mode.to && !fine);
     if (mode.kind === 'idle') {
       // Tapping them again opens and closes the ring; tapping an enemy in range aims at it.
       scene!.showPath(null);
@@ -259,8 +270,9 @@ export function openGround(back: () => void) {
     } else if (mode.kind === 'walk') {
       for (const t of blocked(s, u, 'shoot') ? [] : targetsOf(s, u, 'shoot')) scene!.choices.add(t.id);
       const p = preview(mode.to);
-      if (p) { html = `<p><b>${['No cover', 'Half cover', 'Full cover'][p.cover]}</b>${p.foes ? ` · ${p.flank ? `<b class="xbad">flanked by ${p.flank}</b>` : `covered from ${p.foes === 1 ? 'the enemy' : `all ${p.foes}`} in sight`}` : ''}</p>`; go = p.dash ? 'Dash (whole turn)' : 'Move'; }
-      else html = `<p>Tap where to go.${u.ap > 1 ? ' <span class="xwhy">Blue: move · yellow: dash</span>' : ''}</p>`;
+      html = `<div class="xinfo">${about(p)}</div>`;
+      if (p) go = p.used > 1 ? `Move (${p.used} actions)` : 'Move (1 action)';
+      html += `<p class="xkey">${Array.from({ length: u.ap }, (_, i) => `<span data-n="${i + 1}">${i + 1} ${i ? 'actions' : 'action'}</span>`).join('')}</p>`;
     } else if (mode.kind === 'throw') {
       const { at, what } = mode, ok = !!at && canThrow(s, u, at, what), hit = at ? inBlast(s, at, what).filter((x) => x.side === 'p1' || shown.has(x.id)) : [], own = hit.filter((x) => x.side === 'p1');
       scene!.choices = new Set();
@@ -271,16 +283,17 @@ export function openGround(back: () => void) {
       const { what, id } = mode, t = unitOf(s, id), all = targetsOf(s, u, what);
       scene!.showPath(null);
       scene!.choices = new Set(all.map((x) => x.id));
-      const many = what === 'heal' || what === 'carry' ? 'Patient' : 'Target';
+      const many = FRIENDLY.includes(what) ? 'Patient' : 'Target';
       const next = all.length > 1 ? `<div class="xstep"><button class="opt" data-prev aria-label="Previous ${many.toLowerCase()}">${icon('prev')}</button><b>${many} ${all.findIndex((x) => x.id === id) + 1} of ${all.length}</b><button class="opt" data-next aria-label="Next ${many.toLowerCase()}">${icon('next')}</button></div>`
-        : what === 'heal' || what === 'carry' ? '' : '<p class="xwhy">The only enemy you can hit.</p>';
-      if (what === 'heal') { html = `<p>${t.status === 'down' ? `Stop ${who(t)} bleeding out.` : `Heal ${who(t)} by 4 (${t.hp} of ${t.maxHp} now).`}</p>${next}`; go = 'Heal'; }
+        : FRIENDLY.includes(what) ? '' : '<p class="xwhy">The only enemy you can hit.</p>';
+      if (what === 'heal') { html = `<p>Stim pack: ${who(t)} gets ${Math.min(HEAL, t.maxHp - t.hp)} health back (${t.hp} of ${t.maxHp} now).</p>${next}`; go = 'Use'; }
+      else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. They can act next turn.</p>${next}`; go = 'Revive'; }
       else if (what === 'carry') { html = `<p>Carry ${who(t)}: moves slower, and can't fire.</p>${next}`; go = 'Pick up'; }
       else {
         const o = odds(u, t, what)!;
-        html = what === 'suppress' ? `<p>Pin ${who(t)}: −30 aim, and a shot at them if they move. Uses 1 ammo now.</p>${next}`
+        html = what === 'suppress' ? `<p>Pin ${who(t)}: −30 aim, and a shot at them if they move.</p>${next}`
           : `<div class="xodds"><span><b>${o.chance}%</b>to hit</span><span><b>${o.min}–${o.max}</b>damage</span><span><b>${o.crit}%</b>critical</span></div><p>${who(t)} ${t.hp} HP · ${o.cover ? `${o.cover === 2 ? 'full' : 'half'} cover` : t.awake ? '<b class="xgood">flanked</b>' : '<b class="xgood">unaware</b>'}</p><p class="xwhy">${o.why.map(([k, n]) => `${k} ${n > 0 ? '+' : '−'}${Math.abs(n)}`).join(' · ')}</p>${next}`;
-        go = what === 'suppress' ? 'Suppress' : 'Fire';
+        const n = costOf(u, what); go = `${what === 'suppress' ? 'Suppress' : 'Fire'} (${n} ${n > 1 ? 'actions' : 'action'})`;
       }
     }
     card.hidden = !html;
@@ -304,10 +317,12 @@ export function openGround(back: () => void) {
   // ---- start, help and the end ----
   const HELP = `<h2>Sabotage the reactor</h2><p>Four soldiers. Find the reactor, stand next to it and set a charge, then get to the way out within ${FUSE} rounds. More enemies arrive from round ${LANDINGS}, then every ${EVERY} rounds.</p>
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
-    <li><b>Two actions each,</b> in any order. Choose Move: inside the blue line costs one; the yellow line costs both. Firing costs one, so you can shoot and then move, but each soldier attacks only once a turn. The sharpshooter's long rifle needs both.</li>
+    <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
     <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
-    <li><b>A downed soldier</b> bleeds out in 3 rounds. The medic can stop it, and anyone can carry them out. The dead stay dead.</li></ul>`;
+    <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health. The dead stay dead.</li>
+    <li><b>Stim packs</b> give health back. The medic carries three, the assault one. Everyone has one grenade.</li>
+    <li><b>Finishing shot:</b> your sharpshooter kills any enemy in sight who drops to a third of their health, for free.</li></ul>`;
   function sheet(html: string, buttons: [string, () => void][]) {
     overEl.hidden = false;
     overEl.innerHTML = `<div>${html}<div class="xgo">${buttons.map(([t], i) => `<button class="${i === buttons.length - 1 ? 'go' : 'opt'}">${t}</button>`).join('')}</div></div>`;
@@ -354,7 +369,7 @@ export function openGround(back: () => void) {
       // A mouse has already shown the way by pointing; a finger shows it first, and a second tap goes.
       if (!touch || (mode.to && same(mode.to, t))) { mode = { kind: 'walk', to: t }; confirm(); } else { mode = { kind: 'walk', to: t }; render(); }
     };
-    scene.onHover = (t) => { if (busy || !me()) return; if (mode.kind === 'throw') { if (t && onMap(s, t)) scene!.showBlast(t, BLAST[mode.what].radius, canThrow(s, me()!, t, mode.what)); else scene!.showBlast(mode.at, BLAST[mode.what].radius); } else if (mode.kind === 'walk' && !mode.to) preview(t); };
+    scene.onHover = (t) => { if (busy || !me()) return; if (mode.kind === 'throw') { if (t && onMap(s, t)) scene!.showBlast(t, BLAST[mode.what].radius, canThrow(s, me()!, t, mode.what)); else scene!.showBlast(mode.at, BLAST[mode.what].radius); } else if (mode.kind === 'walk' && !mode.to) { const p = preview(t), el = card.querySelector('.xinfo'); if (el) el.innerHTML = about(p); } };
     draw(s.units); scene.goals(false);
     void scene.look(s.units[0], { dist: 24, ms: 0 });
     busy = false; overEl.hidden = true;

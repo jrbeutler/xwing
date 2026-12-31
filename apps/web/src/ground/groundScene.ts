@@ -42,6 +42,8 @@ interface View {
 /** `cover`: what stands on each side of the soldier (east, west, north, south; 1 low, 2 high), so they can hide against it. */
 type Look = { pose: Pose; cover: number[]; html: string; cls: string; shown: boolean };
 
+/** The colour of a move that takes 1, 2, 3 or (run and gun) 4 actions; `ground.css` has the same ones. */
+const STEPS = [0x57c7ff, 0xffd166, 0xc98bff, 0xf4f7ff];
 export class GroundScene {
   private renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   private labels = new CSS2DRenderer();
@@ -460,21 +462,6 @@ export class GroundScene {
     void this.shots.impactAt(c.man.chest(), 0x6fffb0, 1);
     await this.tween(t.done - t.press);
   }
-  async reload(id: string) {
-    const v = this.views.get(id);
-    if (!v?.shown) return;
-    const t = v.man.act('reload');
-    // The empty one drops.
-    if (t.drop) void this.tween(t.drop - 30).then(async () => {
-      const o = v.man.shed();
-      if (!o) return;
-      const y = o.position.y, side = new THREE.Vector3(Math.cos(v.yaw), 0, -Math.sin(v.yaw)).multiplyScalar(0.25), p = o.position.clone();
-      this.scene.add(o);
-      await this.tween(380, (k) => { o.position.copy(p).addScaledVector(side, k).setY(Math.max(0.04, y - y * k * k)); o.rotation.z += 0.09; });
-      await this.tween(2500); o.removeFromParent();
-    });
-    await this.tween(t.end * 0.88);
-  }
   /** A raised hand, then forward. */
   async signal(id: string) { const v = this.views.get(id); if (v?.shown) await this.tween(v.man.act('signal').end * 0.75); }
   /** The first points, the rest start and bring their guns up. */
@@ -554,8 +541,8 @@ export class GroundScene {
   }
   goals(charge: boolean) { this.goalTag.visible = !charge; this.evacTag.element.classList.toggle('on', charge); (this.evac.material as THREE.MeshBasicMaterial).opacity = charge ? 0.32 : 0.12; }
   private wipe(g: THREE.Group) { g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); const k = m.material as THREE.MeshBasicMaterial; k.map?.dispose(); k.dispose(); } }); for (const c of [...g.children]) { if (c instanceof CSS2DObject) c.element.remove(); g.remove(c); } }
-  /** The outline of where one action takes a soldier (blue), and where both do (yellow). */
-  showReach(near: Tile[], far: Tile[]) {
+  /** Where a soldier can go: the tiles one action reaches, then those that take two, and so on, each band in its colour. */
+  showReach(bands: Tile[][]) {
     this.wipe(this.reach);
     const edge = (tiles: Tile[], color: number, y: number) => {
       if (!tiles.length) return;
@@ -571,20 +558,40 @@ export class GroundScene {
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3;
       this.reach.add(m);
     };
-    edge([...near, ...far], 0xffd166, 0.08); edge(near, 0x57c7ff, 0.09);
+    const tint = (tiles: Tile[], color: number) => {
+      if (!tiles.length) return;
+      const pos: number[] = [], k = T / 2;
+      for (const t of tiles) { const p = place(this.map, t), a = p.x - k, b = p.x + k, c = p.z - k, d = p.z + k; pos.push(a, 0.07, c, a, 0.07, d, b, 0.07, d, a, 0.07, c, b, 0.07, d, b, 0.07, c); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3;
+      this.reach.add(m);
+    };
+    // Each outline goes round everything nearer too, and the nearer ones lie on top.
+    for (let i = bands.length - 1; i >= 0; i--) if (bands[i].length) { tint(bands[i], STEPS[i]); edge(bands.slice(0, i + 1).flat(), STEPS[i], 0.09 - i * 0.004); }
   }
-  /** The way to a tile, with a shield on each side of it that has cover (east, west, north, south). */
-  showPath(path: Tile[] | null, cover: number[] = [], dash = false, danger = false) {
+  /** The way to a tile and the actions it takes, with a shield on each side of it that has cover (east, west, north, south). */
+  showPath(path: Tile[] | null, cover: number[] = [], used = 1, danger = false) {
     this.wipe(this.plan);
     if (!path) return;
-    const end = path.at(-1)!, at = place(this.map, end), color = danger ? 0xff6a5a : dash ? 0xffd166 : 0x57c7ff;
+    const end = path.at(-1)!, at = place(this.map, end), color = STEPS[used - 1];
     if (path.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map((p) => place(this.map, p, 0.14)), false, 'catmullrom', 0.15), path.length * 5, 0.06, 5), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 3; this.plan.add(m); }
-    const box = this.flat(new THREE.PlaneGeometry(T * 0.92, T * 0.92), color, 0.35); box.position.copy(at).setY(0.1); this.plan.add(box);
+    const box = this.flat(new THREE.PlaneGeometry(T * 0.92, T * 0.92), danger ? 0xff6a5a : color, 0.4); box.position.copy(at).setY(0.1); this.plan.add(box);
+    const cost = document.createElement('div'); cost.className = 'xcost'; cost.dataset.n = String(used); cost.textContent = `${used} ${used > 1 ? 'actions' : 'action'}`;
+    const label = new CSS2DObject(cost); label.position.copy(at).setY(1.5); this.plan.add(label);
     [[1, 0], [-1, 0], [0, -1], [0, 1]].forEach(([dx, dz], i) => {
       if (!cover[i]) return;
       const el = document.createElement('div'); el.className = `xshield ${cover[i] === 2 ? 'full' : 'half'}`;
       const o = new CSS2DObject(el); o.position.copy(at).add(new THREE.Vector3(dx * T * 0.5, 0.75, dz * T * 0.5)); this.plan.add(o);
     });
+  }
+  /** Over each enemy, the chance to hit them from the tile being considered. Goes with the path. */
+  showChances(list: { id: string; html: string; cls: string }[]) {
+    for (const { id, html, cls } of list) {
+      const v = this.views.get(id);
+      if (!v?.shown) continue;
+      const el = document.createElement('div'); el.className = `xhit ${cls}`; el.innerHTML = html;
+      const o = new CSS2DObject(el); o.position.copy(v.at).setY(2.35); o.center.set(0.5, 1.75); this.plan.add(o);
+    }
   }
   /** Where an explosion would reach. */
   showBlast(at: Tile | null, radius = 0, ok = true) {

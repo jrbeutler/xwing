@@ -1,5 +1,5 @@
-import { BLAST, CLASSES } from './content';
-import { blocked, canThrow, inBlast, other, shotAt } from './game';
+import { ACTIONS, BLAST, CLASSES } from './content';
+import { blocked, canThrow, inBlast, other, shotAt, targetsOf } from './game';
 import { canStop, coverFrom, faces, range, same, sees, stride, up, walk } from './grid';
 import type { GroundCommand, GroundState, Tile, Unit } from './types';
 
@@ -31,7 +31,15 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
     if (u.ap < 1) continue;
     if (!u.awake) { const c = stroll(s, u); if (c) return c; continue; }
     if (s.turn === 'p1' && !blocked(s, u, 'plant')) return { type: 'plant', unit: u.id };
-    if (!blocked(s, u, 'heal')) { const t = s.units.find((x) => x.side === u.side && range(x, u) <= 1.5 && ((x.status === 'down' && !x.stable) || (x.status === 'up' && x.hp <= x.maxHp - 4))); if (t) return { type: 'heal', unit: u.id, target: t.id }; }
+    if (!blocked(s, u, 'revive')) {
+      const t = targetsOf(s, u, 'revive')[0];
+      if (t) return { type: 'revive', unit: u.id, target: t.id };
+      // Someone is down and can be reached with an action to spare.
+      const down = s.units.filter((x) => x.side === u.side && x.status === 'down');
+      const w = down.length && u.ap > 1 ? [...walk(s, u, stride(u) * (u.ap - 1)).values()].filter((w) => canStop(w) && down.some((d) => range(w.t, d) <= 1.5)).sort((a, b) => a.cost - b.cost)[0] : undefined;
+      if (w) return { type: 'move', unit: u.id, to: w.t };
+    }
+    if (!blocked(s, u, 'heal')) { const t = targetsOf(s, u, 'heal').find((x) => x.hp <= x.maxHp - 4); if (t) return { type: 'heal', unit: u.id, target: t.id }; }
     // Explosives: two or more enemies, or one it would finish, and none of ours.
     for (const how of ['rocket', 'grenade'] as const) if (!blocked(s, u, how)) for (const f of foes) if (f.awake && mine.some((m) => sees(s, m, f))) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const at = { x: f.x + dx, y: f.y + dy };
@@ -46,20 +54,20 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
     const leaving = s.turn === 'p1' && s.fuse !== null, pull = leaving ? 1.2 : hot ? 0.12 : 0.5;
     // Out of contact, a careful team moves up together, one bound each, and covers the rest with overwatch.
     const creep = s.turn === 'p1' && !leaving && !hot && care > 0, rear = Math.max(...mine.map((m) => near(m)));
-    if (creep && (u.ap < 2 || near(u) < rear - 5) && !blocked(s, u, 'reload')) return { type: 'reload', unit: u.id };
-    if (creep && (u.ap < 2 || near(u) < rear - 5)) { if (!blocked(s, u, 'overwatch')) return { type: 'overwatch', unit: u.id }; continue; }
+    if (creep && (u.ap < ACTIONS || near(u) < rear - 5)) { if (!blocked(s, u, 'overwatch')) return { type: 'overwatch', unit: u.id }; continue; }
     const place = (t: Tile) => (care ? Math.min(3, faces(s, t).reduce((n: number, f) => n + f, 0)) * 0.25 : 0) + (creep && near(t) < rear - 7 ? -9 : 0) -risk(s, u, t) * (leaving ? care * 0.4 : care) - (s.turn === 'p2' ? Math.max(0, near(t) - want) * 0.25 : hot && !leaving ? 0 : near(t) * pull);
-    let best: { v: number; c: GroundCommand } = { v: place(u) + (now?.v ?? 0) * (leaving ? 0.5 : 1), c: now && now.v > 0.5 ? { type: 'shoot', unit: u.id, target: now.t.id } : { type: 'endTurn' } };
-    const fresh = u.ap === 2, step = stride(u);
+    // How many times it could fire with this many actions; each after the first counts for less.
+    const gun = CLASSES[u.cls].weapon.cost, shots = (ap: number) => [0, 1, 1.7, 2.2, 2.6][Math.floor(ap / gun)];
+    let best: { v: number; c: GroundCommand } = { v: place(u) + (now?.v ?? 0) * shots(u.ap) * (leaving ? 0.5 : 1), c: now && now.v > 0.5 ? { type: 'shoot', unit: u.id, target: now.t.id } : { type: 'endTurn' } };
+    const step = stride(u);
     for (const w of walk(s, u, step * u.ap).values()) if (canStop(w)) {
-      const dash = w.cost > step;
-      if (dash && s.turn === 'p1' && !leaving && !hot) continue;
-      const shot = !dash && fresh && !u.fired && u.ammo && u.cls !== 'sharpshooter' ? bestShot(s, u, w.t)?.v ?? 0 : 0, v = place(w.t) + shot - 0.15 - (dash ? 0.8 : 0);
+      const used = Math.ceil(w.cost / step), left = shots(u.ap - used);
+      if (used > 1 && s.turn === 'p1' && !leaving && !hot) continue;
+      const v = place(w.t) + (left ? (bestShot(s, u, w.t)?.v ?? 0) * left : 0) - 0.15 - (used - 1) * 0.3;
       if (v > best.v) best = { v, c: { type: 'move', unit: u.id, to: w.t } };
     }
     if (best.c.type !== 'endTurn') return best.c;
     if (!blocked(s, u, 'sidearm')) { const t = foes.map((f) => ({ f, v: value(s, u, f, 'sidearm') })).sort((a, b) => b.v - a.v)[0]; if (t && t.v > 0.4) return { type: 'sidearm', unit: u.id, target: t.f.id }; }
-    if (u.ammo < CLASSES[u.cls].weapon.clip / 2 && !blocked(s, u, 'reload')) return { type: 'reload', unit: u.id };
     if (now && now.v > 0 && !blocked(s, u, 'suppress')) return { type: 'suppress', unit: u.id, target: now.t.id };
     if (!blocked(s, u, 'overwatch')) return { type: 'overwatch', unit: u.id };
     if (!blocked(s, u, 'hunker') && here > 0) return { type: 'hunker', unit: u.id };
@@ -69,7 +77,7 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
 /** A group that knows nothing walks its beat, slowly and together. */
 function stroll(s: GroundState, u: Unit): GroundCommand | null {
   const beat = s.map.pods[u.pod];
-  if (!beat || u.ap < 2) return null;
+  if (!beat || u.ap < ACTIONS) return null;
   const to = s.round % 6 < 3 ? beat.at : beat.walk, all = [...walk(s, u, 3).values()].filter(canStop).sort((a, b) => range(a.t, to) - range(b.t, to))[0];
   return all && range(all.t, to) < range(u, to) - 0.5 && !same(all.t, u) ? { type: 'move', unit: u.id, to: all.t } : null;
 }

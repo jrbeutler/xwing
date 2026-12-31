@@ -59,3 +59,10 @@
 .xover .xgo { position: sticky; bottom: -16px; margin: 8px -18px -16px !important; padding: 8px 18px 14px; background: #0b1220; }
 @media (max-height: 480px) and (orientation: landscape) { .xcard { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(250px, 45%); } #ground .fl-banner { top: 44px; } }
 @media (max-width: 720px) { #ground .fl-banner { white-space: nowrap; font-size: 13px; top: calc(78px + env(safe-area-inset-top, 0px)); } }
+/* what a move costs: the same colours as the ground (STEPS in groundScene.ts) */
+#ground [data-n="1"] { --step: #57c7ff; } #ground [data-n="2"] { --step: #ffd166; } #ground [data-n="3"] { --step: #c98bff; } #ground [data-n="4"] { --step: #f4f7ff; }
+.xcost { pointer-events: none; padding: 2px 8px; border-radius: 6px; background: var(--step); color: #0b1220; font-weight: 700; font-size: 12px; white-space: nowrap; }
+.xcard .xkey { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; } .xkey span::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 5px; border: 2px solid var(--step); border-radius: 3px; vertical-align: -1px; background: color-mix(in srgb, var(--step) 30%, transparent); }
+/* the chance to hit each enemy from the tile being considered */
+.xhit { pointer-events: none; padding: 1px 7px; border-radius: 6px; font-weight: 800; font-size: 14px; white-space: nowrap; color: #0b1220; background: var(--accent); }
+.xhit.fair { background: #ffd166; } .xhit.poor { background: #ff8a5a; } .xhit.later { opacity: .6; } .xhit.none { font-size: 11px; font-weight: 600; color: #b8c4da; background: rgba(8, 13, 24, .78); }
