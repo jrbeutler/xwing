@@ -85,6 +85,9 @@ export interface SquadronDef {
   lengthM: number;
 }
 
+/** A named pilot at the head of a squadron. */
+export interface SquadronLeader { name: string; initiative: number }
+
 export interface FleetSquadron {
   id: string;
   typeId: string;
@@ -96,6 +99,8 @@ export interface FleetSquadron {
   tokens: DefenseToken[];
   activated: boolean;
   destroyed: boolean;
+  /** Adds a point of hull; an ace also adds a shot to each attack. */
+  leader?: SquadronLeader;
 }
 
 /** A damage card on a ship. `zone`: the hull zone it struck (for cards that affect one zone). */
@@ -353,6 +358,8 @@ export interface FleetSetup {
   commanders?: Record<PlayerId, { id: string; ship: number } | null>;
   /** Each player's squadrons, by type id; placed just ahead of their ships. */
   squadrons?: Record<PlayerId, string[]>;
+  /** Who leads each squadron, in the order of `squadrons`. */
+  leaders?: Record<PlayerId, (SquadronLeader | null)[]>;
   /** The battlefield, in mm (standard size by default). */
   table?: Table;
   /** Obstacles: true for a random set (from the seed), or a given list. Default none. */

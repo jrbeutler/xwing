@@ -4,7 +4,7 @@ import { fwd } from '@xw/core';
 import { DISTANCE, RANGE, SPEED_SEGMENT, topSpeed } from './content';
 import { attackOptions, expectedDamage, faceDamage, suggestDefense, suggestLocks, type AttackOption, type Defender } from './combat';
 import {
-  commandableSquadrons, hasKeyword, isEngaged, legalSquadronMove, liveSquadrons, moveReach, sqDefOf, squadronAttackOptions,
+  commandableSquadrons, hasKeyword, isEngaged, legalSquadronMove, liveSquadrons, moveReach, sqDefOf, squadronAttackOptions, squadronHull,
   squadronById, squadronGap, squadronPolygon, type SquadronAttackOption,
 } from './squadrons';
 import { commandReach, gearNavigate, maxShields, shipHull, shipPoints, shipShot } from './effects';
@@ -23,7 +23,7 @@ export function attackValue(s: FleetState, o: AttackOption): number {
   if (o.zone === null) {
     const q = squadronById(s, o.target);
     const e = expectedDamage(o.pool, o.refires);
-    const left = sqDefOf(q).hull - q.damage;
+    const left = squadronHull(q) - q.damage;
     return e * 0.8 + (e >= left ? 2.5 : 0) + (hasKeyword(q, 'bomber') ? 0.6 : 0) + sqDefOf(q).points / 100;
   }
   const t = shipById(s, o.target);
@@ -239,7 +239,7 @@ export function squadronAttackValue(s: FleetState, q: FleetSquadron, o: Squadron
   if (o.zone === null) {
     const t = squadronById(s, o.target);
     const e = expectedDamage(o.pool);
-    return e + (e >= sqDefOf(t).hull - t.damage ? 2.5 : 0) + (hasKeyword(t, 'bomber') ? 1 : 0);
+    return e + (e >= squadronHull(t) - t.damage ? 2.5 : 0) + (hasKeyword(t, 'bomber') ? 1 : 0);
   }
   const t = shipById(s, o.target);
   const e = squadronPoolDamage(o.pool, hasKeyword(q, 'bomber'));

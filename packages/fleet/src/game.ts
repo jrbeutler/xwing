@@ -10,7 +10,7 @@ import { COMMANDERS, FLEET_UPGRADES, refitProblem } from './gear';
 import { defOf, onTable, shipsOverlap, toolPath } from './geometry';
 import {
   commandableSquadrons, displaceSquadrons, engagedBy, hasKeyword, headingTo, isEngaged, legalSquadronMove, liveSquadrons,
-  sqDefOf, squadronAttackOptions, squadronById, squadronDeployPoses,
+  sqDefOf, squadronAttackOptions, squadronById, squadronDeployPoses, squadronHull,
 } from './squadrons';
 import { SQUADRONS } from './content';
 import { dealCards, discardCard, faceUp, shipTopSpeed, shuffledDeck } from './damage';
@@ -77,9 +77,10 @@ export function createFleetGame(setup: FleetSetup): FleetState {
       if (!def) throw new Error(`no squadron ${typeId}`);
       const same = types.filter((t) => t === typeId).length;
       const n = types.slice(0, i + 1).filter((t) => t === typeId).length;
+      const leader = setup.leaders?.[p.id]?.[i];
       squadrons.push({
         id: `${p.id}-s${i}`, typeId, owner: p.id, name: same > 1 ? `${def.name} ${n}` : def.name, pose: poses[i], damage: 0,
-        tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })), activated: false, destroyed: false,
+        tokens: def.defense.map((kind) => ({ kind, state: 'ready' as const })), activated: false, destroyed: false, ...(leader ? { leader } : {}),
       });
     });
   });
@@ -280,7 +281,7 @@ function loseCommander(s: FleetState, ship: FleetShip | FleetSquadron) {
 function damageHull(s: FleetState, ship: FleetShip | FleetSquadron, n: number, crit = false, zone?: Zone) {
   if ('shields' in ship) dealCards(s, ship, n, crit, zone);
   else ship.damage += n;
-  const hull = 'shields' in ship ? shipHull(ship) : sqDefOf(ship).hull;
+  const hull = 'shields' in ship ? shipHull(ship) : squadronHull(ship);
   if (ship.damage >= hull) destroy(s, ship);
 }
 

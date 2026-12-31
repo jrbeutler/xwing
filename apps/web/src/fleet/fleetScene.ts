@@ -13,6 +13,7 @@ import {
   DEPLOY_ZONE, FLEET_SHIPS, RANGE, SPEED_SEGMENT, SQUADRON_RADIUS, YAW_CLICK, TABLE, ZONES, sqDefOf, type FleetObstacle, type FleetShipDef, type FleetSquadron, type Table, arcAngles, baseOf, defOf, shipPolygon, targetPoint, zonePolygon,
   type DieColor, type FleetShip, type Zone,
   shipHull,
+  squadronHull,
 } from '@xw/fleet';
 import { pointInPolygon, type Pose, type Vec2 } from '@xw/core';
 import { loadFleetModel } from '../shipAsset';
@@ -186,6 +187,11 @@ function bubbleSlice(a1: number, a2: number, rx: number, ry: number, rz: number,
   g.computeVertexNormals();
   return new THREE.Mesh(g, bubbleMaterial());
 }
+/** Where a name plate can go when its own place is taken, nearest first (up is better than sideways, down is worst). */
+const PLATE_SPOTS: [number, number][] = [];
+for (let dx = -150; dx <= 150; dx += 10) for (let dy = -180; dy <= 90; dy += 6) PLATE_SPOTS.push([dx, dy]);
+{ const far = ([dx, dy]: [number, number]) => Math.hypot(dx * 1.15, dy > 0 ? dy * 1.5 : dy); PLATE_SPOTS.sort((a, b) => far(a) - far(b)); }
+
 /** Whether the bases (plate, zone lines, outline) are drawn: off unless turned on; the shield bubbles show the zones. */
 export const basesShown = () => { try { return localStorage.getItem('xw-fleet-bases') === 'on'; } catch { return false; } };
 
@@ -313,10 +319,69 @@ export class FleetScene {
       this.drawBubbles(t);
       this.composer.render();
       this.labels.render(this.scene, this.camera);
+      this.spreadLabels();
       // The label renderer stacks by distance: the action ring must stay above every name plate.
       for (const c of this.chips.children) (c as CSS2DObject).element.style.zIndex = '1000000';
     };
     loop();
+  }
+
+  /** Where the page covers the view (panel, top bar, log), measured a few times a second. */
+  private blocked: { x: number; y: number; w: number; h: number }[] = [];
+  private blockedAt = 0;
+  /**
+   * Keep name plates off each other and out from under the panels: each stays over its unit if it can, else takes the
+   * nearest free spot, with a line back to the unit. The one acting, chosen or aimed at goes first. A plate already
+   * moved stays where it is while that spot is free, so nothing flickers as the camera moves.
+   */
+  private spreadLabels() {
+    const w = this.host.clientWidth, h = this.host.clientHeight, beside = this.camMode === 'tactical', at = new THREE.Vector3();
+    if (performance.now() - this.blockedAt > 200) {
+      this.blockedAt = performance.now();
+      const o = this.host.getBoundingClientRect();
+      this.blocked = Array.from(document.querySelectorAll('#fleet .fl-panel:not(.away), #fleet .fl-hud > *, #fleet .fl-log')).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height)
+        .map((r) => ({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }));
+    }
+    type Plate = { v: ShipView; el: HTMLElement; x: number; y: number; w: number; h: number; first: number };
+    const plates: Plate[] = [];
+    for (const v of this.views.values()) {
+      const el = v.label.element;
+      if (!v.label.visible || !v.root.visible || el.style.display === 'none' || el.style.visibility === 'hidden') continue;
+      const pw = el.offsetWidth, ph = el.offsetHeight;
+      if (!pw) continue;
+      v.label.getWorldPosition(at).project(this.camera);
+      const px = (at.x + 1) / 2 * w, py = (1 - at.y) / 2 * h, c = el.classList;
+      // Its unit is off the view, or its plate wholly under a panel: leave it there.
+      const lost = at.z > 1 || px < 0 || px > w || py < 0 || py > h + ph || this.blocked.some((b) => px - pw / 2 > b.x && px + pw / 2 < b.x + b.w && py - ph > b.y && py < b.y + b.h);
+      if (lost) { this.movePlate(v, 0, 0, ph, beside); continue; }
+      plates.push({ v, el, x: px - pw / 2 + (beside ? pw / 2 + 26 : 0), y: py - ph, w: pw, h: ph, first: c.contains('acting') ? 0 : c.contains('sel') ? 1 : c.contains('ready') ? 2 : 3 });
+    }
+    // Nearest the viewer first: those behind have room above them.
+    plates.sort((a, b) => a.first - b.first || b.y - a.y || a.x - b.x);
+    const put = [...this.blocked];
+    for (const p of plates) {
+      const free = (dx: number, dy: number, m = 3) => {
+        const x = p.x + dx, y = p.y + dy;
+        return x >= 2 && y >= 2 && x + p.w <= w - 2 && y + p.h <= h - 2 && !put.some((o) => x < o.x + o.w + m && o.x < x + p.w + m && y < o.y + o.h + m && o.y < y + p.h + m);
+      };
+      const was = p.v.root.userData.plate as [number, number] | undefined;
+      // Back over the unit only once there is room to spare.
+      const to = free(0, 0, was ? 7 : 3) ? [0, 0] as const : was && free(...was, 1) ? was : PLATE_SPOTS.find(([dx, dy]) => free(dx, dy)) ?? [0, 0] as const;
+      this.movePlate(p.v, to[0], to[1], p.h, beside);
+      put.push({ x: p.x + to[0], y: p.y + to[1], w: p.w, h: p.h });
+    }
+  }
+
+  /** Set a name plate aside from its unit by some pixels, with a line from its near edge back to the unit. */
+  private movePlate(v: ShipView, dx: number, dy: number, h: number, beside: boolean) {
+    const el = v.label.element, aside = !!(dx || dy);
+    v.root.userData.plate = aside ? [dx, dy] : undefined;
+    const to = aside ? `${beside ? `calc(50% + ${26 + dx}px)` : `${dx}px`} ${dy}px` : '';
+    if (el.style.translate !== to) el.style.translate = to;
+    const below = dy > 0, y = below ? h - dy : -dy, long = Math.hypot(dx, y);
+    el.classList.toggle('aside', aside && !beside && long > 6);
+    el.classList.toggle('below', below);
+    if (aside) { el.style.setProperty('--long', `${long}px`); el.style.setProperty('--turn', `${Math.atan2(dx, y)}rad`); }
   }
 
   dispose() {
@@ -894,14 +959,12 @@ export class FleetScene {
       if (this.launches.has(q.id)) v.label.visible = false;
       if (!v.root.userData.moving) this.placeView(v, q.pose);
       const def = sqDefOf(q);
-      const left = def.hull - q.damage;
-      const pips = Array.from({ length: def.hull }, (_, i) => `<i class="${i < left ? 'on' : ''}"></i>`).join('');
-      void pips;
+      const left = squadronHull(q) - q.damage;
       v.label.element.classList.toggle('done', !!opts.activated?.(q) && opts.active !== q.id);
       v.label.element.classList.toggle('acting', opts.active === q.id);
       v.label.element.classList.toggle('ready', !!opts.ready?.(q));
       v.label.element.querySelector('.info')!.innerHTML =
-        `<div class="${q.owner}"><span class="nm">${q.name.split(' ')[0]}</span><span class="nms">${q.name.split(' ')[0]}</span> <b title="Speed">${def.speed}</b></div><div class="pips"><span class="hu">${'■'.repeat(left)}</span></div>`;
+        `<div class="${q.owner}">${q.leader ? `<span class="fl-lead" title="Led by ${q.leader.name.replace(/[<>"&]/g, '')}">★</span>` : ''}<span class="nm">${q.name.split(' ')[0]}</span><span class="nms">${q.name.split(' ')[0]}</span> <b title="Speed">${def.speed}</b></div><div class="pips"><span class="hu">${'■'.repeat(left)}</span></div>`;
     }
   }
 

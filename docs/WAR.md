@@ -45,6 +45,10 @@ to prepare, fun? It is separate from the campaign and saves under its own key (`
 - **Pilots:** the campaign's roster code, with the turn as its mission index. The Medevac flies every mission. Rescued pilots
   sit out a turn; captured ones are held at the system for five turns, and are freed by a jailbreak or by taking it.
   The player picks each mission's crew and ships (`Crew`), or takes the suggestion.
+- **Squadron leaders** (`leadersOf`): pilots lead squadrons in fleet battles, chosen in the attack plan (the best by default, and
+  always in defense). They live aboard the command ship, so only where the main fleet fights, and not while resting. A leader adds
+  1 hull; an ace (initiative 4+, `ACE`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
+  is destroyed, its leader is picked up and sits out a turn when the battle was won, and is captured when it wasn't (`leadersHome`).
 - **Ship bay** (`openWarDeck` in `campaign.ts`): the campaign's command ship, showing the war's squadron through the `Home` interface.
   Fit gear at the pads, spend experience in the crew quarters, and buy fighters and gear from the quartermaster (`FIGHTERS`, `GEAR`)
   in the command center. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more

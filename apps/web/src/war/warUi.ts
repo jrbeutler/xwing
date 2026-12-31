@@ -239,12 +239,21 @@ export function openWar(nav: WarNav, start: WarPlace) {
   };
   /** What a ship carries into battle: its commander and upgrades. */
   const fitted = (x: Pick<W.WarShip, 'commander' | 'upgrades'>) => { const g = [...(x.commander ? [`★ ${COMMANDERS[x.commander].name}`] : []), ...(x.upgrades ?? []).map((u) => FLEET_UPGRADES[u].name)]; return g.length ? `<small class="yd-fit">${g.join(', ')}</small>` : ''; };
+  const LEAD = 'A leader adds 1 hull. An ace (initiative 4 or more) also adds one shot to each attack.';
+  /** Who leads each squadron that goes. */
+  const leaders = (w: War, p: Plan) => {
+    const able = W.canLeadSquadrons(w, p.ships.map((x) => x.fleet)), now = W.leadersOf(w, p);
+    if (!able.length) return `<div class="war-opt"><b>Squadron leaders</b><p class="hint">${W.fightersReady(w) ? 'Your pilots are with the main fleet, which isn\'t in this attack.' : 'Your pilots are resting this turn.'}</p></div>`;
+    return `<div class="war-opt"><b>Squadron leaders</b>${p.squadrons.map((x, i) => `<label class="war-lead"><span>${nameOf(W.fleetOf(w, x.fleet)!.squadrons[x.i])}</span><select data-lead="${i}"><option value="">No leader</option>${able.map((q) => `<option value="${q.id}" ${now[i]?.id === q.id ? 'selected' : ''}>${q.name} · initiative ${q.initiative}</option>`).join('')}</select></label>`).join('')}
+      <p class="hint">${LEAD} If the squadron is destroyed, its leader is picked up if you win and captured if you don't.</p></div>`;
+  };
   const planPanel = (w: War, id: SystemId, p: Plan) => {
     const check = (what: string, ref: W.ShipRef, on: boolean, label: string) => `<button class="war-pick ${on ? 'on' : ''}" aria-pressed="${on}" data-act="plan-${what}-${ref.fleet}-${ref.i}">${label}</button>`;
     const bad = W.planProblem(w, id, p), names = shipNames(w), most = W.troopsFor(w, id);
     return `<div class="war-opt"><b>Who goes <small>${p.ships.length} of up to ${W.MAX_SHIPS} ships</small></b>${W.inReach(w, id).map((f) => `<p class="hint">${fleetTag(w, f.id)}, from ${W.SYSTEMS[f.at].name}</p><div class="war-shop">
         ${f.ships.map((x, i) => { const h = W.fullHull(x), ref = { fleet: f.id, i }; return check('ship', ref, p.ships.some(W.sameRef(ref)), `${names(ref)} ${pips(h - x.damage, h)}${fitted(x)}`); }).join('')}
         ${f.squadrons.map((t, i) => check('sq', { fleet: f.id, i }, p.squadrons.some(W.sameRef({ fleet: f.id, i })), nameOf(t))).join('')}</div>`).join('')}<p class="hint">Whoever stays behind is safe.</p></div>
+      ${p.squadrons.length ? leaders(w, p) : ''}
       <div class="war-opt"><b>How you come in</b><div class="war-approach">${(Object.keys(W.APPROACHES) as W.Approach[]).map((a) => `<button class="war-pick ${p.approach === a ? 'on' : ''}" aria-pressed="${p.approach === a}" data-act="plan-how-${a}"><b>${W.APPROACHES[a].name}</b><small>${W.APPROACHES[a].text}</small></button>`).join('')}</div></div>
       <div class="war-opt"><b>Landing force</b>${most ? `<div class="war-btns">${btn('plan-troops-down', '−', false, p.troops < 1)}<b>${p.troops}</b> of ${most} companies${btn('plan-troops-up', '+', false, p.troops >= most)}</div><p>${landing(w, id, p)}</p><p class="hint">A failed landing costs a third of them.</p>` : `<p class="hint">${noTroops(w)} You can still clear its orbit.</p>`}</div>
       <div class="war-opt"><b>They will have</b>${forces(w, id)}</div>
@@ -297,7 +306,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     const id = w.attack!, name = W.SYSTEMS[id].name, r = w.raiders.find((x) => x.id === w.attacker)!, here = W.fleetsAt(w, id), f = W.fleetFight(w, id);
     const who = `<p>${list(r.ships)} with ${list(r.squadrons)}.</p>`;
     const stake = id === 'haven' ? 'Lose: Haven falls and <b>the war is lost</b>.' : `Lose: ${name} falls.`;
-    if (here.length || id === 'haven') return `${who}${option(here.length ? `${W.listed(here.map((x) => W.fleetName(x.id)))} ${here.length > 1 ? 'are' : 'is'} here${f.mine.ships.includes(null) ? ', with the home guard' : ''}` : 'No fleet is here: the home guard fights', [`You have: ${list(f.setup.fleets.p1)}.`, `Win: the raiders are driven off.`, stake], btn('fight', 'Command it', true) + btn('fight-auto', 'Auto-resolve'))}`;
+    if (here.length || id === 'haven') return `${who}${option(here.length ? `${W.listed(here.map((x) => W.fleetName(x.id)))} ${here.length > 1 ? 'are' : 'is'} here${f.mine.ships.includes(null) ? ', with the home guard' : ''}` : 'No fleet is here: the home guard fights', [`You have: ${list(f.setup.fleets.p1)}.`, ...(f.mine.leaders.some(Boolean) ? [`Leading your squadrons: ${W.listed(f.setup.leaders!.p1.flatMap((x) => (x ? [x.name] : [])))}.`] : []), `Win: the raiders are driven off.`, stake], btn('fight', 'Command it', true) + btn('fight-auto', 'Auto-resolve'))}`;
     return `${who}${W.canScramble(w) ? option('Send the squadron', ['Win: they hold the system, then rest for a turn.', stake], btn('fly-defend', 'Fly it', true) + btn('auto-defend', 'Auto-resolve') + crewLine(w, 'defend')) : '<p class="war-warn">No fleet is here, and the fighters are still resting.</p>'}
       ${option('Let it fall', [`You lose ${name} without a fight. You can take it back.`], btn('abandon', 'Pull out'))}`;
   };
@@ -331,6 +340,16 @@ export function openWar(nav: WarNav, start: WarPlace) {
     root.querySelector('.war-side')!.scrollTop = plan || stay ? scroll : 0;
     root.querySelectorAll<HTMLDetailsElement>('[data-fold]').forEach((x) => { x.ontoggle = () => { if (x.open) folds.add(x.dataset.fold!); else folds.delete(x.dataset.fold!); }; });
     map.show(mapView(w));
+    root.querySelectorAll<HTMLSelectElement>('[data-lead]').forEach((b) => {
+      b.onchange = () => {
+        const i = Number(b.dataset.lead), now = W.leadersOf(w, plan!).map((x) => x?.id ?? null), id = b.value || null, k = id ? now.indexOf(id) : -1;
+        // Already leading another squadron: the two swap.
+        if (k >= 0) now[k] = now[i];
+        now[i] = id;
+        plan = { ...plan!, leaders: now };
+        draw();
+      };
+    });
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((b) => { b.onclick = () => void act(b.dataset.act!); });
     bar();
   }
@@ -354,7 +373,12 @@ export function openWar(nav: WarNav, start: WarPlace) {
       const [, what, v, i] = a.split('-'), ref = { fleet: Number(v), i: Number(i) };
       const flip = (xs: W.ShipRef[]) => (xs.some(W.sameRef(ref)) ? xs.filter((x) => !W.sameRef(ref)(x)) : [...xs, ref]);
       if (what === 'ship') plan = { ...plan, ships: flip(plan.ships) };
-      else if (what === 'sq') plan = { ...plan, squadrons: flip(plan.squadrons) };
+      else if (what === 'sq') {
+        // Leaders stay with their squadrons; one that joins gets the best pilot still free.
+        const was = plan, now = W.leadersOf(w, was).map((x) => x?.id ?? null), squadrons = flip(was.squadrons);
+        const spare = W.canLeadSquadrons(w, was.ships.map((x) => x.fleet)).find((x) => !now.includes(x.id))?.id ?? null;
+        plan = { ...was, squadrons, ...(was.leaders ? { leaders: squadrons.map((x) => { const k = was.squadrons.findIndex(W.sameRef(x)); return k < 0 ? spare : now[k]; }) } : {}) };
+      }
       else if (what === 'how') plan = { ...plan, approach: v as Plan['approach'] };
       else plan = { ...plan, troops: plan.troops + (v === 'up' ? 1 : -1) };
       draw();

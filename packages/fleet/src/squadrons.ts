@@ -8,6 +8,11 @@ import type { AttackInProgress, DicePool, DieColor, Face, FleetShip, FleetSquadr
 import { ZONES } from './types';
 
 export const sqDefOf = (s: Pick<FleetSquadron, 'typeId'>): SquadronDef => SQUADRONS[s.typeId];
+/** From this initiative a leader is an ace. */
+export const ACE = 4;
+export const isAce = (q: Pick<FleetSquadron, 'leader'>) => (q.leader?.initiative ?? 0) >= ACE;
+/** A squadron's full hull: a leader adds one. */
+export const squadronHull = (q: Pick<FleetSquadron, 'typeId' | 'leader'>) => sqDefOf(q).hull + (q.leader ? 1 : 0);
 export const hasKeyword = (s: Pick<FleetSquadron, 'typeId'>, k: Keyword) => sqDefOf(s).keywords.includes(k);
 export const liveSquadrons = (s: FleetState, owner?: string) => s.squadrons.filter((q) => !q.destroyed && (owner === undefined || q.owner === owner));
 export const isSquadronId = (s: FleetState, id: string) => s.squadrons.some((q) => q.id === id);
@@ -87,7 +92,8 @@ export function squadronAttackOptions(s: FleetState, q: FleetSquadron): Squadron
   const out: SquadronAttackOption[] = [];
   // Ordered into action by a ship: that ship's gear may add guns.
   const by = s.activeSquadron?.id === q.id && s.activeSquadron.commanded ? s.ships.find((x) => x.id === s.squadronOrder?.shipId) : undefined;
-  const guns = (p: DicePool) => (by ? orderedShot(by, p) : { pool: p, gear: [] });
+  // An ace adds a blue shot to every attack.
+  const guns = (p: DicePool) => { const led = isAce(q) ? { ...p, blue: (p.blue ?? 0) + 1 } : p; return by ? orderedShot(by, led) : { pool: led, gear: [] }; };
   const engaging = engagedBy(s, q);
   let targets: FleetSquadron[] = engaging.length
     ? engaging

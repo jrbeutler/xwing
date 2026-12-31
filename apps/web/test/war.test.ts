@@ -336,6 +336,21 @@ describe('war map', () => {
     expect(() => createFleetGame({ ...s, seed: 1, players: WAR_PLAYERS })).not.toThrow();
   });
 
+  it('pilots lead squadrons where the command ship goes, and are captured or picked up when shot down', () => {
+    const w = atRelay(), plan = W.fullPlan(w, 'gate'), f = W.fleetFight(w, 'gate', plan);
+    expect(f.mine.leaders).toEqual(W.leadersOf(w, plan).map((p) => p!.id));
+    expect(new Set(f.mine.leaders).size).toBe(plan.squadrons.length);
+    expect(f.setup.leaders!.p1[0]).toEqual({ name: w.pilots[0].name, initiative: w.pilots[0].initiative });
+    const other = w.pilots.find((p) => !f.mine.leaders.includes(p.id))!.id;
+    const chosen = W.fleetFight(w, 'gate', { ...plan, leaders: [null, other, null] });
+    expect(chosen.mine.leaders).toEqual([null, other, null]);
+    const down = (won: boolean) => W.afterFleet(w, chosen, { ...report(w, 'gate', { won, mySquadrons: [false, true, false] }), kills: [0, 1, 0] }).pilots.find((p) => p.id === other)!;
+    expect(down(true)).toMatchObject({ status: 'active', injuredUntil: w.turn + 2, kills: 1, xp: 4 });
+    expect(down(false)).toMatchObject({ status: 'captured' });
+    expect(W.canLeadSquadrons({ ...w, readyOn: 9 }, [1])).toEqual([]);
+    expect(W.canLeadSquadrons(w, [2])).toEqual([]);
+  });
+
   it('auto-resolves real battles and missions', () => {
     const w = atRelay();
     const r = autoFleet(W.fleetFight(w, 'gate'), 5);
