@@ -38,8 +38,12 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
   get up with half their health and act from the next turn. They can be carried out instead. A blow 5 past 0 kills outright.
 - Stim packs (`heal`, +4) are in a class's `uses`: the medic has 3, the assault 1. Everyone has one grenade. `Recruit.uses` in
   `createGroundGame` replaces these for one soldier, which is where upgrades will add slots.
-- Special abilities that need no order are `perks`. `finisher` (the sharpshooter): any enemy brought to a third of their health (`FINISH`)
-  within range and sight is shot dead at once, for no action, whoever hurt them. A new one needs a `PerkId` and its effect in `game.ts`.
+- Special abilities that need no order are `perks`, described in `PERKS`; `spent` holds those used up until the side's next turn.
+  - `momentum` (assault): a kill on their own turn gives back one action, once a turn. A kill the sharpshooter finishes is not theirs.
+  - `covering` (heavy): when an enemy in sight shoots at a teammate, hit or miss, they fire back once a round, at overwatch's −15.
+  - `rally` (medic): anyone they revive can act at once, with one action.
+  - `finisher` (sharpshooter): any enemy brought to a third of their health (`FINISH`) within range and sight is shot dead, whoever hurt them.
+  - A new one needs a `PerkId`, a line in `PERKS` and its effect in `game.ts`.
 - The charge blows after 6 rounds. More enemies land from round 9, every 3 rounds.
 
 ## Maps
@@ -47,10 +51,10 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 
 | Map | Size | How it plays | Wins |
 |---|---|---|---|
-| Dust moon (`reactor`) | 24×32 | An open yard of crates and tanks, then a walled hall. | ~77% |
-| Ice outpost (`ice`) | 26×31 | Long lanes, scarce cover, solid ice and habitats. No raiders. | ~58% |
-| Jungle ruin (`jungle`) | 22×28 | Trunks and thickets cut sight (thickets can be blown open), three trails north, a broken temple. | ~58% |
-| Space station (`station`) | 24×30 | Rooms and doorways, one long cross corridor, at least two ways past every wall. Leave by the docking bay. | ~63% |
+| Dust moon (`reactor`) | 24×32 | An open yard of crates and tanks, then a walled hall. | ~80% |
+| Ice outpost (`ice`) | 26×31 | Long lanes, scarce cover, solid ice and habitats. No raiders. | ~62% |
+| Jungle ruin (`jungle`) | 22×28 | Trunks and thickets cut sight (thickets can be blown open), three trails north, a broken temple. | ~71% |
+| Space station (`station`) | 24×30 | Rooms and doorways, one long cross corridor, at least two ways past every wall. Leave by the docking bay. | ~62% |
 
 ### Adding one
 1. Write a `GroundMap` in `content.ts` and add it to `MAPS`. Make pieces with `layer()`; `LOOKS` decides whether a look is high

@@ -1,7 +1,7 @@
 import { nextInt } from '@xw/core';
 import { ACTIONS, BLAST, CLASSES, COVER, EVERY, FINISH, FUSE, HEAL, HEAL_RANGE, LANDINGS, PISTOL, REACTOR, TEAM, THROW } from './content';
 import { canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
-import type { AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Side, Tile, Unit } from './types';
+import type { AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Side, Tile, Unit, PerkId } from './types';
 
 type Bare = GroundEvent extends infer E ? E extends GroundEvent ? Omit<E, 'units'> : never : never;
 const tell = (s: GroundState, e: Bare) => { s.log.push({ ...e, units: structuredClone(s.units) } as GroundEvent); };
@@ -11,7 +11,7 @@ const pct = (s: GroundState) => nextInt(s, 100);
 
 const unit = (id: string, side: Side, cls: ClassId, name: string, at: Tile, pod: number): Unit => {
   const c = CLASSES[cls];
-  return { id, side, cls, name, x: at.x, y: at.y, hp: c.hp, maxHp: c.hp, ap: ACTIONS, uses: { ...c.uses }, cooldown: 0, perks: [...c.perks], overwatch: false, hunkered: false, suppressedBy: null,
+  return { id, side, cls, name, x: at.x, y: at.y, hp: c.hp, maxHp: c.hp, ap: ACTIONS, uses: { ...c.uses }, cooldown: 0, perks: [...c.perks], spent: [], overwatch: false, hunkered: false, suppressedBy: null,
     status: 'up', bleed: 0, carrying: null, pod, awake: side === 'p1', kills: 0 };
 };
 /** The free tile nearest to one. */
@@ -35,7 +35,7 @@ export function createGroundGame(o: { seed: number; map?: GroundMap; team?: Recr
 
 // ---- shooting ----
 export interface Shot { chance: number; crit: number; min: number; max: number; cover: 0 | 1 | 2; flanked: boolean; why: [string, number][] }
-export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'sidearm' | 'overwatch' | 'suppress'; from?: Tile; to?: Tile } = {}): Shot | null {
+export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'sidearm' | 'overwatch' | 'suppress' | 'cover'; from?: Tile; to?: Tile } = {}): Shot | null {
   const how = o.how ?? 'shot', w = how === 'sidearm' ? PISTOL : CLASSES[a.cls].weapon, from = o.from ?? a, to = o.to ?? b, d = range(from, to);
   if (d > w.range || !sees(s, from, to)) return null;
   const cover = coverFrom(s, to, from), why: [string, number][] = [['Aim', CLASSES[a.cls].aim]], add = (t: string, n: number) => { n = Math.round(n); if (n) why.push([t, n]); };
@@ -48,12 +48,14 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   else if (w.kind === 'pistol') add('Range', d <= 5 ? (5.5 - d) * 4 : (5 - d) * 4);
   else add('Range', d <= 5 ? (5.5 - d) * 5 : d > 10 ? (10 - d) * 3 : 0);
   if (a.suppressedBy) add('Suppressed', -30);
-  if (how === 'overwatch') add('Reaction shot', -15);
+  if (how === 'overwatch' || how === 'cover') add('Reaction shot', -15);
   if (how === 'suppress') add('Suppressing', -10);
   const flanked = !cover && b.awake;
-  const crit = how === 'overwatch' || how === 'suppress' ? 0 : Math.max(0, Math.min(100, w.crit + (cover ? 0 : 50) + (b.awake ? 0 : 20) - (b.hunkered ? 50 : 0)));
+  const crit = how === 'overwatch' || how === 'cover' || how === 'suppress' ? 0 : Math.max(0, Math.min(100, w.crit + (cover ? 0 : 50) + (b.awake ? 0 : 20) - (b.hunkered ? 50 : 0)));
   return { chance: Math.max(1, Math.min(100, why.reduce((n, x) => n + x[1], 0))), crit, min: w.min, max: w.max, cover, flanked, why };
 }
+/** Has a once-a-round ability that is still unused. */
+const ready = (u: Unit, p: PerkId) => u.perks.includes(p) && !u.spent.includes(p);
 function hurt(s: GroundState, u: Unit, damage: number, by?: Unit): void {
   u.hp -= damage;
   if (u.hp > 0) return finish(s, u);
@@ -67,6 +69,7 @@ function hurt(s: GroundState, u: Unit, damage: number, by?: Unit): void {
   if (by && by.side !== u.side) by.kills++;
   if (u.carrying) { const c = unitOf(s, u.carrying); u.carrying = null; c.status = 'down'; Object.assign(c, near(s, u)); }
   tell(s, { type: 'fell', id: u.id, dead });
+  if (by && by.side !== u.side && by.side === s.turn && by.status === 'up' && ready(by, 'momentum')) { by.spent.push('momentum'); by.ap++; tell(s, { type: 'perk', id: by.id, what: 'momentum' }); }
 }
 /** Someone brought low is shot dead by the first finisher on the other side with a line to them. */
 function finish(s: GroundState, u: Unit): void {
@@ -78,7 +81,7 @@ function finish(s: GroundState, u: Unit): void {
     return hurt(s, u, u.hp, a);
   }
 }
-function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'overwatch' | 'suppress') {
+function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'overwatch' | 'suppress' | 'cover') {
   const o = shotAt(s, a, b, { how });
   if (!o) return;
   const hit = pct(s) < o.chance, crit = hit && pct(s) < o.crit, damage = hit ? o.min + nextInt(s, o.max - o.min + 1) + (crit ? 2 + nextInt(s, 2) : 0) : 0;
@@ -86,6 +89,8 @@ function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'overw
   tell(s, { type: 'shot', id: a.id, target: b.id, how, chance: o.chance, hit, crit, damage, from: way.from, to: way.to });
   if (hit) hurt(s, b, damage, a);
   if (b.side === 'p2') wake(s, b.pod, a);
+  // A teammate covering the one shot at answers, but nobody answers that.
+  if (how !== 'cover') for (const c of up(s, b.side)) if (c !== b && a.status === 'up' && !c.carrying && ready(c, 'covering') && shotAt(s, c, a, { how: 'cover' })) { c.spent.push('covering'); fire(s, c, a, 'cover'); }
 }
 /** Free those this unit was pinning (it moved, or did something else). */
 const letUp = (s: GroundState, u: Unit) => { for (const x of s.units) if (x.suppressedBy === u.id) x.suppressedBy = null; };
@@ -195,8 +200,8 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
     no(blocked(s, u, 'revive'));
     const t = targetsOf(s, u, 'revive').find((x) => x.id === c.target);
     if (!t) throw new Error('nobody to revive there');
-    // Back on their feet, and able to act from the next turn.
-    letUp(s, u); u.ap--; Object.assign(t, { status: 'up', hp: Math.ceil(t.maxHp / 2), bleed: 0, ap: 0 });
+    // Back on their feet, but only a rallying medic has them act before the next turn.
+    letUp(s, u); u.ap--; Object.assign(t, { status: 'up', hp: Math.ceil(t.maxHp / 2), bleed: 0, ap: u.perks.includes('rally') ? 1 : 0 });
     tell(s, { type: 'healed', id: u.id, target: t.id, hp: t.hp, revived: true });
   } else if (c.type === 'carry') {
     no(blocked(s, u, 'carry'));
@@ -260,6 +265,7 @@ function endTurn(s: GroundState) {
     if (s.fuse !== null) tell(s, { type: 'warned', what: 'blowing', rounds: s.fuse });
   }
   s.turn = next;
+  for (const x of s.units) if (x.side === next) x.spent = [];
   for (const x of up(s, next)) { x.ap = ACTIONS; x.overwatch = x.hunkered = false; if (x.cooldown) x.cooldown--; letUp(s, x); }
   tell(s, { type: 'turn', side: next, round: s.round });
   if (next === 'p2' && landing(s) === 0) {
