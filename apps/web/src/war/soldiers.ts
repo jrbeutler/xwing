@@ -1,5 +1,5 @@
 // The war's soldiers: who they are, what a mission does to them, and the hospital they share with the pilots.
-import { CLASSES, MAX_DOWNS, SQUAD, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
+import { GROUND_GEAR, TRAINED, TRAINING, type GearId, type GearSlot, type PerkId, CLASSES, MAX_DOWNS, SQUAD, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
 
 export interface Soldier {
   id: string; name: string; cls: ClassId; xp: number; kills: number; missions: number;
@@ -8,7 +8,18 @@ export interface Soldier {
   /** In a hospital bed until this turn begins. */
   bed: number | null;
   dead: boolean;
+  /** The ability they were trained in, for good. */
+  trained?: PerkId;
+  gear?: Partial<Record<GearSlot, GearId>>;
 }
+/** Experience for an ability. */
+export const TRAIN_XP = 6;
+export const canTrain = (x: Soldier, perk?: PerkId) => !x.dead && !x.trained && x.xp >= TRAIN_XP && (perk ? !!TRAINING[x.cls]?.includes(perk) : !!TRAINING[x.cls]);
+export const train = (xs: Soldier[], id: string, perk: PerkId): Soldier[] => xs.map((x) => (x.id === id && canTrain(x, perk) ? { ...x, xp: x.xp - TRAIN_XP, trained: perk } : x));
+export const gearOf = (x: Soldier): GearId[] => Object.values(x.gear ?? {});
+/** Everything they do without being told: their role's own, and what they were trained in. */
+export const perksOf = (x: Soldier): PerkId[] => [...CLASSES[x.cls].perks, ...(x.trained ? [x.trained] : [])];
+export const healthOf = (x: Soldier) => CLASSES[x.cls].hp + gearOf(x).reduce((n, g) => n + (GROUND_GEAR[g].hp ?? 0), 0) + (x.trained === 'tough' ? TRAINED.tough : 0);
 export const BEDS = 3, MAX_SOLDIERS = 8;
 const EXTRA = ['Juno Hale', 'Tarn Oake', 'Rhea Sandoval', 'Corin Vey', 'Noor Adeyemi', 'Bram Kessler', 'Ilse Varga', 'Dov Marek', 'Suri Lang', 'Pell Arden'];
 const make = (n: number, cls: ClassId, name: string): Soldier => ({ id: `s${n}`, name, cls, xp: 0, kills: 0, missions: 0, downs: 0, bed: null, dead: false });

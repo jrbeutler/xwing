@@ -11,6 +11,7 @@ import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission, autoSoldiers } from './auto';
 import { CLASSES, MAX_DOWNS, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
 import { alive, atRisk, BEDS, canFight, MAX_SOLDIERS, roleName, suggestSquad, type Soldier } from './soldiers';
+import { openCrew } from './crew';
 import { hullPips as pips, openShipyard, shipNames } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import * as W from './rules';
@@ -87,7 +88,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   root.className = 'war-screen';
   let force: WarPlace = 'shipyard';
   let place: WarPlace = start, deck: WarDeck | null = null, yard: { close(): void } | null = null;
-  const onDeck = (p: WarPlace) => p === 'hangar' || p === 'crew' || p === 'med', roomOf = (p: WarPlace) => (p === 'crew' || p === 'med' ? p : undefined), atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
+  const onDeck = (p: WarPlace) => p === 'hangar' || p === 'med', roomOf = (p: WarPlace) => (p === 'med' ? p : undefined), atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
   let picked: SystemId = war.attack ?? W.mainFleet(war).at;
   /** The attack being planned at `picked`. */
   let plan: Plan | null = null;
@@ -122,7 +123,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   function enter() {
     if (atTable(place)) { document.body.append(root); map.look(view(place), false); draw(); }
     else if (onDeck(place)) openBay();
-    else yard = openShipyard({ get: () => war!, keep: (next) => { keep(next); bar(); } });
+    else yard = (place === 'crew' ? openCrew : openShipyard)({ get: () => war!, keep: (next) => { keep(next); bar(); } });
     bar();
   }
   /** To another place: one camera move where the two share a view, otherwise a short fade. */
@@ -183,10 +184,8 @@ export function openWar(nav: WarNav, start: WarPlace) {
       return { roster: w.pilots, squadron: w.squadron, at: w.turn, unit: 'turn', captured: w.prison ? `Held at ${W.SYSTEMS[w.prison.at].name} until turn ${w.prison.until}. Break them out, or take the system.` : '',
         save: (x) => keep({ ...w, ...(x.roster ? { pilots: x.roster } : {}), ...(x.squadron ? { squadron: { ...w.squadron, hangar: x.squadron.hangar, stock: x.squadron.stock } } : {}) }),
         troops: {
-          soldiers: w.soldiers, free: W.freeBeds(w), supplies: w.supplies,
+          soldiers: w.soldiers, free: W.freeBeds(w),
           canTreat: (id) => W.canTreat(w, id), treat: (id) => keep(W.treat(war!, id)),
-          recruit: W.price(w, { kind: 'soldier', cls: 'assault' }) ?? (alive(w.soldiers).length >= MAX_SOLDIERS ? 'The quarters are full.' : 'Only with your main fleet at Haven.'),
-          hire: (cls) => keep(W.buy(war!, { kind: 'soldier', cls })),
         } };
     }, {
       stores: (body, refresh) => {
@@ -201,7 +200,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
         });
       },
       changed: bar,
-      moved: (r) => { place = r === 'crew' || r === 'med' ? r : 'hangar'; bar(); },
+      moved: (r) => { if (r === 'crew') return goTo('crew'); place = r === 'med' ? r : 'hangar'; bar(); },
       failed: () => goTo('bridge'),
     }, roomOf(place));
   };

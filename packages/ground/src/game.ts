@@ -1,7 +1,7 @@
 import { nextInt } from '@xw/core';
-import { ACTIONS, BLAST, CLASSES, COVER, EVERY, FINISH, FUSE, HEAL, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW } from './content';
+import { ACTIONS, BLAST, CLASSES, COVER, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
 import { canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
-import type { AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Goal, Side, Tile, Unit, PerkId } from './types';
+import type { GearId, AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Goal, Side, Tile, Unit, PerkId } from './types';
 
 type Bare = GroundEvent extends infer E ? E extends GroundEvent ? Omit<E, 'units'> : never : never;
 const tell = (s: GroundState, e: Bare) => { s.log.push({ ...e, units: structuredClone(s.units) } as GroundEvent); };
@@ -20,11 +20,20 @@ function near(s: GroundState, at: Tile): Tile {
   return at;
 }
 /** `uses` and `perks` replace the class's own: more grenade slots, say. */
-export interface Recruit { cls: ClassId; name: string; uses?: Unit['uses']; perks?: Unit['perks']; /** Times down since they were last treated. */ downs?: number }
+export interface Recruit { cls: ClassId; name: string; uses?: Unit['uses']; perks?: Unit['perks']; /** Times down since they were last treated. */ downs?: number; gear?: GearId[] }
+/** What a soldier's kit adds up to. */
+export const gearSum = (u: Pick<Unit, 'gear'>, k: 'hp' | 'aim' | 'damage' | 'crit') => (u.gear ?? []).reduce((n, g) => n + (GROUND_GEAR[g][k] ?? 0), 0);
+/** What they know how to do: their class's, and whatever their kit is for. */
+export const abilitiesOf = (u: Unit): AbilityId[] => [...new Set([...CLASSES[u.cls].abilities, ...(u.gear ?? []).flatMap((g) => Object.keys(GROUND_GEAR[g].uses ?? {}) as AbilityId[])])];
+/** How much one of their stim packs heals. */
+export const healOf = (u: Unit) => HEAL + (u.perks.includes('field') ? TRAINED.field : 0);
 export function createGroundGame(o: { seed: number; map?: GroundMap; team?: Recruit[]; goal?: Goal; /** Air strikes to call. */ strikes?: number; /** Enemies more, or fewer, than the map has. */ extra?: number }): GroundState {
   const map = o.map ?? REACTOR;
   const s: GroundState = { goal: o.goal ?? 'sabotage', strikes: o.strikes ?? 0, incoming: [], rng: o.seed | 0, map, pieces: map.pieces.map((p) => ({ ...p })), units: [], turn: 'p1', round: 1, fuse: null, over: null, log: [] };
-  (o.team ?? TEAM as Recruit[]).forEach((t, i) => { const u = unit(`a${i + 1}`, 'p1', t.cls, t.name, map.starts[i], -1); Object.assign(u.uses, t.uses); if (t.perks) u.perks = [...t.perks]; u.downs = t.downs ?? 0; s.units.push(u); });
+  (o.team ?? TEAM as Recruit[]).forEach((t, i) => { const u = unit(`a${i + 1}`, 'p1', t.cls, t.name, map.starts[i], -1); Object.assign(u.uses, t.uses); if (t.perks) u.perks = [...t.perks]; u.downs = t.downs ?? 0;
+    if (t.gear?.length) { u.gear = [...t.gear]; for (const g of t.gear) for (const [a, k] of Object.entries(GROUND_GEAR[g].uses ?? {})) u.uses[a as AbilityId] = (u.uses[a as AbilityId] ?? 0) + k!; }
+    u.hp = u.maxHp += gearSum(u, 'hp') + (u.perks.includes('tough') ? TRAINED.tough : 0);
+    s.units.push(u); });
   let n = 0;
   const pods = map.pods.map((p) => ({ ...p, cls: [...p.cls] }));
   for (let k = 0; k < (o.extra ?? 0); k++) pods.reduce((a, b) => (b.cls.length < a.cls.length ? b : a)).cls.push('trooper');
@@ -43,19 +52,25 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   if (d > w.range || !sees(s, from, to)) return null;
   const cover = coverFrom(s, to, from), why: [string, number][] = [['Aim', CLASSES[a.cls].aim]], add = (t: string, n: number) => { n = Math.round(n); if (n) why.push([t, n]); };
   add(w.name, w.aim);
-  if (cover) add(cover === 2 ? 'Full cover' : 'Half cover', -(cover === 2 ? COVER.full : COVER.half));
+  const main = how !== 'sidearm';
+  if (main) add('Scope', gearSum(a, 'aim'));
+  if (cover && !(cover === 1 && a.perks.includes('shredder'))) add(cover === 2 ? 'Full cover' : 'Half cover', -(cover === 2 ? COVER.full : COVER.half));
   if (!cover) add('In the open', 12);
   if (b.hunkered && cover) add('Hunkered down', -25);
   if (w.kind === 'shotgun') add('Range', d <= 6 ? (6.5 - d) * 7 : (6 - d) * 9);
   else if (w.kind === 'sniper') add('Range', d < 6 ? (d - 6) * 8 : 0);
   else if (w.kind === 'pistol') add('Range', d <= 5 ? (5.5 - d) * 4 : (5 - d) * 4);
   else add('Range', d <= 5 ? (5.5 - d) * 5 : d > 10 ? (10 - d) * 3 : 0);
-  if (a.suppressedBy) add('Suppressed', -30);
-  if (how === 'overwatch' || how === 'cover') add('Reaction shot', -15);
+  if (a.suppressedBy && !a.perks.includes('elusive')) add('Suppressed', -30);
+  if (how === 'overwatch' || how === 'cover') { add('Reaction shot', -15); if (b.perks.includes('elusive')) add('Hard to pin', TRAINED.elusive); }
+  if (how === 'shot' && a.perks.includes('steady') && a.ap === ACTIONS) add('Steady aim', TRAINED.steady);
+  if (up(s, a.side).some((x) => x.id !== a.id && x.perks.includes('spotter') && sees(s, x, to))) add('Spotter', TRAINED.spotter);
+  if (up(s, b.side).some((x) => x.perks.includes('jammer') && range(x, from) <= TRAINED.jamRange)) add('Jammed', TRAINED.jammer);
   if (how === 'suppress') add('Suppressing', -10);
   const flanked = !cover && b.awake;
-  const crit = how === 'overwatch' || how === 'cover' || how === 'suppress' ? 0 : Math.max(0, Math.min(100, w.crit + (cover ? 0 : 50) + (b.awake ? 0 : 20) - (b.hunkered ? 50 : 0)));
-  return { chance: Math.max(1, Math.min(100, why.reduce((n, x) => n + x[1], 0))), crit, min: w.min, max: w.max, cover, flanked, why };
+  const crit = how === 'overwatch' || how === 'cover' || how === 'suppress' ? 0 : Math.max(0, Math.min(100, w.crit + (main ? gearSum(a, 'crit') : 0) + (cover ? 0 : 50) + (b.awake ? 0 : 20) - (b.hunkered ? 50 : 0)));
+  const more = (main ? gearSum(a, 'damage') : 0) + (a.perks.includes('close') && d <= TRAINED.closeRange ? TRAINED.closeDamage : 0);
+  return { chance: Math.max(1, Math.min(100, why.reduce((n, x) => n + x[1], 0))), crit, min: w.min + more, max: w.max + more, cover, flanked, why };
 }
 /** Has a once-a-round ability that is still unused. */
 const ready = (u: Unit, p: PerkId) => u.perks.includes(p) && !u.spent.includes(p);
@@ -125,14 +140,13 @@ function look(s: GroundState) {
 export const costOf = (u: Unit, a: AbilityId | 'move') => (a === 'shoot' || a === 'suppress' ? CLASSES[u.cls].weapon.cost : a === 'evac' || a === 'rungun' ? 0 : 1);
 /** Why an ability can't be used, or null when it can. Targets are checked separately. */
 export function blocked(s: GroundState, u: Unit, a: AbilityId): string | null {
-  const c = CLASSES[u.cls];
   if (u.status !== 'up' || s.over || s.turn !== u.side) return 'Not now';
   if (a === 'evac') return !s.map.evac.some((t) => same(t, u)) ? 'Not at the landing zone' : null;
   if (u.ap < 1) return 'No actions left';
   if (a === 'plant') return s.fuse !== null ? (s.goal === 'capital' ? 'Already yours' : 'Already set') : range(u, s.map.reactor) > 1.5 ? `Stand next to the ${s.goal === 'capital' ? 'command console' : 'reactor'}` : null;
   if (u.carrying) return 'Carrying someone';
   if (a === 'carry' || a === 'revive') return null;
-  if (!c.abilities.includes(a)) return 'Not theirs';
+  if (!abilitiesOf(u).includes(a)) return 'Not theirs';
   if (a === 'rungun') return u.cooldown ? `Ready in ${u.cooldown} rounds` : null;
   if (u.ap < costOf(u, a)) return `Needs ${costOf(u, a)} actions`;
   if (a === 'strike') return !canStrikeHere(s.map) ? 'No strikes indoors' : !s.strikes ? 'No fighters overhead' : null;
@@ -151,7 +165,7 @@ export function targetsOf(s: GroundState, u: Unit, a: 'shoot' | 'sidearm' | 'sup
 export function shotFrom(s: GroundState, u: Unit, t: Tile, foe: Unit, used: number): (Shot & { how: 'shot' | 'sidearm'; now: boolean }) | null {
   if (u.carrying) return null;
   // Moving shakes off suppression.
-  const a = { ...u, suppressedBy: null }, left = u.ap - used, c = CLASSES[u.cls], main = shotAt(s, a, foe, { from: t });
+  const a = { ...u, suppressedBy: null, ap: same(u, t) ? u.ap : u.ap - used }, left = u.ap - used, c = CLASSES[u.cls], main = shotAt(s, a, foe, { from: t });
   if (main && left >= costOf(u, 'shoot')) return { ...main, how: 'shot', now: true };
   const side = c.abilities.includes('sidearm') && left >= costOf(u, 'sidearm') ? shotAt(s, a, foe, { how: 'sidearm', from: t }) : null;
   if (side) return { ...side, how: 'sidearm', now: true };
@@ -214,7 +228,7 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
     const t = targetsOf(s, u, 'heal').find((x) => x.id === c.target);
     if (!t) throw new Error('nobody to heal there');
     u.ap--; u.uses.heal!--;
-    t.hp = Math.min(t.maxHp, t.hp + HEAL);
+    t.hp = Math.min(t.maxHp, t.hp + healOf(u));
     tell(s, { type: 'healed', id: u.id, target: t.id, hp: t.hp, revived: false });
   } else if (c.type === 'revive') {
     no(blocked(s, u, 'revive'));
@@ -256,7 +270,7 @@ function march(s: GroundState, u: Unit, path: Tile[]) {
     if (u.status !== 'up') return;
     u.x = t.x; u.y = t.y; done.push(t);
     const watch = up(s, other(u.side)).filter((w) => w.overwatch && u.awake && shotAt(s, w, u, { how: 'overwatch' }));
-    if (watch.length) { flush(); for (const w of watch) if (u.status === 'up') { w.overwatch = false; fire(s, w, u, 'overwatch'); } }
+    if (watch.length) { flush(); for (const w of watch) if (u.status === 'up') { if (ready(w, 'guardian')) w.spent.push('guardian'); else w.overwatch = false; fire(s, w, u, 'overwatch'); } }
     if (up(s, 'p2').some((e) => !e.awake && up(s, 'p1').some((a) => (a === u || e === u) && sees(s, a, e)))) { flush(); look(s); if (u.side === 'p2') return; }
   }
   flush();

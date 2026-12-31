@@ -980,7 +980,6 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   display: grid; place-items: center; font-size: 11px; line-height: 1; color: #fff; background: #d33d3d; box-shadow: 0 0 0 1px #0a0f1c; }
 .portrait.captured::after { content: '⛓'; position: absolute; right: 2px; bottom: 2px; font-size: 12px; line-height: 1; }
 /* A pilot row with a face: the face on the left, the rest beside it. */
-.crew-tabs { display: flex; gap: 4px; margin: 14px 0 10px; } .crew-tabs button { flex: 1; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; } .crew-tabs [aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(90, 200, 255, .12); }
 .pilot-row.has-face { flex-direction: row; align-items: flex-start; gap: 12px; }
 .pilot-row.has-face.unfit { opacity: .75; }
 .pilot-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }

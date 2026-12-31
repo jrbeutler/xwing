@@ -1,5 +1,5 @@
 // What goes on a soldier's ring: made from their class's abilities and what they can do just now.
-import { blocked, CLASSES, costOf, targetsOf, type AbilityId, type GroundState, type Unit } from '@xw/ground';
+import { abilitiesOf, blocked, CLASSES, costOf, targetsOf, type AbilityId, type GroundState, type Unit } from '@xw/ground';
 import type { IconId } from './radialIcons';
 
 export type Aimed = 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry';
@@ -54,7 +54,7 @@ export function ringItems(s: GroundState, u: Unit): Item[] {
     };
   };
   const move: Item = { ...ITEMS.move, id: 'move', why: u.ap < 1 ? 'No actions left' : null, left: '', count: null, hot: false };
-  const rest = c.abilities
+  const rest = abilitiesOf(u)
     .filter((a) => a !== 'shoot' && !(a in u.uses && !u.uses[a]))
     .map(item);
   for (const a of SITUATIONAL) if (!blocked(s, u, a) && (!FRIENDLY.includes(a) || targetsOf(s, u, a as Aimed).length)) rest.push(item(a));

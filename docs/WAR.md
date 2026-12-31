@@ -23,6 +23,9 @@ What comes next is in `docs/WAR_PLAN.md`.
   wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
   A ship away from Haven can be looked at but not changed. One being built is plated
   as far as the work has reached, with bare frames beyond.
+- **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
+  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`), here and in battle. A pilot's suit and skin follow
+  their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - One place per job: orders and battles on the map, ships, repairs and recruiting in Ships, fighters and their gear in Fighters, training in Crew.
 
 ## Rules
@@ -40,8 +43,10 @@ What comes next is in `docs/WAR_PLAN.md`.
   Failing step 2 or 3 adds a company to the garrison. The garrison sets how many enemies the capital has (`extra`; 4 is usual).
 - **Blockade**: every `GROWTH` turns each enemy world gains a company, unless your fleet is in its orbit. A fleet over Blackreef also stops new raiders forming.
 - **Reactor raid**: once per world, before its skies are won. Winning leaves the air defenses a fighter short (`dark`).
-- **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. XP is counted but not spent yet.
-  They share the pilots' crew quarters and med bay (`Troops` on `Home` in `campaign.ts`). Portraits: `soldierFaces.ts`.
+- **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. 
+  6 XP (`TRAIN_XP`) buys one of their role's two abilities for good (`TRAINING`), and supplies buy kit: one thing in the pack, one on the gun (`GROUND_GEAR`, `equip`).
+  Kit taken off goes to the stores; it is lost with a soldier who dies.
+  They share the pilots' Crew screen and the med bay (`Troops` on `Home` in `campaign.ts`). Portraits: `soldierFaces.ts`.
 - **Hospital**: three beds, shared with injured pilots. The third time a soldier goes down without treatment kills them; treatment takes a turn
   for each time down and resets the count.
 - **Fleets** (`Fleet`): up to three, of up to five ships and four squadrons. They split, swap and merge where they meet (`transfer`, `merge`);
@@ -81,4 +86,4 @@ What comes next is in `docs/WAR_PLAN.md`.
   groups return after three turns. Attacks are answered one at a time. Fleets defend where they are; the squadron can defend
   another system, then rests a turn; Haven has a home guard, which turns out if fewer than three ships are there. A drawn battle goes to the defender.
 
-Not in yet: story, chained missions, and promotions and gear for soldiers.
+Not in yet: story, chained missions.

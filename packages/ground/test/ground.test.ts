@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
+import { GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -324,5 +324,49 @@ describe('downs carried from earlier missions', () => {
   it('can be fought out without the player', () => {
     const r = autoGround(createGroundGame({ seed: 9, map: REACTOR, goal: 'capital', team: SQUAD.slice(0, 4) }));
     expect(r.soldiers).toHaveLength(4); expect(r.rounds).toBeGreaterThan(2);
+  });
+});
+
+describe('training and kit', () => {
+  const give = (s: GroundState, id: string, perk: (typeof unitOf extends (...a: never[]) => infer U ? U : never)['perks'][number]) => { unitOf(s, id).perks.push(perk); return s; };
+  it('every role has two abilities to choose from, each described', () => {
+    for (const [cls, two] of Object.entries(TRAINING)) for (const p of two!) { expect(PERKS[p].about).toBeTruthy(); expect(CLASSES[cls as 'heavy'].perks).not.toContain(p); }
+  });
+  it('kit adds health, grenades, stim packs, aim, damage and critical hits', () => {
+    const s = createGroundGame({ seed: 1, team: [{ cls: 'heavy', name: 'A', perks: ['covering', 'tough'], gear: ['plates', 'scope'] }, { cls: 'comms', name: 'B', gear: ['stims', 'rounds'] }, { cls: 'assault', name: 'C', gear: ['pouch', 'trigger'] }] });
+    const [a, b, c] = s.units;
+    expect([a.hp, a.maxHp]).toEqual([CLASSES.heavy.hp + 5, CLASSES.heavy.hp + 5]);
+    expect(b.uses.heal).toBe(2); expect(abilitiesOf(b)).toContain('heal');
+    expect(c.uses).toMatchObject({ grenade: 2, heal: 1 });
+    const f = field(), plain = shotAt(f, unitOf(f, 'a1'), unitOf(f, 'e1'))!;
+    unitOf(f, 'a1').gear = ['scope']; expect(shotAt(f, unitOf(f, 'a1'), unitOf(f, 'e1'))!.chance).toBe(Math.min(100, plain.chance + GROUND_GEAR.scope.aim!));
+    unitOf(f, 'a1').gear = ['rounds']; expect(shotAt(f, unitOf(f, 'a1'), unitOf(f, 'e1'))!.min).toBe(plain.min + 1);
+    unitOf(f, 'a1').gear = ['trigger']; expect(shotAt(f, unitOf(f, 'a1'), unitOf(f, 'e1'))!.crit).toBe(Math.min(100, plain.crit + 15));
+  });
+  it('someone whose class has no stim packs can use those in their kit', () => {
+    let s = field(); s.units = s.units.filter((u) => u.id !== 'e1');
+    put(s, 'a2', 5, 6); Object.assign(unitOf(s, 'a2'), { gear: ['stims'], uses: { heal: 2 } }); unitOf(s, 'a1').hp = 1;
+    s = applyGround(s, { type: 'heal', unit: 'a2', target: 'a1' });
+    expect(unitOf(s, 'a1').hp).toBe(5); expect(unitOf(s, 'a2').uses.heal).toBe(1);
+  });
+  it('close quarters, shredder, steady aim, spotter, jammer and hard to pin change the shots they say', () => {
+    const shot = (s: GroundState, a = 'a1', b = 'e1', how?: 'overwatch') => shotAt(s, unitOf(s, a), unitOf(s, b), { how })!;
+    let s = field(); put(s, 'e1', 5, 8); const near = shot(s); expect(shot(give(s, 'a1', 'close')).max).toBe(near.max + 2); put(s, 'e1', 5, 11); expect(shot(s).max).toBe(near.max);
+    s = field([[5, 10, false]]); const covered = shot(s); expect(covered.cover).toBe(1); expect(shot(give(s, 'a1', 'shredder')).chance).toBeGreaterThan(covered.chance);
+    s = field(); const fresh = shot(s); give(s, 'a1', 'steady'); const steady = shot(s).chance; expect(steady).toBeGreaterThan(fresh.chance); unitOf(s, 'a1').ap = 2; expect(shot(s).chance).toBe(fresh.chance);
+    s = field(); put(s, 'a2', 6, 5); give(s, 'a2', 'spotter'); expect(shot(s).chance).toBe(Math.min(100, fresh.chance + 10));
+    s = field(); const foe = shot(s, 'e1', 'a1').chance, watch = shot(s, 'e1', 'a1', 'overwatch').chance; give(s, 'a1', 'elusive'); expect(shot(s, 'e1', 'a1').chance).toBe(foe); expect(shot(s, 'e1', 'a1', 'overwatch').chance).toBe(Math.max(1, watch - 30));
+    s = field(); give(s, 'a1', 'jammer'); expect(shot(s, 'e1', 'a1').chance).toBe(foe - 10);
+  });
+  it('a guardian fires twice on overwatch, and a field medic heals more', () => {
+    for (const [perk, n] of [[false, 1], [true, 2]] as const) {
+      let s = field(); s.units = s.units.filter((u) => ['a1', 'e1'].includes(u.id)); if (perk) give(s, 'a1', 'guardian');
+      Object.assign(unitOf(s, 'e1'), { hp: 99, maxHp: 99 }); put(s, 'e1', 5, 9);
+      s = applyGround(applyGround(s, { type: 'overwatch', unit: 'a1' }), { type: 'endTurn' });
+      s = applyGround(s, { type: 'move', unit: 'e1', to: { x: 8, y: 9 } });
+      expect(s.log.filter((e) => e.type === 'shot' && e.how === 'overwatch')).toHaveLength(n);
+    }
+    let s = field(); s.units = s.units.filter((u) => u.id !== 'e1'); put(s, 'a4', 5, 6); give(s, 'a4', 'field'); Object.assign(unitOf(s, 'a1'), { hp: 1 });
+    expect(unitOf(applyGround(s, { type: 'heal', unit: 'a4', target: 'a1' }), 'a1').hp).toBe(8);
   });
 });

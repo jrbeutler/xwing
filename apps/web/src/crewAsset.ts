@@ -251,6 +251,25 @@ export class CrewMember extends THREE.Group {
     return this;
   }
 
+  /** Skin of another tone (sRGB): the warm parts of the body's texture, which is of fair skin and brown hair, are shaded towards it. */
+  setSkin(color: THREE.ColorRepresentation): this {
+    this.model.traverse((o) => {
+      const m = o as THREE.SkinnedMesh;
+      if (!m.isSkinnedMesh || m === this.suit) return;
+      const mat = (m.material as THREE.MeshStandardMaterial).clone(), to = new THREE.Color(color), fair = new THREE.Color(0xa0765c);
+      const tone = new THREE.Vector3(Math.min(1.1, to.r / fair.r), Math.min(1.1, to.g / fair.g), Math.min(1.1, to.b / fair.b));
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.tone = { value: tone };
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 tone;')
+          .replace('#include <map_fragment>', '#include <map_fragment>\nfloat warm = smoothstep(1.25, 1.7, diffuseColor.r / max(0.002, diffuseColor.b)) * step(diffuseColor.b, diffuseColor.g);\ndiffuseColor.rgb *= mix(vec3(1.0), tone, warm);');
+      };
+      m.material = mat;
+      this.own.push(mat);
+    });
+    return this;
+  }
+  private readonly own: THREE.Material[] = [];
+
   update(dt: number) {
     this.mixer.update(dt);
   }
@@ -263,6 +282,7 @@ export class CrewMember extends THREE.Group {
     const skeletons = new Set<THREE.Skeleton>();
     this.model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) skeletons.add(m.skeleton); });
     for (const s of skeletons) s.dispose();
+    for (const m of this.own) m.dispose();
     if (this.suit?.userData.ownMaterial) (this.suit.material as THREE.Material).dispose();
   }
 }

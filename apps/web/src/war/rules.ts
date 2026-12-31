@@ -7,8 +7,8 @@ import {
   withMedic, withReplacements, withReplacementShips, UPGRADES,
   type CampaignMission, type GameState, type PilotReport, type RosterPilot, type Squadron,
 } from '@xw/engine';
-import { canStrikeHere, CLASSES, MAPS, SQUAD_SIZE, type ClassId, type Goal, type GroundReport, type Recruit } from '@xw/ground';
-import { alive, applyGroundReport, BEDS, canFight, MAX_SOLDIERS, recruitSoldier, startingSoldiers, suggestSquad, type Soldier } from './soldiers';
+import { canStrikeHere, CLASSES, GROUND_GEAR, MAPS, SQUAD_SIZE, type ClassId, type GearId, type GearSlot, type Goal, type GroundReport, type PerkId, type Recruit } from '@xw/ground';
+import { alive, applyGroundReport, BEDS, canFight, gearOf, MAX_SOLDIERS, perksOf, train, recruitSoldier, startingSoldiers, suggestSquad, type Soldier } from './soldiers';
 
 export type SystemId = 'haven' | 'relay' | 'depot' | 'gate' | 'blackreef';
 export type Side = 'you' | 'enemy';
@@ -675,7 +675,7 @@ export function groundFight(w: War, id: SystemId, kind: GroundKind, ids: string[
   const flyers = w.pilots.filter((p) => canFly(p, w.turn)).sort((a, b) => b.initiative - a.initiative).slice(0, 2).map((p) => ({ hull: 'kestrel', name: p.name }));
   return {
     kind, at: id, title: kind === 'capital' ? `The capital of ${SYSTEMS[id].name}` : `Raid on ${SYSTEMS[id].name}`, map: map.id, goal: kind === 'capital' ? 'capital' : 'sabotage', ids, seed: (w.rng % 99991) + w.turn * 7,
-    team: team.map((x) => ({ cls: x.cls, name: x.name, downs: x.downs })), strikes: kind === 'capital' && canStrikeHere(map) ? s.skies : 0,
+    team: team.map((x) => ({ cls: x.cls, name: x.name, downs: x.downs, perks: perksOf(x), gear: gearOf(x) })), strikes: kind === 'capital' && canStrikeHere(map) && s.skies ? s.skies + (team.some((x) => x.trained === 'beacon') ? 1 : 0) : 0,
     // A raid comes in where they are thinnest.
     extra: s.garrison - USUAL - (kind === 'raid' ? 1 : 0), flyers,
   };
@@ -835,6 +835,24 @@ export function assign(w: War, ref: ShipRef, id: string | null): War {
     if (!id) return;
     if (!n.commanders.includes(id)) n.commanders.push(id);
     shipAt(n, ref)!.commander = id;
+  });
+}
+
+// ---- the soldiers' training and kit ----
+/** Spend a soldier's experience on one of their role's two abilities. */
+export const trainSoldier = (w: War, id: string, perk: PerkId): War => (w.result ? w : { ...w, soldiers: train(w.soldiers, id, perk) });
+export const kitCost = (w: War, id: GearId) => (w.stores[id] ? 0 : GROUND_GEAR[id].cost);
+/** Give a soldier a piece of kit, or take what is in the slot (`id` null) back to the stores. Takes no time. */
+export function equip(w: War, soldier: string, slot: GearSlot, id: GearId | null): War {
+  const x = w.soldiers.find((y) => y.id === soldier), old = x?.gear?.[slot], cost = id ? kitCost(w, id) : 0;
+  if (!x || x.dead || !canPlay(w) || old === (id ?? undefined) || (id && GROUND_GEAR[id].slot !== slot) || cost > w.supplies) return w;
+  return edit(w, (n) => {
+    const y = n.soldiers.find((z) => z.id === soldier)!;
+    if (id && n.stores[id]) store(n, id, -1);
+    n.supplies -= cost;
+    if (old) store(n, old, 1);
+    y.gear = { ...y.gear };
+    if (id) y.gear[slot] = id; else delete y.gear[slot];
   });
 }
 

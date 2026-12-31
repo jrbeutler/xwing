@@ -4,7 +4,13 @@ export interface Tile { x: number; y: number }
 export type ClassId = 'assault' | 'heavy' | 'sharpshooter' | 'medic' | 'comms' | 'trooper' | 'raider' | 'gunner' | 'captain';
 export type AbilityId = 'shoot' | 'sidearm' | 'overwatch' | 'hunker' | 'rungun' | 'suppress' | 'grenade' | 'rocket' | 'strike' | 'heal' | 'revive' | 'carry' | 'plant' | 'evac';
 /** What a soldier can do without being told to. `PERKS` says what each does. */
-export type PerkId = 'momentum' | 'covering' | 'rally' | 'finisher';
+export type PerkId = 'momentum' | 'covering' | 'rally' | 'finisher'
+  | 'close' | 'elusive' | 'shredder' | 'tough' | 'field' | 'guardian' | 'steady' | 'spotter' | 'jammer' | 'beacon';
+/** Kit a soldier takes along: one thing in the pack, one on the gun. */
+export type GearSlot = 'pack' | 'gun';
+export type GearId = 'pouch' | 'stims' | 'plates' | 'scope' | 'rounds' | 'trigger';
+/** What it adds, always. `uses`: more of something they carry, even if their class has none. */
+export interface GroundGear { id: GearId; slot: GearSlot; name: string; about: string; /** In the war's supplies. */ cost: number; hp?: number; aim?: number; damage?: number; crit?: number; uses?: Partial<Record<AbilityId, number>> }
 export interface Weapon { name: string; min: number; max: number; crit: number; /** Actions to fire it, and what it adds to aim. */ cost: number; aim: number; range: number; /** Change to the hit chance at a distance in tiles. */ kind: 'rifle' | 'shotgun' | 'cannon' | 'sniper' | 'pistol' }
 export interface UnitClass { id: ClassId; name: string; blurb: string; hp: number; aim: number; move: number; weapon: Weapon; abilities: AbilityId[]; perks: PerkId[]; uses: Partial<Record<AbilityId, number>> }
 /** Low pieces are half cover; high ones full cover, and block sight. Soft ones are destroyed by explosives. */
@@ -24,6 +30,7 @@ export interface Unit {
   pod: number; awake: boolean; kills: number;
   /** Times they have gone down since the hospital last treated them. The third is the end of them. */
   downs: number;
+  gear?: GearId[];
 }
 export type GroundCommand =
   | { type: 'move'; unit: string; to: Tile }

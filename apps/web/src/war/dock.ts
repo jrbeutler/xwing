@@ -76,7 +76,7 @@ class Dock {
   })();
 
   constructor() {
-    this.root.id = 'shipyard';
+    this.root.className = 'sy-screen';
     this.root.innerHTML = `<div class="ix-stage"><svg class="sy-lines" aria-hidden="true"></svg><p class="ix-hint">Loading the dock…</p></div><div class="sy-ui"></div>`;
     this.stage = this.root.querySelector('.ix-stage')!;
     this.lines = this.root.querySelector('.sy-lines')!;
