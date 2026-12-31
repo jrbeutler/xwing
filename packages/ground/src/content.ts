@@ -1,4 +1,4 @@
-import type { ClassId, GroundMap, Look, Piece, UnitClass, Weapon } from './types';
+import type { ClassId, GroundMap, Look, Piece, UnitClass, Weapon, PerkId } from './types';
 
 const W: Record<string, Weapon> = {
   rifle: { name: 'Rifle', min: 3, max: 5, crit: 10, cost: 1, aim: 0, range: 16, kind: 'rifle' },
@@ -13,10 +13,10 @@ const W: Record<string, Weapon> = {
 export const ACTIONS = 3;
 export const PISTOL: Weapon = { name: 'Sidearm', min: 2, max: 3, crit: 10, cost: 1, aim: 0, range: 11, kind: 'pistol' };
 export const CLASSES: Record<ClassId, UnitClass> = {
-  assault: { id: 'assault', name: 'Assault', blurb: 'Deadly up close, with a burst of speed when it counts.', hp: 8, aim: 72, move: 7, weapon: W.shotgun, abilities: ['shoot', 'overwatch', 'rungun', 'grenade', 'heal', 'hunker'], perks: [], uses: { grenade: 1, heal: 1 } },
-  heavy: { id: 'heavy', name: 'Heavy', blurb: 'Pins enemies down, and blows their cover away.', hp: 9, aim: 68, move: 5, weapon: W.cannon, abilities: ['shoot', 'overwatch', 'suppress', 'rocket', 'grenade', 'hunker'], perks: [], uses: { rocket: 1, grenade: 1 } },
+  assault: { id: 'assault', name: 'Assault', blurb: 'Deadly up close, with a burst of speed when it counts.', hp: 8, aim: 72, move: 7, weapon: W.shotgun, abilities: ['shoot', 'overwatch', 'rungun', 'grenade', 'heal', 'hunker'], perks: ['momentum'], uses: { grenade: 1, heal: 1 } },
+  heavy: { id: 'heavy', name: 'Heavy', blurb: 'Pins enemies down, and blows their cover away.', hp: 9, aim: 68, move: 5, weapon: W.cannon, abilities: ['shoot', 'overwatch', 'suppress', 'rocket', 'grenade', 'hunker'], perks: ['covering'], uses: { rocket: 1, grenade: 1 } },
   sharpshooter: { id: 'sharpshooter', name: 'Sharpshooter', blurb: 'Rarely misses, and finishes off anyone in sight who is badly hurt.', hp: 6, aim: 80, move: 6, weapon: W.sniper, abilities: ['shoot', 'sidearm', 'overwatch', 'grenade', 'hunker'], perks: ['finisher'], uses: { grenade: 1 } },
-  medic: { id: 'medic', name: 'Medic', blurb: 'Carries stim packs to heal the team.', hp: 7, aim: 68, move: 6, weapon: W.carbine, abilities: ['shoot', 'overwatch', 'heal', 'grenade', 'hunker'], perks: [], uses: { heal: 3, grenade: 1 } },
+  medic: { id: 'medic', name: 'Medic', blurb: 'Carries stim packs to heal the team.', hp: 7, aim: 68, move: 6, weapon: W.carbine, abilities: ['shoot', 'overwatch', 'heal', 'grenade', 'hunker'], perks: ['rally'], uses: { heal: 3, grenade: 1 } },
   trooper: { id: 'trooper', name: 'Trooper', blurb: 'Syndicate line soldier.', hp: 4, aim: 51, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'hunker'], perks: [], uses: {} },
   raider: { id: 'raider', name: 'Raider', blurb: 'Rushes your flanks with a scatter blaster.', hp: 5, aim: 53, move: 8, weapon: W.scatter, abilities: ['shoot', 'overwatch'], perks: [], uses: {} },
   gunner: { id: 'gunner', name: 'Gunner', blurb: 'Pins your soldiers down.', hp: 6, aim: 49, move: 5, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'suppress'], perks: [], uses: {} },
@@ -27,6 +27,13 @@ export const THROW = 8;
 export const BLAST = { grenade: { radius: 1.5, damage: 3 }, rocket: { radius: 2.3, damage: 6 } } as const;
 export const HEAL = 4;
 export const HEAL_RANGE = 1.5;
+/** Special abilities that work by themselves. */
+export const PERKS: Record<PerkId, { name: string; about: string }> = {
+  momentum: { name: 'Momentum', about: 'A kill on their own turn gives back one action, once a turn.' },
+  covering: { name: 'Covering fire', about: 'When an enemy in sight shoots at a teammate, they fire back for free, once a round.' },
+  rally: { name: 'Back in the fight', about: 'Anyone they revive can act right away, with one action.' },
+  finisher: { name: 'Finishing shot', about: 'Any enemy in sight who drops to a third of their health is killed, for free.' },
+};
 /** A finisher shoots an enemy brought down to this share of their health. */
 export const FINISH = 1 / 3;
 /** Rounds to get out once the charge is set. */
@@ -106,7 +113,7 @@ export const JUNGLE: GroundMap = (() => {
     starts: [{ x: 3, y: 1 }, { x: 5, y: 1 }, { x: 2, y: 0 }, { x: 4, y: 0 }],
     evac: zone(17, 7, 4, 3),
     drops: [{ x: 0, y: 15 }, { x: 21, y: 15 }, { x: 0, y: 26 }, { x: 21, y: 26 }],
-    pods: [{ cls: ['trooper', 'trooper'], at: { x: 6, y: 15 }, walk: { x: 11, y: 14 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 17, y: 16 }, walk: { x: 12, y: 16 } }, { cls: ['captain', 'trooper', 'raider'], at: { x: 11, y: 20 }, walk: { x: 9, y: 24 } }],
+    pods: [{ cls: ['trooper', 'trooper', 'trooper'], at: { x: 6, y: 15 }, walk: { x: 11, y: 14 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 17, y: 16 }, walk: { x: 12, y: 16 } }, { cls: ['captain', 'trooper', 'raider'], at: { x: 11, y: 20 }, walk: { x: 9, y: 24 } }],
     pieces: [
       ...all('tree', [[1, 5], [7, 3], [10, 1], [14, 4], [19, 2], [3, 9], [9, 7], [13, 9], [6, 12], [15, 13], [1, 14], [11, 13], [19, 13], [8, 15], [14, 16], [2, 18], [19, 19], [4, 22], [17, 23], [2, 26], [19, 26], [5, 6], [16, 1], [20, 14]]),
       ...all('brush', [[6, 7], [7, 7], [12, 5], [16, 5], [2, 12], [9, 11], [10, 11], [16, 10], [17, 15], [5, 15], [4, 17], [12, 15], [18, 17], [3, 20], [18, 21]]),
@@ -135,7 +142,7 @@ export const STATION: GroundMap = (() => {
     starts: [{ x: 4, y: 2 }, { x: 6, y: 1 }, { x: 2, y: 1 }, { x: 4, y: 0 }],
     evac: zone(18, 1, 4, 3),
     drops: [{ x: 0, y: 19 }, { x: 23, y: 19 }, { x: 0, y: 29 }, { x: 23, y: 29 }],
-    pods: [{ cls: ['trooper', 'trooper'], at: { x: 11, y: 11 }, walk: { x: 11, y: 16 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 20, y: 15 }, walk: { x: 8, y: 19 } }, { cls: ['captain', 'trooper', 'trooper'], at: { x: 11, y: 24 }, walk: { x: 14, y: 28 } }],
+    pods: [{ cls: ['trooper', 'trooper', 'trooper'], at: { x: 11, y: 11 }, walk: { x: 11, y: 16 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 20, y: 15 }, walk: { x: 8, y: 19 } }, { cls: ['captain', 'trooper', 'trooper'], at: { x: 11, y: 24 }, walk: { x: 14, y: 28 } }],
     pieces: [
       // Docking deck, with three doors north
       p('wall', 0, 7, 2), p('wall', 4, 7, 7), p('wall', 13, 7, 7), p('wall', 22, 7, 2),

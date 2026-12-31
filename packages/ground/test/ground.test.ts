@@ -84,9 +84,11 @@ describe('ground mission', () => {
     for (const map of MAPS) {
       let s = createGroundGame({ seed: 5, map });
       for (let i = 0; i < 400 && !s.over; i++) {
-        const was = s;
+        const was = structuredClone(s);
         s = applyGround(s, groundDecide(s));
-        for (const e of s.log) if (e.type === 'shot') {
+        // Cover a blast has just destroyed no longer stops what follows it.
+        for (const e of s.log) if (e.type === 'blast') was.pieces = was.pieces.filter((p) => !e.broken.includes(p.id));
+        else if (e.type === 'shot') {
           const a = e.units.find((u) => u.id === e.id)!, b = e.units.find((u) => u.id === e.target)!;
           expect(clear(was, e.from, e.to)).toBe(true);
           expect(same(e.from, a) || same(e.to, b)).toBe(true);
@@ -132,6 +134,29 @@ describe('ground mission', () => {
     expect(kinds(applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } }))).not.toContain('shot');
     unitOf(s, 'e1').hp = 5; s.pieces = [2, 3, 4, 5, 6, 7, 8].map((x, i) => ({ id: `w${i}`, x, y: 9, w: 1, h: 1, high: true, soft: false, look: 'wall' }));
     expect(kinds(applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } }))).not.toContain('shot');
+  });
+  it('momentum: a kill on their own turn gives the assault an action back, once a turn', () => {
+    let s = field(); for (const [id, x] of [['e1', 5], ['e2', 6]] as const) Object.assign(put(s, id, x, 7), { hp: 1, maxHp: 9 });
+    unitOf(s, 'a3').perks = [];
+    const kill = (id: string) => { for (let i = 0; i < 40 && unitOf(s, id).status === 'up'; i++) { const t = structuredClone(s); t.rng = i; const n = applyGround(t, { type: 'shoot', unit: 'a1', target: id }); if (unitOf(n, id).status === 'dead') s = n; } };
+    kill('e1'); expect(unitOf(s, 'a1').ap).toBe(3); expect(kinds(s)).toContain('perk');
+    kill('e2'); expect(unitOf(s, 'a1').ap).toBe(2);
+  });
+  it('covering fire: the heavy answers one shot at a teammate each round, but not one at themselves', () => {
+    const s = field(); put(s, 'a2', 7, 5); s.turn = 'p2'; unitOf(s, 'e1').ap = 3; unitOf(s, 'e1').hp = unitOf(s, 'e1').maxHp = 90; unitOf(s, 'a1').hp = 90;
+    const at = (n: GroundState) => n.log.filter((e) => e.type === 'shot').map((e) => (e.type === 'shot' ? `${e.id} ${e.how}` : ''));
+    const one = applyGround(s, { type: 'shoot', unit: 'e1', target: 'a1' });
+    expect(at(one)).toEqual(['e1 shot', 'a2 cover']);
+    expect(at(applyGround(one, { type: 'shoot', unit: 'e1', target: 'a1' }))).toEqual(['e1 shot']);
+    expect(at(applyGround(s, { type: 'shoot', unit: 'e1', target: 'a2' }))).toEqual(['e1 shot']);
+    s.pieces = [5, 6, 7, 8, 9].map((x, i) => ({ id: `w${i}`, x, y: 6, w: 1, h: 1, high: true, soft: false, look: 'wall' }));
+    put(s, 'a1', 2, 10); expect(at(applyGround(s, { type: 'shoot', unit: 'e1', target: 'a1' }))).toEqual(['e1 shot']);
+    expect(unitOf(applyGround(applyGround(one, { type: 'endTurn' }), { type: 'endTurn' }), 'a2').spent).toEqual([]);
+  });
+  it('back in the fight: only a soldier the medic revives can act at once', () => {
+    const s = field(); put(s, 'a3', 6, 5); put(s, 'a4', 5, 4); Object.assign(put(s, 'a2', 6, 4), { status: 'down', hp: 0, bleed: 1 });
+    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a4', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 1 });
+    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a3', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 0 });
   });
   it('overwatch fires once at an enemy who moves in sight', () => {
     let s = field(); put(s, 'a2', 5, 4);
