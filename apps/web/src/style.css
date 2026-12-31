@@ -1185,3 +1185,13 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 @media (orientation: landscape) and (max-height: 440px) {
   html.compact.landscape .bar-ships { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 }
+/* Fleet battles: the panel slides off while ships fly and fire (WATCH in fleetUi.ts). */
+.fl-panel { transition: transform .22s ease, opacity .22s, visibility 0s; }
+.fl-panel.away { transform: translateX(calc(100% + 24px)); opacity: 0; visibility: hidden; pointer-events: none; transition: transform .22s ease, opacity .22s, visibility 0s .22s; }
+@media (max-width: 1100px) and (orientation: portrait), (max-width: 720px) and (min-height: 601px) { .fl-panel.away { transform: translateY(calc(100% + 24px)); } }
+@media (prefers-reduced-motion: reduce) { .fl-panel, .fl-panel.away { transition: none; } }
+/* Planning a move on a phone: only the controls, so the ship and its path stay in view. */
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 1000px), (max-width: 600px) and (orientation: portrait) {
+  html .fl-panel:has(.fl-joints) .fl-ordline, html .fl-pips, html .fl-speedrow .hint { display: none; }
+  html .fl-jointctl { padding: 4px; } html .fl-speedrow, html .fl-joints, html .fl-quick { margin: 4px 0; }
+}

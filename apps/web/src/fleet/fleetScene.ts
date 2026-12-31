@@ -452,9 +452,10 @@ export class FleetScene {
     const size = (v ? v.reach * 2 : 200) + reach;
     const ahead = reach * 0.45;
     const target = toV3(s.pose.x + Math.cos(s.pose.h) * ahead, s.pose.y + Math.sin(s.pose.h) * ahead, 0);
-    const d = 260 + size * 1.5;
+    // A squat screen has less room over its panel: stand further back, and look lower.
+    const squat = matchMedia(SQUAT).matches, d = (260 + size * 1.5) * (squat ? 1.25 : 1);
     target.x += this.aside(d);
-    if (this.covered.under) target.z += d * 0.2;
+    if (this.covered.under) target.z += d * (squat ? 0.24 : 0.2);
     const pos = target.clone().add(new THREE.Vector3(0, d * 0.92, d * 0.42));
     return this.glide(pos, target, 650, `move ${s.id}`, () => this.focusMove(this.now(s), reach));
   }

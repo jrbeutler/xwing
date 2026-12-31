@@ -617,6 +617,9 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
   }
 
   // ---- presenting events ----
+  /** Ships flying and guns firing: the panel, with nothing to choose in it, gets out of the way until they are done. */
+  const WATCH = new Set<FleetEvent['type']>(['moved', 'squadronMoved', 'attack']);
+  const panelEl = $('.fl-panel');
   async function present(e: FleetEvent) {
     switch (e.type) {
       case 'round':
@@ -791,7 +794,14 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     busy = true;
     // Squadrons placed several at once stay out of sight until each one's own launch.
     for (const e of state.log.slice(shown)) if (e.type === 'deployed' && isSq(e.unitId) && carrierFor(unitById(e.unitId), state.ships, state.undeployed)) aboard.add(e.unitId);
-    while (shown < state.log.length && alive) await present(state.log[shown++]);
+    while (shown < state.log.length && alive) {
+      const e = state.log[shown++];
+      if (WATCH.has(e.type)) panelEl.classList.add('away');
+      await present(e);
+    }
+    // The computer's next move follows at once: stay clear until there is something to choose.
+    const next = state.pending;
+    if (!next || next.kind === 'commands' || !isAi(next.player)) panelEl.classList.remove('away');
     busy = false;
     if (!alive) return;
     syncScene();
