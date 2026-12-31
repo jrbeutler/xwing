@@ -47,11 +47,26 @@ export function showBar(b: Bar) {
   if (held) el.querySelector<HTMLElement>(`[data-place="${held}"]`)?.focus();
 }
 
+let sub: HTMLElement | null = null;
+/** The tabs within a place, over the top of its view; null takes them away. */
+export function showSub(b: { on: string; label: string; tabs: { id: string; label: string; badge?: string; why?: string }[]; go(id: string): void } | null) {
+  document.body.classList.toggle('has-sub', !!b);
+  if (!b) { sub?.remove(); return; }
+  if (!sub) { sub = document.createElement('nav'); sub.id = 'subbar'; }
+  if (!sub.isConnected) document.body.append(sub);
+  sub.setAttribute('aria-label', b.label);
+  const held = sub.contains(document.activeElement);
+  sub.innerHTML = b.tabs.map((t) => `<button data-tab="${t.id}" ${t.id === b.on ? 'class="on" aria-current="page"' : ''}>${t.label}${t.badge ? `<i>${t.badge}</i><span class="sr-only">${t.why ?? ''}</span>` : ''}</button>`).join('');
+  sub.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((x) => { x.onclick = () => { if (x.dataset.tab !== b.on) b.go(x.dataset.tab!); }; });
+  if (held) sub.querySelector<HTMLElement>('.on')?.focus();
+}
+
 /** Take the bar away: a battle or the main menu is next. */
 export function hideBar() {
   if (shut) removeEventListener('pointerdown', shut);
   shut = null;
   el?.remove();
+  showSub(null);
   document.body.classList.remove('has-bar');
 }
 

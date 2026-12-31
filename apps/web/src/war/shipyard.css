@@ -1,0 +1,46 @@
+/* Forces, Ships: the ship fills the screen and everything else floats over it. */
+#shipyard .ix-stage { position: absolute; inset: 0; } #shipyard canvas { cursor: grab; } #shipyard canvas:active { cursor: grabbing; }
+.sy-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sy-lines line { stroke: #57c7ff; stroke-opacity: .45; stroke-dasharray: 3 4; } .sy-lines circle { fill: #04131d; stroke: #57c7ff; stroke-width: 2; }
+.sy-lines .on line { stroke: #ffd166; stroke-dasharray: none; } .sy-lines .on circle { fill: #ffd166; stroke: #ffd166; }
+.sy-ui { position: absolute; inset: 0; pointer-events: none; font-family: Barlow, system-ui, sans-serif; }
+.sy-ui button { pointer-events: auto; cursor: pointer; font-family: inherit; touch-action: manipulation; transition: transform .12s, border-color .15s; } .sy-ui button:active { transform: scale(.95); }
+.sy-ui button:focus-visible { outline: 2px solid #a9e1ff; outline-offset: 2px; }
+.sy-top { position: absolute; inset: 0 0 auto; padding: 62px 12px 0; }
+.sy-under { position: absolute; inset: auto 0 0; padding: 0 12px 10px; background: linear-gradient(#02030800, #020308d9 45%); }
+.sy-under.fresh .sy-tray { animation: sy-up .32s cubic-bezier(.2, .9, .25, 1.08); } .sy-under.fresh .sy-card { animation: sy-in .35s backwards; } .sy-card:nth-child(2) { animation-delay: .05s !important; } .sy-card:nth-child(3) { animation-delay: .1s !important; }
+@keyframes sy-up { from { transform: translateY(60%); opacity: 0; } } @keyframes sy-in { from { transform: translateY(24px); opacity: 0; } }
+.sy-chips { display: flex; justify-content: center; gap: 8px; }
+.sy-chip { flex: 0 1 150px; min-width: 0; min-height: 50px; display: flex; align-items: center; gap: 8px; padding: 6px 9px; text-align: left; color: #e9eef5; background: #0a1420d9; border: 1px solid #35506a; border-radius: 12px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.sy-chip > span:last-child { min-width: 0; } .sy-chip small, .sy-chip b { display: block; } .sy-chip small { color: #9fb0c3; font-size: 12px; line-height: 1.2; } .sy-chip b { font: 700 13px/1.15 Oxanium, system-ui, sans-serif; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sy-chip > i { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1.5px dashed #57c7ff; border-radius: 8px; color: #57c7ff; font: 700 17px/1 Oxanium, sans-serif; }
+.sy-chip.filled { border-color: #ffd16699; } .sy-chip.can { border-color: #57c7ff; animation: sy-glow 2.2s ease-in-out infinite; } .sy-chip.shut { opacity: .6; }
+@keyframes sy-glow { 50% { box-shadow: 0 0 18px #57c7ff80; } }
+.sy-plate { display: flex; align-items: center; gap: 6px; padding-top: 10px; pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.sy-plate > div { flex: 1; min-width: 0; text-align: center; } .sy-plate h1 { margin: 0; font: 700 23px/1.1 Oxanium, system-ui, sans-serif; } .sy-plate p { margin: 3px 0 0; color: #b7c5d4; font-size: 14px; line-height: 1.3; }
+.sy-plate > button { flex: none; width: 46px; height: 56px; border: 0; border-radius: 12px; background: none; color: #a9e1ff; font-size: 34px; line-height: 1; }
+.sy-hull { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-size: 14px; } .sy-hull .war-pips u { width: 10px; height: 11px; }
+.sy-hull button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 10px; background: #7cf0c5; color: #04211a; font-weight: 700; font-size: 14px; } .sy-ui button:disabled { opacity: .5; cursor: default; }
+.sy-dots { display: flex; justify-content: center; gap: 6px; margin-top: 9px; } .sy-dots i { width: 6px; height: 6px; border-radius: 3px; background: #40566e; transition: width .2s; } .sy-dots .on { width: 20px; background: #57c7ff; }
+.sy-tray header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; } .sy-tray h2 { margin: 0; font: 700 21px Oxanium, system-ui, sans-serif; text-shadow: 0 1px 6px #000; }
+.sy-tray header button { width: 44px; height: 44px; border: 1px solid #35506a; border-radius: 12px; background: #0a1420d9; color: #fff; font-size: 24px; line-height: 1; } .sy-tray h2 small { display: block; font: 600 13px Barlow, system-ui, sans-serif; color: #c9d3e0; }
+.sy-cards { list-style: none; display: flex; gap: 10px; margin: 0 -12px; padding: 2px 12px 8px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 12px; scrollbar-width: none; pointer-events: auto; } .sy-cards::-webkit-scrollbar { display: none; }
+.sy-card { flex: 0 0 176px; box-sizing: border-box; scroll-snap-align: start; display: flex; flex-direction: column; gap: 5px; padding: 11px; border: 1px solid #35506a; border-radius: 16px; background: linear-gradient(160deg, #182a3cf2, #0a121cf2 60%); }
+.sy-card:first-child { margin-left: auto; } .sy-card:last-child { margin-right: auto; }
+.sy-card.on { border-color: #ffd166; } .sy-card > b { font: 700 16px/1.15 Oxanium, system-ui, sans-serif; } .sy-card p { flex: 1; margin: 0; font-size: 13.5px; line-height: 1.35; color: #c9d3e0; }
+.sy-art { min-height: 44px; display: flex; align-items: center; gap: 14px; } .sy-art em { font: 700 21px/1 Oxanium, sans-serif; color: #fff; } .sy-art small { display: block; margin-top: 2px; font: 12px Barlow, sans-serif; color: #9fb0c3; }
+.sy-card button { min-height: 44px; border: 0; border-radius: 11px; background: #57c7ff; color: #04131d; font-weight: 700; font-size: 15px; } .sy-card button:disabled { background: #22313f; color: #b7c5d4; opacity: 1; font-size: 13px; } .sy-card.on button { background: none; border: 1px solid #ffd166; color: #ffd166; }
+.sy-toast { position: absolute; bottom: calc(100% + 8px); left: 50%; max-width: 88%; width: max-content; box-sizing: border-box; margin: 0; padding: 9px 16px; border-radius: 12px; background: #0d2536f2; border: 1px solid #57c7ff; font-weight: 600; text-align: center; opacity: 0; transform: translate(-50%, -14px); transition: opacity .2s, transform .2s; z-index: 2; } .sy-toast.on { opacity: 1; transform: translate(-50%, 0); }
+/* With the cards up it takes the place of their title, so the ship stays in view. */
+.sy-toast.in { bottom: auto; top: 0; left: 12px; max-width: calc(100% - 80px); transform: translateY(8px); } .sy-toast.in.on { transform: none; }
+@media (max-width: 420px) { .sy-chips { gap: 6px; } .sy-chip { padding: 6px 7px; gap: 6px; } .sy-chip > i { width: 22px; height: 22px; } .sy-chip small { font-size: 11.5px; } .sy-chip b { font-size: 12.5px; -webkit-line-clamp: 3; } }
+/* Wide: the slots stand either side of the ship. */
+@media (orientation: landscape) {
+  .sy-ui .sy-chips { position: absolute; flex-direction: column; width: 160px; justify-content: flex-start; } .sy-chip { flex: 0 0 auto; }
+  .sy-top { position: static; } .sy-top .sy-chips { left: 14px; top: 68px; } .sy-under { padding-top: 0; } .sy-under > .sy-chips { right: 14px; bottom: 0; top: auto; }
+}
+@media (orientation: landscape) and (min-height: 601px) { .sy-top .sy-chips { top: 26%; gap: 26px; left: 5%; } .sy-under > .sy-chips { right: 5%; bottom: 34vh; gap: 26px; } .sy-under { padding-bottom: 20px; } }
+@media (orientation: landscape) and (max-height: 600px) {
+  .sy-chips { width: 148px !important; } .sy-chip { min-height: 44px; padding: 4px 8px; } .sy-under > .sy-chips { bottom: 84px; } .sy-plate { padding-top: 0; } .sy-plate h1 { font-size: 19px; } .sy-card { flex-basis: 200px; padding: 9px; } .sy-card { position: relative; } .sy-art { min-height: 0; } .sy-art:has(.ui-ic) { position: absolute; top: 9px; right: 9px; } .sy-art:has(.ui-ic) + b { padding-right: 32px; } .sy-card p { font-size: 13px; line-height: 1.28; } .sy-tray h2 small { display: none; } .sy-art .ui-ic { width: 26px; height: 26px; } .sy-tray header { min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .sy-ui *, .sy-toast { animation: none !important; transition: none !important; } }

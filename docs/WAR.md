@@ -6,6 +6,7 @@ What comes next is in `docs/WAR_PLAN.md`.
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
 - `apps/web/src/war/soldiers.ts`: the soldiers, who goes by default, and what a mission does to them.
 - `apps/web/src/war/warUi.ts`: the panels (system, attack plan, pilots).
+- `apps/web/src/war/shipyard.ts`, `dock.ts`: Forces, Ships. The controls, and the 3D dock behind them.
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
 - `fightWarBattle` in `fleet/fleetUi.ts` and `showWar` in `main.ts` run the battles and hand back the results.
@@ -13,13 +14,16 @@ What comes next is in `docs/WAR_PLAN.md`.
 ## Places
 - `apps/web/src/shell.ts`, `shell.css`: the command bar, the fade between places (`travel`), and the look every menu and panel shares.
   It runs along the top, or the bottom of a phone. The campaign's command ship uses it too (Missions, Hangar, Pilots, Med bay).
-- The war's places are Bridge, Map, Hangar, Crew, Med bay and Shipyard, switched by `goTo` in `warUi.ts`. A war opens on the bridge; a battle returns to the map.
+- The war's places are Bridge, Map and Forces, switched by `goTo` in `warUi.ts`. Forces is everything you own, under four tabs (`showSub`):
+  Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
 - `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
   Hangar and Pilots are likewise one scene.
 - `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
-- A hologram always means the star map. In the shipyard a ship in dock is solid, a ship away leaves its berth empty, and one being built is plated
+- A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
+  wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
+  A ship away from Haven can be looked at but not changed. One being built is plated
   as far as the work has reached, with bare frames beyond.
-- One place per job: orders and battles on the map, fighters and gear in the hangar, training in Pilots, ships, repairs and recruiting in the shipyard.
+- One place per job: orders and battles on the map, ships, repairs and recruiting in Ships, fighters and their gear in Fighters, training in Crew.
 
 ## Rules
 - **Levels** (`LEVELS`, chosen when a war starts): Easy, Normal and Difficult differ in supplies, income, when the second raiding group

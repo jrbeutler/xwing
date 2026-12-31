@@ -6,7 +6,7 @@ import { SHIP_TYPES, UPGRADES, type CampaignMission } from '@xw/engine';
 import { soldierFace } from '../soldierFaces';
 import { crewPicker, openWarDeck, type WarDeck } from '../campaign';
 import { portraitImg } from '../portraits';
-import { hideBar, showBar, travel } from '../shell';
+import { hideBar, showBar, showSub, travel } from '../shell';
 import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission, autoSoldiers } from './auto';
 import { CLASSES, MAX_DOWNS, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
@@ -43,7 +43,9 @@ let crews: Partial<Record<MissionKind, Crew>> = {};
 let squad: string[] | null = null;
 const squadOf = (w: War) => (squad && W.squadStands(w, squad) ? squad : suggestSquad(w.soldiers));
 const crewOf = (w: War, kind: MissionKind): Crew => { const c = crews[kind]; return c && W.crewStands(w, kind, c) ? c : W.suggestCrew(w, kind); };
-const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Hangar', crew: 'Crew', med: 'Med bay', shipyard: 'Shipyard' };
+const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Fighters', crew: 'Crew', med: 'Med bay', shipyard: 'Ships' };
+/** The parts of Forces: everything you own. They share one place on the bar. */
+const FORCES: WarPlace[] = ['shipyard', 'hangar', 'crew', 'med'];
 const MISSION_NAME: Record<MissionKind, string> = { skies: 'Battle for the skies', spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', convoy: 'Convoy raid', defend: 'Defense' };
 
 /** Where the war in progress stands, for the main menu; null if there is none. */
@@ -83,6 +85,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const root = document.createElement('div');
   root.id = 'war';
   root.className = 'war-screen';
+  let force: WarPlace = 'shipyard';
   let place: WarPlace = start, deck: WarDeck | null = null, yard: { close(): void } | null = null;
   const onDeck = (p: WarPlace) => p === 'hangar' || p === 'crew' || p === 'med', roomOf = (p: WarPlace) => (p === 'crew' || p === 'med' ? p : undefined), atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
   let picked: SystemId = war.attack ?? W.mainFleet(war).at;
@@ -94,16 +97,18 @@ export function openWar(nav: WarNav, start: WarPlace) {
 
   /** The bar, brought up to date with the war. */
   const bar = () => {
-    const w = war!, todo = attention(w), on = (id: WarPlace) => badgeFor(todo, id);
+    const w = war!, todo = attention(w), on = (id: WarPlace) => badgeFor(todo, id), inForces = FORCES.includes(place);
+    if (inForces) force = place;
+    const mine = todo.map((n) => (FORCES.includes(n.place) ? { ...n, place: 'shipyard' as const } : n));
+    showSub(inForces ? { on: place, label: 'Forces', tabs: FORCES.map((id) => ({ id, label: PLACE_NAME[id], ...on(id) })), go: (id) => goTo(id as WarPlace) } : null);
     showBar({
-      on: place,
+      on: inForces ? 'forces' : place,
       places: [
-        { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'hangar', label: 'Hangar', icon: 'hangar', ...on('hangar') },
-        { id: 'crew', label: 'Crew', icon: 'pilots', ...on('crew') }, { id: 'med', label: 'Med bay', icon: 'med', ...on('med') }, { id: 'shipyard', label: 'Shipyard', icon: 'shipyard', ...on('shipyard') },
+        { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'forces', label: 'Forces', icon: 'hangar', ...badgeFor(mine, 'shipyard') },
       ],
       stats: [{ label: 'Turn', value: `${w.turn}/${W.LAST_TURN}` }, { label: 'Supplies', value: `${w.supplies} <small>+${W.income(w)}</small>` }, { label: 'Companies', value: String(w.troops) }],
       menu: [{ label: 'New war', act: () => void act('new-ask') }, { label: 'Main menu', act: () => { close(); nav.back(); } }],
-      go: (id) => goTo(id as WarPlace),
+      go: (id) => goTo(id === 'forces' ? force : id as WarPlace),
     });
   };
   /** Take the current place off the screen. */
