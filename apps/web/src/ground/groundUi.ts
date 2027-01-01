@@ -51,12 +51,20 @@ export function openGround(back: () => void, war?: GroundBattle) {
   const flyers = war?.flyers.length ? war.flyers : FLYERS;
   let s: GroundState, place: GroundMap, picking = false, ringOpen = false, scene: GroundScene | undefined, live = true, busy = true, run = 0, speed = 1;
   let sel: string | null = null, mode: Mode = { kind: 'idle' }, ways = new Map<number, Way>();
+  /** The modifiers behind the chance to hit are open. */
+  let whyOpen = false;
+  /** The player's own shot is playing: nothing comes back over the view until it is done. */
+  let quiet = false;
   /** Enemies on the view just now. */
   let shown = new Set<string>();
 
   const ring = new Radial(root, (id) => aim(id), () => { ringOpen = false; render(); });
   // The menu and the log open over the ring.
   root.append(logEl, menu, overEl);
+  // Tell the view what the bars cover, so that it can frame a shot clear of them.
+  const measure = () => { if (scene && !root.classList.contains('quiet')) scene.bars = { top: $('.fl-hud').getBoundingClientRect().bottom, bottom: root.clientHeight - $('.xbar').getBoundingClientRect().top }; };
+  const sizes = new ResizeObserver(measure);
+  for (const el of [root, $('.fl-hud'), $('.xbar')]) sizes.observe(el);
   const fine = matchMedia('(pointer: fine)').matches;
   const last = (u: Unit) => u.name.split(' ').at(-1)!;
   const who = (u: Unit) => `<span class="${u.side}c">${u.side === 'p1' ? last(u) : u.name}</span>`;
@@ -160,7 +168,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   async function play(c: GroundCommand) {
     if (busy || !scene) return;
     const mine = run, actor = 'unit' in c ? c.unit : null;
-    busy = true; mode = { kind: 'idle' }; scene.showReach([]); scene.showPath(null); render();
+    busy = true; quiet = mode.kind === 'target'; mode = { kind: 'idle' }; scene.showReach([]); scene.showPath(null); render();
     const step = async (c: GroundCommand) => { s = applyGround(s, c); for (const e of s.log) { await present(e); if (!live || mine !== run) return false; } return true; };
     if (!await step(c)) return;
     while (!s.over && s.turn === 'p2') if (!await step(groundDecide(s))) return;
@@ -233,6 +241,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   }
   const lands = (u: Unit, at: Tile, what: Thrown) => (what === 'strike' ? canMark(s, u, at) : canThrow(s, u, at, what));
   const showArea = (at: Tile | null, what: Thrown, ok = true) => (what === 'strike' ? scene!.showStrike(at, ok) : scene!.showBlast(at, BLAST[what].radius, ok));
+  const grade = (chance: number) => (chance >= 65 ? 'good' : chance >= 40 ? 'fair' : 'poor');
   /** What waits on a tile: the way there, its cover, and who would see or flank a soldier on it. */
   function preview(t: Tile | null) {
     const u = me(), w = t ? ways.get(key(t)) : undefined;
@@ -240,7 +249,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     const foes = up(s, 'p2').filter((f) => f.awake && shown.has(f.id) && sees(s, f, t)), flank = foes.filter((f) => !coverFrom(s, t, f)).length;
     scene!.showPath(route(ways, t), faces(s, t), Math.ceil(w.cost / stride(u)), flank > 0);
     const used = Math.ceil(w.cost / stride(u)), shots = up(s, 'p2').filter((f) => shown.has(f.id)).map((f) => ({ f, o: shotFrom(s, u, t, f, used) }));
-    scene!.showChances(shots.map(({ f, o }) => ({ id: f.id, html: o ? `${o.chance}%` : 'No shot', cls: `${!o ? 'none' : o.chance >= 65 ? 'good' : o.chance >= 40 ? 'fair' : 'poor'}${o && !o.now ? ' later' : ''}` })));
+    scene!.showChances(shots.map(({ f, o }) => ({ id: f.id, text: o ? `${o.chance}%` : 'No shot', grade: !o ? 'none' : `${grade(o.chance)}${o.now ? '' : ' later'}` })));
     return { used, cover: Math.max(...faces(s, t)), foes: foes.length, flank, shots: shots.flatMap(({ f, o }) => (o ? [{ f, o }] : [])).sort((a, b) => b.o.chance - a.o.chance), known: shots.length };
   }
   /** The same in words, for the card: it covers enemies off the screen too. */
@@ -248,15 +257,19 @@ export function openGround(back: () => void, war?: GroundBattle) {
     if (!p) return '<p>Tap where to go.</p>';
     const cover = `<p><b>${['No cover', 'Half cover', 'Full cover'][p.cover]}</b>${p.foes ? ` · ${p.flank ? `<b class="xbad">flanked by ${p.flank}</b>` : `covered from ${p.foes === 1 ? 'the enemy' : `all ${p.foes}`} in sight`}` : ''}</p>`;
     if (!p.known) return cover;
-    if (!p.shots.length) return `${cover}<p class="xwhy">No shot from here.</p>`;
+    if (!p.shots.length) return `${cover}<p><small>No shot from here.</small></p>`;
     const more = p.shots.length - 3, later = !p.shots.some((x) => x.o.now);
-    return `${cover}<p>Hit: ${p.shots.slice(0, 3).map(({ f, o }) => `${who(f)} <b>${o.chance}%</b>${o.how === 'sidearm' ? ' (sidearm)' : !o.now && !later ? ' (next turn)' : ''}`).join(' · ')}${more > 0 ? ` · ${more} more` : ''}${later ? ' <span class="xwhy">(next turn: too few actions left)</span>' : ''}</p>`;
+    return `${cover}<p>Hit: ${p.shots.slice(0, 3).map(({ f, o }) => `${who(f)} <b>${o.chance}%</b>${o.how === 'sidearm' ? ' (sidearm)' : !o.now && !later ? ' (next turn)' : ''}`).join(' · ')}${more > 0 ? ` · ${more} more` : ''}${later ? ' <small>(next turn: too few actions left)</small>' : ''}</p>`;
   }
 
   function render() {
     if (!scene) return;
     const u = me(), own = s.units.filter((x) => x.side === 'p1');
     root.classList.toggle('busy', busy);
+    // While something is being aimed, its bar takes the squad's place.
+    root.classList.toggle('aiming', !busy && !!u && mode.kind !== 'idle');
+    root.classList.toggle('shooting', busy ? quiet : mode.kind === 'target' && !FRIENDLY.includes(mode.what));
+    root.classList.toggle('quiet', busy && quiet);
     $('.fl-round').textContent = `Round ${s.round}`;
     const land = landing(s);
     $('.xgoaltext').innerHTML = s.goal === 'capital' ? (s.fuse !== null ? (holding(s) ? `<b class="xgood">Hold the command center: ${s.fuse}</b>` : '<b class="xbad">Get back to the command center</b>') : `Take the command center${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`)
@@ -287,10 +300,9 @@ export function openGround(back: () => void, war?: GroundBattle) {
     scene.clearTags(ring.el.hidden ? null : ring.centre, OUT);
   }
   function drawCard(u: Unit) {
-    let html = '', go = '', off = false;
+    let html = '', go = '', off = false, steps = '', shot = '', why = '';
     // Not the soldier already chosen: a tap on the tile behind them would land on their body.
     scene!.choices = new Set(up(s, 'p1').filter((x) => x !== u).map((x) => x.id));
-    card.classList.toggle('slim', mode.kind === 'walk' && !mode.to && !fine);
     if (mode.kind === 'idle') {
       // Tapping them again opens and closes the ring; tapping an enemy in range aims at it.
       scene!.showPath(null);
@@ -301,7 +313,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
       const p = preview(mode.to);
       html = `<div class="xinfo">${about(p)}</div>`;
       if (p) go = p.used > 1 ? `Move (${p.used} actions)` : 'Move (1 action)';
-      html += `<p class="xkey">${Array.from({ length: u.ap }, (_, i) => `<span data-n="${i + 1}">${i + 1} ${i ? 'actions' : 'action'}</span>`).join('')}</p>`;
+      else html += `<p class="xkey">${Array.from({ length: u.ap }, (_, i) => `<span data-n="${i + 1}">${i + 1} ${i ? 'actions' : 'action'}</span>`).join('')}</p>`;
     } else if (mode.kind === 'throw') {
       const { at, what } = mode, ok = !!at && lands(u, at, what), hit = at ? (what === 'strike' ? inStrike(s, at) : inBlast(s, at, what)).filter((x) => x.side === 'p1' || shown.has(x.id)) : [], own = hit.filter((x) => x.side === 'p1');
       scene!.choices = new Set();
@@ -312,29 +324,30 @@ export function openGround(back: () => void, war?: GroundBattle) {
       const { what, id } = mode, t = unitOf(s, id), all = targetsOf(s, u, what);
       scene!.showPath(null);
       scene!.choices = new Set(all.map((x) => x.id));
-      const many = FRIENDLY.includes(what) ? 'Patient' : 'Target';
-      const next = all.length > 1 ? `<div class="xstep"><button class="opt" data-prev aria-label="Previous ${many.toLowerCase()}">${icon('prev')}</button><b>${many} ${all.findIndex((x) => x.id === id) + 1} of ${all.length}</b><button class="opt" data-next aria-label="Next ${many.toLowerCase()}">${icon('next')}</button></div>`
-        : FRIENDLY.includes(what) ? '' : '<p class="xwhy">The only enemy you can hit.</p>';
-      if (what === 'heal') { html = `<p>Stim pack: ${who(t)} gets ${Math.min(healOf(u), t.maxHp - t.hp)} health back (${t.hp} of ${t.maxHp} now).</p>${next}`; go = 'Use'; }
-      else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. ${u.perks.includes('rally') ? 'They can act right away, with one action.' : 'They can act next turn.'}</p>${next}`; go = 'Revive'; }
-      else if (what === 'carry') { html = `<p>Carry ${who(t)}: moves slower, and can't fire.</p>${next}`; go = 'Pick up'; }
+      const many = FRIENDLY.includes(what) ? 'patient' : 'target', nth = all.length > 1 ? `${all.findIndex((x) => x.id === id) + 1} of ${all.length}` : '', of = nth && ` <small>${nth}</small>`;
+      if (nth) steps = `<button class="opt xstep" data-prev aria-label="Previous ${many}">${icon('prev')}</button><button class="opt xstep" data-next aria-label="Next ${many}">${icon('next')}</button>`;
+      if (what === 'heal') { html = `<p>${who(t)} gets <b>${Math.min(healOf(u), t.maxHp - t.hp)} health</b> back (${t.hp} of ${t.maxHp} now).${of}</p>`; go = 'Use'; }
+      else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. ${u.perks.includes('rally') ? 'They can act right away, with one action.' : 'They can act next turn.'}${of}</p>`; go = 'Revive'; }
+      else if (what === 'carry') { html = `<p>Carry ${who(t)}: moves slower, and can't fire.${of}</p>`; go = 'Pick up'; }
       else {
-        const o = odds(u, t, what)!;
-        html = what === 'suppress' ? `<p>Pin ${who(t)}: −30 aim, and a shot at them if they move.</p>${next}`
-          : `<div class="xodds"><span><b>${o.chance}%</b>to hit</span><span><b>${o.min}–${o.max}</b>damage</span><span><b>${o.crit}%</b>critical</span></div><p>${who(t)} ${t.hp} HP · ${o.cover ? `${o.cover === 2 ? 'full' : 'half'} cover` : t.awake ? '<b class="xgood">flanked</b>' : '<b class="xgood">unaware</b>'}</p><p class="xwhy">${o.why.map(([k, n]) => `${k} ${n > 0 ? '+' : '−'}${Math.abs(n)}`).join(' · ')}</p>${next}`;
-        const n = costOf(u, what); go = `${what === 'suppress' ? 'Suppress' : 'Fire'} (${n} ${n > 1 ? 'actions' : 'action'})`;
+        const o = odds(u, t, what)!, n = costOf(u, what);
+        if (what === 'suppress') { html = `<p>Pin ${who(t)}: −30 aim, and a shot at them if they move.${of}</p>`; scene!.showChances([{ id, text: '', grade: '', on: true }]); }
+        else {
+          scene!.showChances(all.map((x) => { const c = odds(u, x, what)!.chance; return { id: x.id, text: `${c}%`, grade: grade(c), on: x.id === id }; }));
+          html = `<p><b>${who(t)}</b> ${pips(t)}</p><p><small>${o.cover ? `${o.cover === 2 ? 'Full' : 'Half'} cover` : t.awake ? '<b class="xgood">Flanked</b>' : '<b class="xgood">Unaware</b>'}${nth && ` · ${nth}`}</small></p>`;
+          why = o.why.map(([k, n]) => `<span>${k} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b></span>`).join('');
+          shot = `<button class="xodds" data-why aria-expanded="${whyOpen}" aria-controls="xwhy" title="What makes up the chance to hit"><span><b>${o.chance}%</b>to hit</span><span><b>${o.min}–${o.max}</b>damage</span><span><b>${o.crit}%</b>critical</span></button>`;
+        }
+        go = `${what === 'suppress' ? 'Suppress' : 'Fire'} <small>${n} ${n > 1 ? 'actions' : 'action'}</small>`;
       }
     }
     card.hidden = !html;
     if (!html) return;
-    card.innerHTML = `${html}<div class="xgo"><button class="opt" data-no>Back</button>${go ? `<button class="go" data-go ${off ? 'disabled' : ''}>${go}</button>` : ''}</div>`;
-    card.querySelector<HTMLButtonElement>('[data-no]')!.onclick = cancel;
-    const ok = card.querySelector<HTMLButtonElement>('[data-go]');
-    if (ok) ok.onclick = confirm;
-    const n = card.querySelector<HTMLButtonElement>('[data-next]');
-    if (n) n.onclick = () => cycle(1);
-    const pr = card.querySelector<HTMLButtonElement>('[data-prev]');
-    if (pr) pr.onclick = () => cycle(-1);
+    card.classList.toggle('one', !go);
+    card.innerHTML = `<div class="xsay">${html}</div>${shot}${steps}<button class="opt" data-no>Back</button>${go ? `<button class="go" data-go ${off ? 'disabled' : ''}>${go}</button>` : ''}${why ? `<div class="xwhy" id="xwhy" ${whyOpen ? '' : 'hidden'}>${why}</div>` : ''}`;
+    const on = (q: string, f: () => void) => { const b = card.querySelector<HTMLButtonElement>(q); if (b) b.onclick = f; };
+    on('[data-no]', cancel); on('[data-go]', confirm); on('[data-prev]', () => cycle(-1)); on('[data-next]', () => cycle(1));
+    on('[data-why]', () => { whyOpen = !whyOpen; card.querySelector<HTMLElement>('#xwhy')!.hidden = !whyOpen; card.querySelector('[data-why]')!.setAttribute('aria-expanded', String(whyOpen)); });
   }
   function cycle(by = 1) {
     const u = me();
@@ -388,6 +401,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     scene = new GroundScene($('.fl-view'), s.map, GOALS[goal].spot);
     scene.speed = speed;
     scene.onFrame = follow;
+    measure();
     if (import.meta.env.DEV) (window as unknown as { __gr?: unknown }).__gr = { scene, get s() { return s; }, set s(v) { s = v; }, get busy() { return busy; }, get mode() { return mode; }, get ringOpen() { return ringOpen; }, pick, draw: () => draw(s.units) };
     scene.onUnit = (id) => {
       if (busy) return;
@@ -427,7 +441,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     else if (item && !item.why) aim(item.id);
   };
   addEventListener('keydown', keys);
-  function leave() { live = false; run++; removeEventListener('keydown', keys); scene?.dispose(); root.remove(); if (war) war.done(s ? groundReport(s) : { won: false, rounds: 0, soldiers: war.team.map((x) => ({ home: true, kills: 0, downs: x.downs ?? 0 })) }); else back(); }
+  function leave() { live = false; sizes.disconnect(); run++; removeEventListener('keydown', keys); scene?.dispose(); root.remove(); if (war) war.done(s ? groundReport(s) : { won: false, rounds: 0, soldiers: war.team.map((x) => ({ home: true, kills: 0, downs: x.downs ?? 0 })) }); else back(); }
 
   if (war) { $('.fl-hud .xgoaltext').before(Object.assign(document.createElement('span'), { className: 'xplace', textContent: war.title })); menu.querySelector<HTMLElement>('[data-m=again]')!.hidden = true; menu.querySelector('[data-m=leave]')!.textContent = 'Withdraw'; }
   $('.fl-menubtn').onclick = () => { menu.hidden = !menu.hidden; };
