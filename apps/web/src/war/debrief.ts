@@ -29,9 +29,10 @@ const first = (name: string) => name.split(' ')[0];
 
 /** What a pilot is saving for: the cheaper of a talent and the next initiative. */
 const pilotNeed = (p: RosterPilot) => { const c = [...(p.initiative < MAX_INITIATIVE ? [promoteCost(p)] : []), ...(freeTalentSlots(p) && talentOptions(p).length ? [TALENT_COST] : [])]; return c.length ? Math.min(...c) : null; };
-function pilotOf(was: RosterPilot, now: RosterPilot, turn: number): Fighter {
-  const hurt = (now.injuredUntil ?? 0) > turn && now.injuredUntil !== was.injuredUntil, fate: Fate = now.status === 'active' ? (hurt ? 'hurt' : 'home') : now.status;
-  return { key: `p:${now.id}`, name: now.name, pilot: now, fate, note: { home: '', down: '', hurt: `Back turn ${now.injuredUntil}`, lost: 'Lost', captured: 'Captured' }[fate],
+/** `shot`: shot down and picked up. The officer flies on without the med bay, so only the battle's report tells. */
+function pilotOf(was: RosterPilot, now: RosterPilot, turn: number, shot: boolean): Fighter {
+  const hurt = (now.injuredUntil ?? 0) > turn && now.injuredUntil !== was.injuredUntil, fate: Fate = now.status === 'active' ? (hurt ? 'hurt' : shot ? 'down' : 'home') : now.status;
+  return { key: `p:${now.id}`, name: now.name, pilot: now, fate, note: { home: '', down: 'Shot down', hurt: `Back turn ${now.injuredUntil}`, lost: 'Lost', captured: 'Captured' }[fate],
     xp: now.xp - was.xp, kills: now.kills - was.kills, from: was.xp, to: now.xp, need: pilotNeed(now), ready: canPromote(now) || canLearnTalent(now) };
 }
 function soldierOf(was: Soldier, now: Soldier): Fighter {
@@ -62,8 +63,9 @@ function outcome(b: War, a: War, x: Fought): { won: boolean; headline: string; n
 export function results(b: War, a: War, x: Fought): Results {
   const at = x.kind === 'mission' ? x.at : x.f.at, { won, headline, next } = outcome(b, a, x), report = a.log.slice(b.log.length), gains: Gain[] = [], tally: Results['tally'] = [];
   const ids = x.kind === 'mission' ? x.ids : x.kind === 'fleet' ? x.f.mine.leaders.flatMap((id) => (id ? [id] : [])) : [];
+  const shot = new Set(x.kind === 'mission' ? x.r.report?.flatMap((p) => (p.outcome === 'rescued' ? [p.pilotId] : [])) : x.kind === 'fleet' ? x.f.mine.leaders.flatMap((id, i) => (id && x.r.mySquadrons[i] ? [id] : [])) : []);
   const fighters = [
-    ...ids.flatMap((id) => { const was = b.pilots.find((p) => p.id === id), now = a.pilots.find((p) => p.id === id); return was && now ? [pilotOf(was, now, a.turn)] : []; }),
+    ...ids.flatMap((id) => { const was = b.pilots.find((p) => p.id === id), now = a.pilots.find((p) => p.id === id); return was && now ? [pilotOf(was, now, a.turn, shot.has(id))] : []; }),
     ...(x.kind === 'ground' ? x.f.ids.flatMap((id) => { const was = b.soldiers.find((s) => s.id === id), now = a.soldiers.find((s) => s.id === id); return was && now ? [soldierOf(was, now)] : []; }) : []),
   ];
   const names = shipNames(b), ships = x.kind !== 'fleet' ? [] : x.f.mine.ships.flatMap((ref, i): Hull[] => {
