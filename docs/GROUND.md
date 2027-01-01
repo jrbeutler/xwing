@@ -85,13 +85,18 @@ the hardest was won 3 times and none was hopeless.
   falls back to the hand-made map (the tests check that this does not happen).
 
 ### High ground
-- A `roof` is a building to stand on, and `steps` (two tiles, `up` says which way they climb) are the only way up or down. A piece with
-  `on` stands on a roof. `lift` in `grid.ts` gives a tile's height: 0 the ground, 1 a roof.
+- A `roof` is a building to stand on, and a `ladder` is the only way up or down. It takes no room: it stands on the open tile at its foot, and
+  `up` says which side of that tile the building is. Going up or down costs two steps (`CLIMB`), straight on only (`climbs` in `grid.ts`).
+  Roofs of more than six tiles have two. An enemy at the foot or the top blocks it. Anyone can climb, even carrying someone.
+- A piece with `on` stands on a roof. `lift` in `grid.ts` gives a tile's height: 0 the ground, 1 a roof.
 - From a roof: +15 to hit anyone below (`HIGH_GROUND`), and its edge is half cover against them. Sight passes over walls and other
   buildings, except for whoever is close behind one. Tanks block it.
 - From the ground a building is a wall: high cover, and it blocks sight. Melee, healing, reviving and carrying need both to be at
-  about the same height (`level`).
+  the same height (`level`).
 - Nearly every layout has one or two. Enemy groups sometimes have a roof on their beat, and the computer climbs when it pays.
+- The climb has no clip: `Body.climb` (`trooper.ts`) puts hands and feet on the rungs from how high the body is, so it works both ways and at any
+  speed. `GroundScene.move` splits a path into runs and climbs. The ladder's measures are `RUNGS` (`battlefieldKit.ts`). See it with `__sv.line('climb')`
+  on `/soldier-viewer.html`.
 - In the view, `spot` and `floorAt` (`battlefield.ts`) give the height of a tile or a point. Use them for anything put on the field.
 
 ### Adding a place

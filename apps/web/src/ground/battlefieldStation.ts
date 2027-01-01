@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { GroundMap, Tile } from '@xw/ground';
 import { hot } from '../visuals';
-import { T, add, box, deck as platform, dome, dressing, mat, materials, merge, mottle, rnd, stair, type Place } from './battlefieldKit';
+import { T, add, box, deck as platform, dome, dressing, mat, materials, merge, mottle, rnd, ladder, type Place } from './battlefieldKit';
 
 // The deck stays a middling grey-blue, so the dark enemies, the pale team and the move outlines all read on it.
 const steel = mat(0x8793a6, 0.55, 0.45), dark = mat(0x2c3442, 0.6, 0.5), hull = mat(0x56627a, 0.6, 0.5), white = mat(0xb4bfce, 0.5, 0.3), amber = mat(0xc98d2c, 0.6, 0.3), copper = mat(0x9a5f45, 0.45, 0.6), green = mat(0x4f7d68, 0.55, 0.4), solar = mat(0x1c3a7a, 0.3, 0.7), ink = mat(0x151a24, 0.7, 0.3);
@@ -74,7 +74,7 @@ export const STATION: Place = {
       },
       // A raised platform over a block of machinery.
       roof(o, w, d) { platform(o, w, d, { side: hull, post: dark, top: steel, edge: amber, light: strip }); },
-      steps(o, w, d, p) { stair(o, w, d, p.up ?? 0, { side: dark, tread: amber }); },
+      ladder(o, _w, _d, p) { ladder(o, p.up ?? 0, { rail: amber, rung: steel }); },
       pipes(o, w, d) {
         // A run of coolant pipes on saddles, waist high.
         const along = w >= d, long = Math.max(w, d) * 0.96, g = new THREE.Group(); g.rotation.y = along ? 0 : Math.PI / 2; o.add(g);

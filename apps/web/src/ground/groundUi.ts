@@ -16,7 +16,7 @@ type Mode = { kind: 'idle' } | { kind: 'walk'; to: Tile | null } | { kind: 'targ
 const THEMES: Record<string, string> = { dust: '#8a7361', ice: '#7c98b4', jungle: '#4d714c', station: '#3b4656' };
 function sketch(m: GroundMap) {
   const box = (p: { x: number; y: number; w?: number; h?: number }, fill: string) => `<rect x="${p.x}" y="${m.h - p.y - (p.h ?? 1)}" width="${p.w ?? 1}" height="${p.h ?? 1}" fill="${fill}"/>`;
-  return `<svg viewBox="0 0 ${m.w} ${m.h}" aria-hidden="true" style="background:${THEMES[m.theme] ?? '#6b7480'}">${m.floors.map((f) => box(f, 'rgba(10,16,28,.35)')).join('')}${m.pieces.map((p) => box(p, p.look === 'reactor' ? '#6fffd2' : p.look === 'roof' || p.look === 'steps' ? (p.look === 'roof' ? '#e8c25a' : '#a98a3c') : p.high ? '#141c28' : 'rgba(20,28,40,.6)')).join('')}${m.evac.map((e) => box(e, 'rgba(79,208,255,.75)')).join('')}${m.starts.map((e) => box(e, '#fff')).join('')}${box(m.reactor, '#6fffd2')}</svg>`;
+  return `<svg viewBox="0 0 ${m.w} ${m.h}" aria-hidden="true" style="background:${THEMES[m.theme] ?? '#6b7480'}">${m.floors.map((f) => box(f, 'rgba(10,16,28,.35)')).join('')}${m.pieces.map((p) => box(p, p.look === 'reactor' ? '#6fffd2' : p.look === 'roof' || p.look === 'ladder' ? (p.look === 'roof' ? '#e8c25a' : '#a98a3c') : p.high ? '#141c28' : 'rgba(20,28,40,.6)')).join('')}${m.evac.map((e) => box(e, 'rgba(79,208,255,.75)')).join('')}${m.starts.map((e) => box(e, '#fff')).join('')}${box(m.reactor, '#6fffd2')}</svg>`;
 }
 
 /** A mission set by the war: who goes, where, and who hears how it went. */
@@ -365,7 +365,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
     <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
-    <li><b>Take the high ground.</b> Steps lead up to some roofs (gold on the small maps). From up there you see over walls, hit anyone below ${HIGH_GROUND}% more often, and the roof's edge is half cover against them. Nobody can jump down: the steps are the only way.</li>
+    <li><b>Take the high ground.</b> Ladders lead up to some roofs (gold on the small maps), and climbing one takes as long as two steps. From up there you see over walls, hit anyone below ${HIGH_GROUND}% more often, and the roof's edge is half cover against them. Nobody can jump down: the ladders are the only way.</li>
     <li><b>Up close,</b> the long rifle and the repeater are clumsy and often miss. Right beside an enemy, anyone can strike hand to hand: one action, and cover is no help against it.</li>
     <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
     <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health and one action, enough to reach cover. Until your next turn they are ${-LOW}% harder to hit. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>

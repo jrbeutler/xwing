@@ -12,8 +12,8 @@ import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
 import { T, buildField, buildSetting, floorAt, isRaised, place, rise, spot, tileAt } from './battlefield';
-import { RISE } from './battlefieldKit';
-import { Trooper, type Pose } from './trooper';
+import { RISE, RUNGS } from './battlefieldKit';
+import { Trooper, type Climb, type Pose } from './trooper';
 import { gunParts, releaseSoldiers, soldiers } from './soldierAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
 
@@ -174,9 +174,9 @@ export class GroundScene {
   }
   /** A sheet laid over tiles, `up` metres above them. */
   private sheet(tiles: Tile[], up: number) {
-    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tiles.flatMap((t) => QUAD.flatMap(([i, j]) => { const p = place(this.map, { x: t.x + i, y: t.y + j }, rise(this.map, t, i, j) + up); return [p.x, p.y, p.z]; })), 3));
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tiles.flatMap((t) => QUAD.flatMap(([i, j]) => { const p = place(this.map, { x: t.x + i, y: t.y + j }, rise(this.map, t) + up); return [p.x, p.y, p.z]; })), 3));
   }
-  /** The tile under a point of the screen: on a roof or steps if one is in the way, else on the ground. */
+  /** The tile under a point of the screen: on a roof if one is in the way, else on the ground. */
   private tile(x: number, y: number): Tile {
     const b = this.renderer.domElement.getBoundingClientRect(), m = this.map;
     this.ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2), this.camera);
@@ -302,7 +302,7 @@ export class GroundScene {
     c.man.position.lerpVectors(l.from, at, k); c.man.position.y += Math.sin(k * Math.PI) * 0.12;
     c.man.rotation.y = l.yaw + Math.atan2(Math.sin(d), Math.cos(d)) * k;
   }
-  private stand(v: View) { if (v.u.status !== 'carried') { v.man.position.copy(v.at).add(v.off); v.man.position.y = floorAt(this.map, v.man.position); v.man.rotation.y = v.yaw; } v.tag.position.copy(v.at).addScaledVector(v.off, 0.6).setY(v.at.y + (v.u.status === 'down' ? 0.9 : 2.35)); }
+  private stand(v: View) { if (v.u.status !== 'carried') { v.man.position.copy(v.at).add(v.off); v.man.position.y = v.moving ? v.at.y : floorAt(this.map, v.man.position); v.man.rotation.y = v.yaw; } v.tag.position.copy(v.at).addScaledVector(v.off, 0.6).setY(v.at.y + (v.u.status === 'down' ? 0.9 : 2.35)); }
   /** Every frame: turn and shift the body smoothly to where it should be, and play it. */
   private animate(v: View, dt: number) {
     if (v.aimAt && v.aimFor > 0 && (v.aimFor -= dt) <= 0 && !this.home) { v.aimAt = null; if (v.man.pose === 'aim') v.man.pose = 'ready'; this.settle(v); }
@@ -377,25 +377,59 @@ export class GroundScene {
   async move(id: string, path: Tile[], seen: boolean[], quick = false) {
     const v = this.views.get(id)!, pts = path.map((p) => spot(this.map, p));
     if (!seen.some(Boolean)) { v.at.copy(pts.at(-1)!); this.stand(v); return; }
-    const len = [0];
-    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
-    const all = len.at(-1)!, run = v.u.carrying ? 3.6 : quick ? 7.5 : 5.6;
     v.deed++; v.busy = false; v.moving = true; v.aimAt = v.pins = null; v.want.set(0, 0, 0); v.hides = -1;
     v.man.pose = 'ready'; v.man.low = false;
+    const show = (on: boolean) => { v.shown = v.man.visible = v.tag.visible = on; };
+    // On foot from ladder to ladder. Each run begins and ends at the ladder itself, not in the middle of its tile.
+    let leg = [{ p: pts[0], on: seen[0] }];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (a.y === b.y) { leg.push({ p: b, on: seen[i] }); continue; }
+      const up = b.y > a.y, foot = up ? a : b, way = b.clone().sub(a).setY(0).normalize().multiplyScalar(up ? 1 : -1), wall = foot.clone().addScaledVector(way, T / 2);
+      const hang = wall.clone().addScaledVector(way, -RUNGS.out - 0.4), from = up ? hang : wall.clone().addScaledVector(way, 0.42).setY(a.y);
+      if (leg.length > 1) leg.pop();
+      await this.run(v, [...leg, { p: from, on: seen[i - 1] }], show, quick);
+      await this.climb(v, { at: wall.addScaledVector(way, -RUNGS.out), way, half: RUNGS.half, gap: RUNGS.gap, count: RUNGS.count }, from, hang, up, [seen[i - 1], seen[i]], show, quick);
+      leg = [{ p: v.at.clone(), on: seen[i] }];
+      // Out between the rails, or to the middle of the tile to stay there.
+      if (up || i === pts.length - 1) leg.push({ p: b, on: seen[i] });
+    }
+    await this.run(v, leg, show, quick);
+    v.moving = false;
+  }
+  /** Bring the ring round the chosen soldier along. */
+  private follow(v: View) { if (this.ring.visible && this.picked === v.u.id) this.ring.position.copy(v.at).setY(v.at.y + 0.09); }
+  /** Along some points on foot; `on` says where they can be seen. */
+  private async run(v: View, leg: { p: THREE.Vector3; on: boolean }[], show: (on: boolean) => void, quick: boolean) {
+    const pts = leg.map((x) => x.p), len = [0];
+    for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
+    const all = len.at(-1)!;
+    if (all < 0.02) return;
+    // A step or two is no run.
+    const short = all < 0.8, speed = Math.min(v.u.carrying ? 3.6 : quick ? 7.5 : 5.6, all * 2 / (START + STOP));
     const at = (d: number): [THREE.Vector3, number] => { let i = 1; while (i < pts.length - 1 && len[i] < d) i++; const k = Math.min(1, (d - len[i - 1]) / (len[i] - len[i - 1] || 1)); return [pts[i - 1].clone().lerp(pts[i], k), k < 0.5 ? i - 1 : i]; };
     // Up to speed, along, and to a stop; the feet follow the speed of the moment.
-    const secs = all / run + (START + STOP) / 2, gone = (x: number) => x < START ? run * x * x / (2 * START) : x < secs - STOP ? run * (x - START / 2) : all - run * (secs - x) ** 2 / (2 * STOP);
+    const secs = all / speed + (START + STOP) / 2, gone = (x: number) => x < START ? speed * x * x / (2 * START) : x < secs - STOP ? speed * (x - START / 2) : all - speed * (secs - x) ** 2 / (2 * STOP);
     await this.tween(secs * 1000, (t) => {
       const x = t * secs, s = Math.max(0, gone(x)), [p, i] = at(s), [q] = at(Math.min(all, s + 0.7));
-      v.man.walk(run * Math.max(0.4, Math.min(1, x / START, (secs - x) / STOP)));
-      p.y = floorAt(this.map, p); v.at.copy(p); v.shown = seen[i];
-      v.man.visible = v.shown;
-      v.tag.visible = v.shown;
-      if (q.distanceTo(p) > 0.05) v.face = Math.atan2(q.x - p.x, q.z - p.z);
-      if (this.ring.visible && this.picked === id) this.ring.position.copy(p).setY(p.y + 0.09);
+      if (!short) v.man.walk(speed * Math.max(0.4, Math.min(1, x / START, (secs - x) / STOP)));
+      v.at.copy(p); show(leg[i].on);
+      if (!short && q.distanceTo(p) > 0.05) v.face = Math.atan2(q.x - p.x, q.z - p.z);
+      this.follow(v);
     });
     v.man.walk(0);
-    v.moving = false;
+  }
+  /** Up or down a ladder, facing it, from `from`. `hang` is where the body is over the ground while on it. */
+  private async climb(v: View, l: Climb, from: THREE.Vector3, hang: THREE.Vector3, up: boolean, seen: boolean[], show: (on: boolean) => void, quick: boolean) {
+    const high = hang.clone().setY(hang.y + RISE), pace = v.u.carrying ? 0.95 : quick ? 1.7 : 1.4;
+    v.face = Math.atan2(l.way.x, l.way.z); show(seen[0]);
+    // At the top: turn round on the edge, and step back on to the last rung.
+    if (!up) { await this.tween(300); v.man.ladder = l; await this.tween(420, (t) => { v.at.lerpVectors(from, high, t * t * (3 - 2 * t)); this.follow(v); }); }
+    else { v.man.ladder = l; await this.tween(160); }
+    const [a, b] = up ? [hang, high] : [high, hang];
+    // Steady, with a soft start and stop.
+    await this.tween(RISE / pace * 1000, (t) => { const s = 0.12, k = (t < s ? t * t / (2 * s) : t > 1 - s ? 1 - s - (1 - t) ** 2 / (2 * s) : t - s / 2) / (1 - s); v.at.lerpVectors(a, b, k); show(seen[k < 0.5 ? 0 : 1]); this.follow(v); });
+    v.man.ladder = null;
   }
   /** Where a soldier is on the view, in pixels from its top left (`up` metres above their feet); null if hidden. */
   screen(id: string, up = 1): { x: number; y: number } | null {
@@ -661,8 +695,8 @@ export class GroundScene {
       if (!tiles.length) return;
       const has = new Set(tiles.map((t) => t.y * 100 + t.x)), pos: number[] = [], k = T / 2, r = 0.05;
       for (const t of tiles) {
-        const p = place(this.map, t), up = (x: number, z: number) => y + rise(this.map, t, Math.max(-0.5, Math.min(0.5, (x - p.x) / T)), Math.max(-0.5, Math.min(0.5, (p.z - z) / T)));
-        const quad = (x0: number, z0: number, x1: number, z1: number) => { for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) pos.push(x, up(x, z), z); };
+        const p = place(this.map, t), up = y + rise(this.map, t);
+        const quad = (x0: number, z0: number, x1: number, z1: number) => { for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) pos.push(x, up, z); };
         if (!has.has(t.y * 100 + t.x + 1)) quad(p.x + k - r, p.z - k - r, p.x + k + r, p.z + k + r);
         if (!has.has(t.y * 100 + t.x - 1)) quad(p.x - k - r, p.z - k - r, p.x - k + r, p.z + k + r);
         if (!has.has((t.y + 1) * 100 + t.x)) quad(p.x - k - r, p.z - k - r, p.x + k + r, p.z - k + r);
@@ -681,9 +715,9 @@ export class GroundScene {
     // Each outline goes round everything nearer too, and the nearer ones lie on top.
     for (let i = bands.length - 1; i >= 0; i--) if (bands[i].length) { tint(bands[i], STEPS[i]); edge(bands.slice(0, i + 1).flat(), STEPS[i], 0.09 - i * 0.004); }
   }
-  /** A path as points to draw it through: each tile's middle, and where it passes from one to the next. */
+  /** A path as points to draw it through: each tile's middle, and where it passes from one to the next, straight up or down at a ladder. */
   private trail(path: Tile[]) {
-    return path.flatMap((t, i) => { const n = path[i + 1], at = spot(this.map, t, 0.14); if (!n) return [at]; const dx = (n.x - t.x) / 2, dy = (n.y - t.y) / 2, mid = place(this.map, { x: t.x + dx, y: t.y + dy }, Math.max(rise(this.map, t, dx, dy), rise(this.map, n, -dx, -dy)) + 0.14); return [at, mid]; });
+    return path.flatMap((t, i) => { const n = path[i + 1], at = spot(this.map, t, 0.14); if (!n) return [at]; const to = spot(this.map, n, 0.14), mid = at.clone().lerp(to, 0.5); if (at.y === to.y) return [at, mid]; mid.lerp(at.y < to.y ? at : to, 0.5); return [at, mid.clone().setY(at.y), mid.clone().setY(to.y)]; });
   }
   /** The way to a tile and the actions it takes, with a shield on each side of it that has cover (east, west, north, south). */
   showPath(path: Tile[] | null, cover: number[] = [], used = 1, danger = false) {

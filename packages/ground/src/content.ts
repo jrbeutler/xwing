@@ -98,7 +98,7 @@ export const ROLES: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'c
 /** What each kind of piece does: high ones are full cover and block sight, soft ones are destroyed by explosives. */
 export const LOOKS: Record<Look, { high: boolean; soft: boolean }> = (() => {
   const low = { high: false, soft: false }, high = { high: true, soft: false }, crate = { high: false, soft: true }, screen = { high: true, soft: true };
-  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low, steps: low, roof: high };
+  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low, ladder: low, roof: high };
 })();
 /** Makes a map's pieces, with an id each. */
 export const layer = () => { let n = 0; return (look: Look, x: number, y: number, w = 1, h = 1): Piece => ({ id: `${look}${n++}`, look, x, y, w, h, ...LOOKS[look] }); };

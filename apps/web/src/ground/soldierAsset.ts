@@ -64,6 +64,8 @@ interface Loaded {
   clips: Map<string, THREE.AnimationClip>; info: Record<string, ClipInfo>; gun: Record<GunKind, GunInfo>;
   /** The left hand's place on the rifle, and round a pistol, in the gun's space. */
   grip: Grip; wrap: Grip;
+  /** The right hand's, round a rifle's pistol grip. */
+  hold: Grip;
 }
 let loaded: Loaded | null = null, loading: Promise<Loaded> | null = null;
 export const soldiers = () => loaded;
@@ -135,19 +137,19 @@ export function loadSoldiers(): Promise<unknown> {
     const gun = Object.fromEntries(Object.entries(gx.guns).map(([k, v]) => [k, { muzzle: new THREE.Vector3(0, v.up, v.muzzle), fore: new THREE.Vector3(0, v.fore[1], v.fore[0]) }])) as Record<GunKind, GunInfo>;
     const clips = new Map(m.animations.map((a) => [a.name, a]));
     // Where the left hand is on a rifle and on a pistol: read off the aiming poses.
-    const held = (name: string): Grip => {
+    const held = (name: string, hand = 'hand_l'): Grip => {
       const mix = new THREE.AnimationMixer(rig); mix.clipAction(clips.get(name)!).play(); mix.update(0); rig.updateMatrixWorld(true);
-      const rel = gunFrame(at.get('gun')!, inverses[bones.indexOf('gun')]).invert().multiply(at.get('hand_l')!.matrixWorld), g = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+      const rel = gunFrame(at.get('gun')!, inverses[bones.indexOf('gun')]).invert().multiply(at.get(hand)!.matrixWorld), g = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
       rel.decompose(g.at, g.turn, new THREE.Vector3());
       mix.stopAllAction(); mix.uncacheRoot(rig);
       return g;
     };
-    const grip = held('aim'), wrap = held('pistol');
+    const grip = held('aim'), wrap = held('pistol'), hold = held('aim', 'hand_r');
     // A knock moves the back and head only, and a shot's kick the arms, on top of whatever else they are doing.
     const over = (name: string, keep: RegExp) => { const a = clips.get(name)!.clone(); a.tracks = a.tracks.filter((t) => keep.test(t.name)); clips.set(name, THREE.AnimationUtils.makeClipAdditive(a)); };
     for (const n of ['hit', 'relief']) over(n, /^(spine|neck|head|clavicle)/);
     for (const n of ['recoil', 'recoil_hip', 'recoil_pistol']) over(n, /^(spine|clavicle|upperarm|lowerarm|hand|gun|pad|elbow)/);
-    loaded = { man, woman, guns: pieces(g.scene), finish: finishes(), rig, bones, inverses, clips, info: extra.clips, gun, grip, wrap };
+    loaded = { man, woman, guns: pieces(g.scene), finish: finishes(), rig, bones, inverses, clips, info: extra.clips, gun, grip, wrap, hold };
     return loaded;
   });
   return loading;
