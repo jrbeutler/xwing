@@ -1,7 +1,7 @@
 // The ground under a ground battle: the map's blocks dressed as cover, and the land, sky and light of its theme.
 import * as THREE from 'three';
 import type { GroundMap, Theme, Tile } from '@xw/ground';
-import { RISE, T, merge, rnd, terrain, type Place } from './battlefieldKit';
+import { RISE, T, merge, rnd, terrain, type Place, type Setting } from './battlefieldKit';
 import { DUST } from './battlefieldDust';
 import { ICE } from './battlefieldIce';
 import { JUNGLE } from './battlefieldJungle';
@@ -9,6 +9,21 @@ import { STATION } from './battlefieldStation';
 
 export { T };
 const PLACES: Record<Theme, Place> = { dust: DUST, ice: ICE, jungle: JUNGLE, station: STATION };
+/** How much the graphics card is asked to do: 0 plain; 1 scanned surfaces and modelled pieces; 2 with soft shade and finer shadows too. */
+export type Detail = 0 | 1 | 2;
+/** The places that can be drawn in detail, once loaded, and how to let go of what they use. */
+const fine: Partial<Record<Theme, Place>> = {};
+let release = () => {};
+export const hasDetail = (t: Theme) => t === 'dust';
+/** Get ready to draw a place in detail. Resolves at once if it is plain, or has no detailed version. */
+export async function loadDetail(t: Theme, detail: Detail) {
+  if (!detail || !hasDetail(t) || fine[t]) return;
+  const [{ DUST_FINE }, scans] = await Promise.all([import('./battlefieldDustFine'), import('./battlefieldScans')]);
+  await scans.loadScans();
+  release = scans.releaseScans; fine.dust = DUST_FINE;
+}
+export const releaseDetail = () => release();
+const lookOf = (m: GroundMap, detail: Detail) => (detail && fine[m.theme]) || PLACES[m.theme];
 /** Tiles (y away from the player) to the scene: the player's edge is nearest the camera. */
 export const place = (m: GroundMap, v: { x: number; y: number }, up = 0) => new THREE.Vector3((v.x - (m.w - 1) / 2) * T, up, ((m.h - 1) / 2 - v.y) * T);
 export const tileAt = (m: GroundMap, p: THREE.Vector3) => ({ x: Math.round(p.x / T + (m.w - 1) / 2), y: Math.round((m.h - 1) / 2 - p.z / T) });
@@ -29,9 +44,9 @@ export const floorAt = (m: GroundMap, p: THREE.Vector3) => rise(m, tileAt(m, p))
 export const spot = (m: GroundMap, t: Tile, up = 0) => place(m, t, rise(m, t) + up);
 
 /** The ground, and each piece on it by id. */
-export function buildField(m: GroundMap): { field: THREE.Group; pieces: Map<string, THREE.Group> } {
-  const g = new THREE.Group(), r = rnd(41), W = m.w * T, H = m.h * T, made = new Map<string, THREE.Group>(), look = PLACES[m.theme], dress = look.dress(r);
-  if (look.ground && look.rise) g.add(terrain(W, H, look.rise, look.ground()));
+export function buildField(m: GroundMap, detail: Detail = 0): { field: THREE.Group; pieces: Map<string, THREE.Group> } {
+  const g = new THREE.Group(), r = rnd(41), W = m.w * T, H = m.h * T, made = new Map<string, THREE.Group>(), look = lookOf(m, detail), dress = look.dress(r);
+  if (look.ground && look.rise) g.add(terrain(W, H, look.rise, look.ground(m), look.seg));
   // What can be blown apart keeps its own parts; everything else is joined up, to save draw calls.
   const still: THREE.Object3D[] = [];
   for (const p of m.pieces) {
@@ -41,7 +56,7 @@ export function buildField(m: GroundMap): { field: THREE.Group; pieces: Map<stri
     if (!p.soft) still.push(o);
   }
   const rest = new THREE.Group(), floor = look.floor();
-  for (const f of m.floors) { const k = new THREE.Mesh(new THREE.PlaneGeometry(f.w * T, f.h * T).rotateX(-Math.PI / 2), floor); k.position.copy(place(m, { x: f.x + (f.w - 1) / 2, y: f.y + (f.h - 1) / 2 }, 0.02)); k.receiveShadow = true; rest.add(k); }
+  for (const f of m.floors) { if (look.pave) { const at = place(m, { x: f.x + (f.w - 1) / 2, y: f.y + (f.h - 1) / 2 }); look.pave(rest, f.w * T, f.h * T, at.x, at.z); continue; } const k = new THREE.Mesh(new THREE.PlaneGeometry(f.w * T, f.h * T).rotateX(-Math.PI / 2), floor); k.position.copy(place(m, { x: f.x + (f.w - 1) / 2, y: f.y + (f.h - 1) / 2 }, 0.02)); k.receiveShadow = true; rest.add(k); }
   look.scenery(rest, r, W, H, m);
   g.add(rest);
   merge([...still, rest], g);
@@ -52,4 +67,4 @@ export function buildField(m: GroundMap): { field: THREE.Group; pieces: Map<stri
 }
 
 /** The sky, light and haze over a map. The sun casts the shadows. */
-export const buildSetting = (m: GroundMap): { sky: THREE.Group; fog: THREE.Fog; sun: THREE.DirectionalLight; fill: THREE.HemisphereLight } => PLACES[m.theme].setting();
+export const buildSetting = (m: GroundMap, detail: Detail = 0): Setting => lookOf(m, detail).setting();

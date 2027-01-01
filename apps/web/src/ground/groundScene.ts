@@ -11,7 +11,8 @@ import { CLASSES, same, STRIKE, WOMEN, type GroundMap, type Tile, type Unit } fr
 import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
-import { T, buildField, buildSetting, floorAt, isRaised, place, rise, spot, tileAt } from './battlefield';
+import { T, buildField, buildSetting, floorAt, isRaised, place, releaseDetail, rise, spot, tileAt, type Detail } from './battlefield';
+import { ContactShade, grade } from './film';
 import { RISE, RUNGS } from './battlefieldKit';
 import { Trooper, type Climb, type Pose } from './trooper';
 import { gunParts, releaseSoldiers, soldiers } from './soldierAsset';
@@ -54,6 +55,9 @@ export class GroundScene {
   private renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   private labels = new CSS2DRenderer();
   private composer: EffectComposer;
+  private shade: ContactShade | null = null;
+  /** What lies over ground that nobody sees. */
+  private dark = 'rgba(5,7,14,.62)';
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(42, 1, 0.3, 1500);
   controls: TableControls;
@@ -93,30 +97,35 @@ export class GroundScene {
   /** Units a tap can choose now; a tap by any other means the tile there. */
   choices = new Set<string>();
 
-  constructor(private host: HTMLElement, private map: GroundMap, private goal = 'Reactor') {
+  constructor(private host: HTMLElement, private map: GroundMap, private goal = 'Reactor', detail: Detail = 0) {
     const { renderer, scene, camera } = this;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.toneMapping = THREE.NeutralToneMapping;
+    const { sky, fog, sun, fill, env, film } = buildSetting(map, detail);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, film && detail < 2 ? 1.5 : 2));
+    renderer.toneMapping = film ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = film ?? 1;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.4, 1));
+    // Blue shade turns purple over sunlit sand.
+    if (film) this.dark = 'rgba(0,0,0,.52)';
+    if (film && detail > 1) { this.shade = new ContactShade(scene, camera, () => 1 / renderer.getPixelRatio()); this.composer.addPass(this.shade); }
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), film ? 0.3 : 0.45, 0.4, 1));
     this.composer.addPass(new OutputPass());
+    if (film) this.composer.addPass(grade());
     const pm = new THREE.PMREMGenerator(renderer);
-    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.3;
+    scene.environment = pm.fromScene(env ?? new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = env ? 1.6 : 0.3;
     pm.dispose();
     Object.assign(this.labels.domElement.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
     host.append(this.labels.domElement);
-    const { sky, fog, sun, fill } = buildSetting(map);
     scene.fog = fog;
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.setScalar(detail > 1 ? 4096 : 2048);
     Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 1, far: 110 });
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-    const { field, pieces } = buildField(map);
+    const { field, pieces } = buildField(map, detail);
     this.field = field;
     this.pieces = pieces;
     for (const [id, o] of pieces) this.boxes.set(id, new THREE.Box3().setFromObject(o));
@@ -158,7 +167,8 @@ export class GroundScene {
     const loop = () => {
       if (!this.running) return;
       requestAnimationFrame(loop);
-      const dt = Math.min(0.05, this.clock.getDelta());
+      const gone = this.clock.getDelta(), dt = Math.min(0.05, gone);
+      if (film) this.pace(gone);
       for (const v of this.views.values()) this.animate(v, dt * this.speed);
       for (const v of this.views.values()) if (v.load || v.u.carrying) this.shoulderLoad(v);
       this.blink?.(dt * this.speed);
@@ -172,6 +182,22 @@ export class GroundScene {
     };
     loop();
   }
+  private frames = { n: 0, time: 0 };
+  /** A detailed place that the graphics card can't keep up with (under 24 frames a second for a while) is drawn with less: first without the soft
+   *  shade, then at fewer pixels. */
+  private pace(gone: number) {
+    const f = this.frames;
+    // The first frames are slow for everyone. One long one, after coming back to the page, hardly counts.
+    if (++f.n < 40) return;
+    f.time += Math.min(gone, 0.5);
+    if (f.n < 130) return;
+    const slow = f.time / (f.n - 39) > 1 / 24, ratio = this.renderer.getPixelRatio();
+    f.n = 0; f.time = 0;
+    if (!slow) return;
+    if (this.shade?.enabled) this.shade.enabled = false; else if (ratio > 0.8) { this.renderer.setPixelRatio(Math.max(0.75, ratio * 0.75)); this.resize(); }
+  }
+  /** Look from where another view of the same battle did. */
+  lookFrom(o: GroundScene) { this.controls.target.copy(o.home?.target ?? o.controls.target); this.camera.position.copy(o.home?.cam ?? o.camera.position); }
   /** A sheet laid over tiles, `up` metres above them. */
   private sheet(tiles: Tile[], up: number) {
     return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tiles.flatMap((t) => QUAD.flatMap(([i, j]) => { const p = place(this.map, { x: t.x + i, y: t.y + j }, rise(this.map, t) + up); return [p.x, p.y, p.z]; })), 3));
@@ -679,7 +705,7 @@ export class GroundScene {
   // ---- the ground ----
   setFog(seen: Set<number>) {
     const { c, t } = this.fog, { w, h } = this.map;
-    c.clearRect(0, 0, w, h); c.fillStyle = 'rgba(5,7,14,.62)';
+    c.clearRect(0, 0, w, h); c.fillStyle = this.dark;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!seen.has(y * 100 + x)) c.fillRect(x, h - 1 - y, 1, 1);
     t.needsUpdate = true;
   }
@@ -761,6 +787,7 @@ export class GroundScene {
     for (const v of this.views.values()) v.man.dispose();
     releaseSoldiers();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry.dispose(); });
+    this.shade?.dispose(); releaseDetail();
     this.composer.dispose(); this.renderer.dispose();
   }
 }

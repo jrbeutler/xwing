@@ -48,8 +48,8 @@ export function boulder(into: THREE.Object3D, r: () => number, k: THREE.Material
   return b;
 }
 /** Flat where the battle is (`W` by `H` metres), rising further out by `rise`. */
-export function terrain(W: number, H: number, rise: (x: number, z: number, out: number) => number, k: THREE.Material) {
-  const size = 400, seg = 120, geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), pos = geo.attributes.position;
+export function terrain(W: number, H: number, rise: (x: number, z: number, out: number) => number, k: THREE.Material, seg = 120) {
+  const size = 400, geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     pos.setY(i, rise(x, z, Math.max(0, Math.hypot(Math.max(0, Math.abs(x) - W / 2 - 5), Math.max(0, Math.abs(z) - H / 2 - 5)))));
@@ -68,12 +68,14 @@ export function merge(from: THREE.Object3D[], into: THREE.Object3D) {
       const m = c as THREE.Mesh;
       if (!m.isMesh) return;
       const k = m.material as THREE.Material, had = by.get(k) ?? { geos: [], cast: m.castShadow, receive: m.receiveShadow };
-      had.geos.push((m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld));
+      had.geos.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
       by.set(k, had); gone.push(m);
     });
   }
   for (const m of gone) { m.removeFromParent(); m.geometry.dispose(); }
   for (const [k, v] of by) {
+    // Either all of them share corners between triangles, or none do.
+    if (!v.geos.every((g) => g.index)) v.geos = v.geos.map((g) => (g.index ? g.toNonIndexed() : g));
     const m = new THREE.Mesh(mergeGeometries(v.geos), k);
     m.castShadow = v.cast; m.receiveShadow = v.receive; into.add(m);
     for (const g of v.geos) g.dispose();
@@ -173,17 +175,23 @@ export function dressing(k: ReturnType<typeof materials>, r: () => number, cap: 
   };
 }
 
+/** `env` is what the place's own light comes from all round, and `film` how bright the picture is exposed: only a detailed place has them. */
+export interface Setting { sky: THREE.Group; fog: THREE.Fog; sun: THREE.DirectionalLight; fill: THREE.HemisphereLight; env?: THREE.Scene; film?: number }
 /** One kind of place: its ground, how its cover looks, what lies around it, and its sky and light. */
 export interface Place {
   /** The land under and around the field. A place with none (out in space) builds its own deck in `scenery`. */
-  ground?: () => THREE.Material;
+  ground?: (m: GroundMap) => THREE.Material;
+  /** How finely the land is divided. */
+  seg?: number;
   rise?: (x: number, z: number, out: number) => number;
   dress: (r: () => number) => Dressing;
   floor: () => THREE.Material;
+  /** Lays a floor itself, `w` by `d` metres around `x`, `z`. */
+  pave?: (into: THREE.Group, w: number, d: number, x: number, z: number) => void;
   /** Things that stand still, off the field or too small to matter. `W` and `H` are the field's size in metres. */
   scenery: (g: THREE.Group, r: () => number, W: number, H: number, m: GroundMap) => void;
   /** Weather and light effects, which move by themselves. */
   weather?: (W: number, H: number, m: GroundMap) => THREE.Object3D;
   edge: number;
-  setting: () => { sky: THREE.Group; fog: THREE.Fog; sun: THREE.DirectionalLight; fill: THREE.HemisphereLight };
+  setting: () => Setting;
 }
