@@ -17,12 +17,13 @@ import { Bridge } from './bridge';
 export interface MapGroup { side: 'you' | 'enemy' | 'raiders'; /** Capital ships; null when nobody has looked. */ ships: string[] | null; squadrons: string[] }
 export interface MapSystem { id: string; x: number; y: number; owner: 'you' | 'enemy'; known: boolean; picked: boolean; near: boolean; hit: boolean; label: string; groups: MapGroup[] }
 /** `here`: the system the main fleet is at and its ships, for the bridge's window. */
-export interface MapView { here: { at: string; ships: string[] }; systems: MapSystem[]; lanes: [string, string][]; /** Where each raiding group is heading. */ next: [string, string][] }
+export interface MapView { here: { at: string; ships: string[] }; systems: MapSystem[]; lanes: [string, string][]; /** Where each raiding group is heading. */ next: [string, string][]; /** Where your own fleets are advised to go. */ go: [string, string][] }
 
 const COLOR = { you: 0x57c7ff, enemy: 0xff9f43, raiders: 0xff5a5a };
 /** Map units per unit of a system's x/y. */
 const K = 1.5;
-const place = (s: { x: number; y: number }) => new THREE.Vector3((s.x - 360) * K, 0, (s.y - 200) * K * 1.12);
+/** Upright on a tall screen: home is at the bottom and the front is at the top. */
+const place = (s: { x: number; y: number }, tall: boolean) => (tall ? new THREE.Vector3((s.y - 200) * K * 0.92, 0, (360 - s.x) * K * 1.02) : new THREE.Vector3((s.x - 360) * K, 0, (s.y - 200) * K * 1.12));
 /** Seconds, shared by every hologram; whichever view is drawing moves it on. */
 export const holoClock = { value: 0 };
 const clock = holoClock;
@@ -79,11 +80,9 @@ export function shipHolo(typeId: string, length: number, color: number) {
   return g;
 }
 
-/** What the side panel covers of a view this wide (`.ix-panel`); on a phone it is a sheet below the map instead. */
-const panelWidth = (w: number) => (w > 900 ? 420 : 0);
-
 export class WarMap {
   readonly el = document.createElement('div');
+  /** A world was pressed; '' for empty space. */
   onPick: (id: string) => void = () => {};
   /** A press on the bridge's table. */
   onTable: () => void = () => {};
@@ -103,6 +102,12 @@ export class WarMap {
   /** The player has moved the camera: leave it alone. */
   private touched = false;
   private size = '';
+  /** What the controls cover of the view, in pixels, and the camera's offset for it. */
+  private room = { top: 0, bottom: 0, right: 0 };
+  private off = new THREE.Vector2();
+  /** The world being looked at from close by. */
+  private near: string | null = null;
+  private tall = false;
   private last = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -135,7 +140,7 @@ export class WarMap {
       if (this.controls.moved) return;
       const p = this.controls.ground(e.clientX, e.clientY);
       const hit = this.targets.map((t) => ({ t, d: t.at.distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
-      if (hit && hit.d < 105) this.onPick(hit.t.id);
+      this.onPick(hit && hit.d < 105 ? hit.t.id : '');
     });
     this.el.addEventListener('pointermove', (e) => { const r = this.el.getBoundingClientRect(); this.lean.set((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5); });
     this.scene.add(this.table(), this.content, this.bridge.group);
@@ -185,19 +190,28 @@ export class WarMap {
     this.el.classList.toggle('on-bridge', at === 'bridge');
   }
 
+  /** What covers the view, so the rest of it can be used. */
+  clear(room: { top: number; bottom: number; right: number }) { this.room = room; }
+  /** Fly in to a world, or back out to all of them (null). */
+  focus(id: string | null) {
+    this.el.classList.toggle('on-world', !!id);
+    if (id !== this.near) { this.near = id; this.touched = false; }
+  }
+
   show(v: MapView) {
     this.view = v;
     this.bridge.scene(v.here.at, v.here.ships, this.ready);
     // Picking a system or opening a menu redraws the screen; the holograms are rebuilt only when they change.
-    const key = JSON.stringify([v, this.ready]);
+    const key = JSON.stringify([v, this.ready, this.tall]);
     if (key === this.drawn) return;
     this.drawn = key;
     this.content.traverse((o) => { if (o instanceof CSS2DObject) o.element.remove(); if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
     this.content.clear();
     this.spin.length = 1; this.bob = []; this.targets = [];
-    const at = new Map(v.systems.map((s) => [s.id, place(s)]));
+    const at = new Map(v.systems.map((s) => [s.id, place(s, this.tall)]));
     for (const [a, b] of v.lanes) this.lane(at.get(a)!, at.get(b)!, 0x3f9fd8, 0.55);
     for (const [a, b] of v.next) this.lane(at.get(a)!, at.get(b)!, COLOR.raiders, 1, true);
+    for (const [a, b] of v.go) this.lane(at.get(a)!, at.get(b)!, COLOR.you, 1, true);
     v.systems.forEach((s, i) => this.system(s, at.get(s.id)!, i));
   }
 
@@ -280,8 +294,8 @@ export class WarMap {
     el.innerHTML = s.label;
     el.onclick = () => this.onPick(s.id);
     const tag = new CSS2DObject(el);
-    tag.center.set(0.5, 0);
-    tag.position.set(0, -30, 92);
+    // Upright, the worlds up the middle have theirs beside them, clear of the next one down.
+    if (this.tall && Math.abs(at.x) < 1) { const left = s.id === 'haven'; tag.center.set(left ? 1 : 0, 0.5); tag.position.set(left ? -88 : 88, -30, 10); } else { tag.center.set(0.5, 0); tag.position.set(0, -30, 92); }
     g.add(tag);
   }
 
@@ -308,37 +322,47 @@ export class WarMap {
     this.spin.push({ o: cage, rate: 0.5 });
   }
 
-  /** Fit the five systems into the part of the screen the panels leave free. */
-  private fit(w: number, h: number) {
-    const right = panelWidth(w), wide = right > 0, up = wide ? 45 : 0;
+  private get free() { const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1, { top, bottom, right } = this.room; return { w, h, fw: Math.max(120, w - right), fh: Math.max(120, h - top - bottom - this.names) }; }
+  /** Room under the nearest world for its name, in pixels: names keep their size however far away they are. */
+  private get names() { return this.at === 'map' && !this.near ? (this.tall ? 14 : 62) : 0; }
+  /** Centre the picture in what the controls leave free, by `k` of the way. */
+  private centre(k: number) {
+    const { w, h } = this.free, { top, bottom, right } = this.room;
+    this.off.lerp(new THREE.Vector2(right / 2, (bottom + this.names - top) / 2), k);
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, right / 2, up, w, h);
-    if (this.touched || this.trip || this.at === 'bridge') return;
-    const g = this.goal(w, h);
-    this.controls.target.copy(g.at);
-    this.camera.position.copy(g.pos);
+    this.camera.setViewOffset(w, h, this.off.x, this.off.y, w, h);
+    const tall = w / h < 0.72;
+    if (tall !== this.tall) { this.tall = tall; if (this.view) this.show(this.view); }
   }
 
-  /** Where the camera rests, on the bridge or over the map, for a view of this size. */
-  private goal(w: number, h: number) {
-    const wide = panelWidth(w) > 0, free = w - panelWidth(w);
+  /** Where the camera rests, on the bridge, over the map or by a world. */
+  private goal() {
+    const { h, fw, fh } = this.free;
     if (this.at === 'bridge') {
       // Eye height, behind the table: back far enough to see all of it.
-      const fov = free / h < 1 ? 56 : 44, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(2500, 1150 / (half * (free / h)));
+      const fov = fw / h < 1 ? 56 : 44, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(2500, 1150 / (half * (fw / h)));
       return { pos: new THREE.Vector3(this.leaned.x * 260, 470 - this.leaned.y * 120, d), at: new THREE.Vector3(0, 90, -500), fov };
     }
-    const fov = 38, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(530 / (half * (free / h)), 330 / half * (wide ? 1.12 : 1));
-    // A short view keeps room under the nearest system for its label.
-    const z = h < 300 ? 75 : 0;
-    return { pos: new THREE.Vector3(0, d * 0.7, d * 0.714 + z), at: new THREE.Vector3(0, 0, z), fov };
+    const fov = 38, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), s = this.near ? this.view?.systems.find((x) => x.id === this.near) : undefined;
+    /** Far enough back for this much either side, and this much above and below. */
+    const back = (x: number, y: number) => Math.max(x / (half * (fw / h)), (y * h) / (half * fh));
+    if (s) { const at = place(s, this.tall).setY(18), d = back(135, 128); return { pos: at.clone().add(new THREE.Vector3(0, d * 0.5, d * 0.866)), at, fov }; }
+    if (this.tall) { const d = back(265, 440); return { pos: new THREE.Vector3(0, d * 0.87, d * 0.49 + 20), at: new THREE.Vector3(0, 0, 20), fov }; }
+    const d = back(530, 290);
+    return { pos: new THREE.Vector3(0, d * 0.7, d * 0.714 + 40), at: new THREE.Vector3(0, 0, 40), fov };
   }
 
-  /** The bridge's camera, and the move between it and the map. The house lights go down as the camera leans in. */
-  private steer(dt: number, w: number, h: number) {
+  /** The bridge's camera, and the move between it and the map. The house lights go down as the camera leans in. Over the map it eases to where it should be, until the player takes it. */
+  private steer(dt: number, cut: boolean) {
     this.leaned.lerp(this.lean, 1 - Math.exp(-dt * 3));
-    if (!this.trip && this.at === 'map') return;
+    if (!this.trip && this.at === 'map') {
+      if (this.touched) return;
+      const g = this.goal(), k = cut || this.calm ? 1 : 1 - Math.exp(-dt * 4.5);
+      this.camera.position.lerp(g.pos, k); this.controls.target.lerp(g.at, k);
+      return;
+    }
     if (this.calm) this.leaned.set(0, 0);
-    const g = this.goal(w, h);
+    const g = this.goal();
     let k = 1;
     if (this.trip) {
       this.trip.k = Math.min(1, this.trip.k + dt / 1.1);
@@ -357,19 +381,20 @@ export class WarMap {
     this.last = t;
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
-    if (this.size !== `${w}x${h}`) {
+    const cut = this.size !== `${w}x${h}`;
+    if (cut) {
       this.size = `${w}x${h}`;
       this.renderer.setSize(w, h);
       this.composer.setSize(w, h);
       this.labels.setSize(w, h);
-      this.fit(w, h);
     }
     if (!this.calm) {
       clock.value += dt;
       for (const s of this.spin) s.o.rotation.y += s.rate * dt;
       for (const b of this.bob) b.o.position.y = b.y + Math.sin(clock.value * 1.1 + b.phase) * 1.8;
     }
-    this.steer(dt, w, h);
+    this.centre(cut || this.calm ? 1 : 1 - Math.exp(-dt * 5));
+    this.steer(dt, cut);
     this.bridge.update(dt, clock.value);
     this.controls.update(dt);
     this.composer.render();

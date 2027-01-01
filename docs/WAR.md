@@ -5,7 +5,9 @@ What comes next is in `docs/WAR_PLAN.md`.
 
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
 - `apps/web/src/war/soldiers.ts`: the soldiers, who goes by default, and what a mission does to them.
-- `apps/web/src/war/warUi.ts`: the panels (system, attack plan, pilots).
+- `apps/web/src/war/warUi.ts`: runs the war's places and gives the orders; also the bridge's panel and the end of the war.
+- `apps/web/src/war/mapUi.ts`, `map.css`: the map's controls.
+- `apps/web/src/war/advice.ts`: the best order for each leader this turn.
 - `apps/web/src/war/shipyard.ts`, `dock.ts`: Forces, Ships. The controls, and the 3D dock behind them.
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
@@ -18,6 +20,13 @@ What comes next is in `docs/WAR_PLAN.md`.
   Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
 - `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
 - `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
+- **Map**: the hologram fills the screen, upright on a tall one (home at the bottom, the front at the top). `WarMap.clear` tells it what the controls cover,
+  and it centres on the rest. Three levels, each one tap in and × (or empty space) out: every world, with a button for each leader's best order; one world
+  (`focus`), with its three steps and a card for each thing to do; one order, with what winning and losing bring, who goes, and a start button.
+  A raid on one of your worlds opens its order straight away.
+- **Best orders** (`advise`): marked on the leaders' buttons, the worlds and the cards. It uses only what the player can see. With every battle
+  auto-resolved and simple shopping (repairs, a commander, squadrons, then ships), following it won 7 of 10 wars on Easy, 20 of 40 on Normal and
+  6 of 10 on Difficult. Reactor raids are not suggested: they cost soldiers and won no more wars.
 - A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
   wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
   A ship away from Haven can be looked at but not changed. One being built is plated
