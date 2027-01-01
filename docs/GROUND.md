@@ -85,14 +85,40 @@ the hardest was won 3 times and none was hopeless.
   falls back to the hand-made map (the tests check that this does not happen).
 
 ### High ground
-- A `roof` is a building to stand on, and `steps` (two tiles, `up` says which way they climb) are the only way up or down. A piece with
-  `on` stands on a roof. `lift` in `grid.ts` gives a tile's height: 0 the ground, 1 a roof.
+- A `roof` is a building to stand on, and a `ladder` is the only way up or down. It takes no room: it stands on the open tile at its foot, and
+  `up` says which side of that tile the building is. Going up or down costs two steps (`CLIMB`), straight on only (`climbs` in `grid.ts`).
+  Roofs of more than six tiles have two. An enemy at the foot or the top blocks it. Anyone can climb, even carrying someone.
+- A piece with `on` stands on a roof. `lift` in `grid.ts` gives a tile's height: 0 the ground, 1 a roof.
 - From a roof: +15 to hit anyone below (`HIGH_GROUND`), and its edge is half cover against them. Sight passes over walls and other
   buildings, except for whoever is close behind one. Tanks block it.
 - From the ground a building is a wall: high cover, and it blocks sight. Melee, healing, reviving and carrying need both to be at
-  about the same height (`level`).
+  the same height (`level`).
 - Nearly every layout has one or two. Enemy groups sometimes have a roof on their beat, and the computer climbs when it pays.
+- The climb has no clip: `Body.climb` (`trooper.ts`) puts hands and feet on the rungs from how high the body is, so it works both ways and at any
+  speed. `GroundScene.move` splits a path into runs and climbs. The ladder's measures are `RUNGS` (`battlefieldKit.ts`). See it with `__sv.line('climb')`
+  on `/soldier-viewer.html`.
 - In the view, `spot` and `floorAt` (`battlefield.ts`) give the height of a tile or a point. Use them for anything put on the field.
+
+### The dust moon in detail
+The dust moon can be drawn two ways. **Graphics** in the mission's menu chooses, and the choice is kept on the device:
+- **Simple**: the plain shapes every place has (`battlefieldDust.ts`).
+- **Detailed**: scanned surfaces and modelled pieces. Phones and tablets start here.
+- **Full**: soft shade where things meet and finer shadows too. Everything else starts here.
+
+A graphics card that can't keep up (under 24 frames a second) loses the soft shade, then sharpness, until it can.
+
+- `battlefieldDustFine.ts` is the place itself, a `Place` like any other. It is loaded only when it is wanted, with its 5 MB of assets: `loadDetail`
+  in `battlefield.ts`. If it can't be loaded, the plain one is drawn. The other places have no detailed version, so the choice isn't offered there.
+- `battlefieldScans.ts` loads the assets. `surface` is the material for nearly everything: a scan, a colour, and how worn, rusty and dusty it is. `put`
+  stands a modelled piece somewhere. Textures are laid as the models expect, with the top of the picture first.
+- `film.ts` has the soft shade (`ContactShade`) and the grading. A place asks for them, and for film-like exposure, with `film` in its `setting`; `env`
+  is the sky its light comes from.
+- `tools/ground/fetch.py` downloads the scans, all from [Poly Haven](https://polyhaven.com) and CC0, and packs them. `tools/ground/kit.py` models the
+  walls, buildings, crates and machines in Blender, and cuts the scanned rocks down. Both write to `apps/web/src/assets/battlefield/`.
+- The soldiers there wear detailed finishes too (`soldierFine.ts`, a further 0.5 MB, loaded with the place): folded cloth, webbing, leather, and
+  chipped paint with the dust of the place on it. `dressSoldiers` in `soldierAsset.ts` chooses what soldiers made from then on wear, and
+  `dressFor` in `battlefield.ts` calls it for each battle. Elsewhere, and on Simple, the same models have the plain finishes.
+  `/soldier-viewer.html?fine` shows them up close. `tools/characters/soldier` makes the folds and fetches the scans.
 
 ### Adding a place
 1. Write a `GroundMap` in `content.ts` and add it to `MAPS`. A new theme also needs a recipe in `RECIPES` (`generate.ts`). Make pieces with `layer()`; `LOOKS` decides whether a look is high

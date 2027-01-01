@@ -61,7 +61,7 @@ def paint(ob, mat, cls):
     if not m:
         m = B["material"](mat).copy()
         m.name = key
-        c = preview.ACC[cls] if mat == "accent" else preview.TINT["p1"].get(mat)
+        c = preview.ACC[cls] if mat in ("accent", "sash") else preview.TINT["p1"].get(mat)
         if c:
             next(x for x in m.node_tree.nodes if x.type == "MIX").inputs["A"].default_value = (*c, 1)
             if mat == "lamp":
@@ -82,7 +82,7 @@ for p in px.data.polygons:
     p.use_smooth = True
 # The sharpshooter's scarf is cut to go round a helmet: draw it in to the neck.
 for p in kits["sharpshooter"] if "sharpshooter" in want else []:
-    xs = [v.co for v in p.ob.data.vertices] if p.mat == "accent" and p.bone == "spine_03" else []
+    xs = [v.co for v in p.ob.data.vertices] if p.mat == "sash" and p.bone == "spine_03" else []
     if xs and min(v.z for v in xs) > w.neck.z - 0.12 and max(abs(v.x) for v in xs) < 0.16:
         for v in p.ob.data.vertices:
             v.co.x *= 0.80

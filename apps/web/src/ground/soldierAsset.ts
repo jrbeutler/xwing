@@ -1,6 +1,7 @@
 // The soldiers' models: a man's and a woman's body with armour on one skeleton, a kit for each class, and the guns.
 // Built by tools/characters/soldier (Blender) with no textures: each vertex has its shading, and the colours are put on here,
-// so one file serves both sides. A dressed soldier is five draws, a gun up to four.
+// so one file serves both sides. A dressed soldier is six draws, a gun up to four. Where the place is drawn in detail, they wear
+// another set of finishes (soldierFine.ts).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -25,11 +26,21 @@ export interface Grip { at: THREE.Vector3; turn: THREE.Quaternion }
 export const CLASS_COLOR: Partial<Record<ClassId, number>> = { assault: 0xe0483e, heavy: 0xf0b93a, sharpshooter: 0x9a6bf0, medic: 0xf2f5fa, comms: 0x2fbf7f, raider: 0xb3262c, captain: 0xffc64a };
 type Paint = Record<string, number>;
 const SIDES: Record<string, Paint> = {
-  p1: { suit: 0x4c6480, glove: 0x20242b, armour: 0x9db8d2, accent: 0x3d9be0, trim: 0xd5e2ee, dark: 0x2a2f38, gun: 0x4a5058, steel: 0x9aa2ac, visor: 0x123a58, cross: 0xd01f1f, lamp: 0x57c7ff },
-  p2: { suit: 0x332c2a, glove: 0x231f1e, armour: 0x655b58, accent: 0xe07a28, trim: 0xc9662a, dark: 0x302c2a, gun: 0x423e3c, steel: 0x8c8580, visor: 0x2a1408, cross: 0xd01f1f, lamp: 0xff8a30 },
+  p1: { suit: 0x4c6480, glove: 0x20242b, armour: 0x9db8d2, accent: 0x3d9be0, trim: 0xd5e2ee, dark: 0x2a2f38, gun: 0x4a5058, steel: 0x9aa2ac, visor: 0x123a58, cross: 0xd01f1f, lamp: 0x57c7ff, web: 0x2a2f38 },
+  p2: { suit: 0x332c2a, glove: 0x231f1e, armour: 0x655b58, accent: 0xe07a28, trim: 0xc9662a, dark: 0x302c2a, gun: 0x423e3c, steel: 0x8c8580, visor: 0x2a1408, cross: 0xd01f1f, lamp: 0xff8a30, web: 0x302c2a },
 };
 /** Which of the five finishes each of Blender's materials gets. */
-const FINISH: Record<string, string> = { suit: 'cloth', armour: 'paint', accent: 'paint', trim: 'paint', cross: 'paint', glove: 'dark', dark: 'dark', gun: 'dark', steel: 'shiny', visor: 'shiny', lamp: 'lamp' };
+const FINISH: Record<string, string> = { suit: 'cloth', armour: 'paint', accent: 'paint', sash: 'paint', trim: 'paint', cross: 'paint', glove: 'dark', dark: 'dark', web: 'dark', gun: 'dark', steel: 'shiny', visor: 'shiny', lamp: 'lamp' };
+
+/** A set of finishes: its materials, which of them each of Blender's gets, and the sides' colours in it. A finish may have one of its own for
+ *  each body, as cloth_m and cloth_f. */
+export interface Wardrobe { name: string; finish: Record<string, THREE.Material>; of: Record<string, string>; sides: Record<string, Paint>; release(): void }
+let wardrobe: Wardrobe | null = null;
+/** What soldiers made from now on wear: these finishes, or the plain ones. The last set is let go of. */
+export function dressSoldiers(w: Wardrobe | null) {
+  for (const [key, ps] of dressed) if (wardrobe && key.startsWith(wardrobe.name)) { for (const p of ps.parts) p.geo.dispose(); ps.all.dispose(); dressed.delete(key); }
+  wardrobe?.release(); wardrobe = w;
+}
 
 /** Fine detail for close views, drawn here: woven cloth, and the scuffs of used paint. */
 function canvas(n: number, draw: (x: number, y: number) => [number, number, number]) {
@@ -64,6 +75,8 @@ interface Loaded {
   clips: Map<string, THREE.AnimationClip>; info: Record<string, ClipInfo>; gun: Record<GunKind, GunInfo>;
   /** The left hand's place on the rifle, and round a pistol, in the gun's space. */
   grip: Grip; wrap: Grip;
+  /** The right hand's, round a rifle's pistol grip. */
+  hold: Grip;
 }
 let loaded: Loaded | null = null, loading: Promise<Loaded> | null = null;
 export const soldiers = () => loaded;
@@ -81,7 +94,7 @@ function pieces(root: THREE.Object3D): Pieces {
     if (!named) return;
     const [set, tail] = named.name.split('__'), mat = tail.replace(/[^a-z].*$/, ''), g = m.geometry, p = g.attributes.position, n = g.attributes.normal, k = g.attributes.color, N = p.count;
     if (m.isSkinnedMesh) m.skeleton.update();
-    const pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), col = new Float32Array(N * 3), uv = new Float32Array(N * 2), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld);
+    const pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), col = new Float32Array(N * 3), uv = new Float32Array(N * 2), own = new Float32Array(N * 2), laid = g.attributes.uv, si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld);
     for (let i = 0; i < N; i++) {
       v.fromBufferAttribute(p, i);
       if (m.isSkinnedMesh) m.applyBoneTransform(i, v);
@@ -93,12 +106,13 @@ function pieces(root: THREE.Object3D): Pieces {
       // Detail lies on from the nearest of three sides, 30 cm to a repeat.
       const [a, b, d] = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)];
       uv.set(a > b && a > d ? [z / 0.3, y / 0.3] : b > d ? [x / 0.3, z / 0.3] : [x / 0.3, y / 0.3], i * 2);
+      if (laid) { own[i * 2] = laid.getX(i); own[i * 2 + 1] = laid.getY(i); }
       if (k) c.fromBufferAttribute(k, i); else c.setRGB(1, 1, 1);
       c.toArray(col, i * 3);
       if (m.isSkinnedMesh) for (let j = 0; j < 4; j++) { si[i * 4 + j] = g.attributes.skinIndex.getComponent(i, j); sw[i * 4 + j] = g.attributes.skinWeight.getComponent(i, j); }
     }
     const q = new THREE.BufferGeometry();
-    q.setAttribute('position', new THREE.BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.BufferAttribute(col, 3)); q.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    q.setAttribute('position', new THREE.BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); q.setAttribute('color', new THREE.BufferAttribute(col, 3)); q.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); q.setAttribute('uv1', new THREE.BufferAttribute(own, 2));
     if (m.isSkinnedMesh) { q.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); q.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); q.userData.bones = m.skeleton.bones.map((x) => x.name); }
     q.setIndex(new THREE.BufferAttribute(new Uint32Array(g.index!.array), 1));
     if (!out.has(set)) out.set(set, []);
@@ -135,19 +149,19 @@ export function loadSoldiers(): Promise<unknown> {
     const gun = Object.fromEntries(Object.entries(gx.guns).map(([k, v]) => [k, { muzzle: new THREE.Vector3(0, v.up, v.muzzle), fore: new THREE.Vector3(0, v.fore[1], v.fore[0]) }])) as Record<GunKind, GunInfo>;
     const clips = new Map(m.animations.map((a) => [a.name, a]));
     // Where the left hand is on a rifle and on a pistol: read off the aiming poses.
-    const held = (name: string): Grip => {
+    const held = (name: string, hand = 'hand_l'): Grip => {
       const mix = new THREE.AnimationMixer(rig); mix.clipAction(clips.get(name)!).play(); mix.update(0); rig.updateMatrixWorld(true);
-      const rel = gunFrame(at.get('gun')!, inverses[bones.indexOf('gun')]).invert().multiply(at.get('hand_l')!.matrixWorld), g = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
+      const rel = gunFrame(at.get('gun')!, inverses[bones.indexOf('gun')]).invert().multiply(at.get(hand)!.matrixWorld), g = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
       rel.decompose(g.at, g.turn, new THREE.Vector3());
       mix.stopAllAction(); mix.uncacheRoot(rig);
       return g;
     };
-    const grip = held('aim'), wrap = held('pistol');
+    const grip = held('aim'), wrap = held('pistol'), hold = held('aim', 'hand_r');
     // A knock moves the back and head only, and a shot's kick the arms, on top of whatever else they are doing.
     const over = (name: string, keep: RegExp) => { const a = clips.get(name)!.clone(); a.tracks = a.tracks.filter((t) => keep.test(t.name)); clips.set(name, THREE.AnimationUtils.makeClipAdditive(a)); };
     for (const n of ['hit', 'relief']) over(n, /^(spine|neck|head|clavicle)/);
     for (const n of ['recoil', 'recoil_hip', 'recoil_pistol']) over(n, /^(spine|clavicle|upperarm|lowerarm|hand|gun|pad|elbow)/);
-    loaded = { man, woman, guns: pieces(g.scene), finish: finishes(), rig, bones, inverses, clips, info: extra.clips, gun, grip, wrap };
+    loaded = { man, woman, guns: pieces(g.scene), finish: finishes(), rig, bones, inverses, clips, info: extra.clips, gun, grip, wrap, hold };
     return loaded;
   });
   return loading;
@@ -157,32 +171,44 @@ export function gunFrame(bone: THREE.Object3D, inverse: THREE.Matrix4) { return 
 /** From the gun's bone to the gun: undo how the bone lies in the standing pose. */
 export const holder = (inverse: THREE.Matrix4) => new THREE.Matrix4().extractRotation(inverse);
 
-const dressed = new Map<string, { finish: string; geo: THREE.BufferGeometry }[]>();
-/** Pieces painted and joined by finish. */
-function paint(key: string, from: { mat: string; geo: THREE.BufferGeometry }[], colours: Paint) {
+/** One thing to draw: some of the triangles of a soldier or gun, and what they are made of. */
+export interface Piece { finish: string; geo: THREE.BufferGeometry; mat: THREE.Material }
+/** `all`: every triangle but the lamps', for drawing them in one go. It shares its points with the parts. */
+export interface Dressed { parts: Piece[]; all: THREE.BufferGeometry }
+const dressed = new Map<string, Dressed>();
+/** Pieces painted, and sorted by finish. */
+function paint(l: Loaded, key: string, from: { mat: string; geo: THREE.BufferGeometry }[], colours: Paint, body = ''): Dressed {
+  key = `${wardrobe?.name ?? 'plain'} ${key}`;
   const had = dressed.get(key);
   if (had) return had;
-  const by = new Map<string, THREE.BufferGeometry[]>(), c = new THREE.Color();
+  const mats = wardrobe?.finish ?? l.finish, of = wardrobe?.of ?? FINISH, by = new Map<string, THREE.BufferGeometry[]>(), c = new THREE.Color();
   for (const { mat, geo } of from) {
-    const g = geo.clone(), k = g.attributes.color, f = FINISH[mat] ?? 'dark';
+    const g = geo.clone(), k = g.attributes.color, f = of[mat] ?? 'dark', finish = `${f}_${body}` in mats ? `${f}_${body}` : f;
     c.setHex(colours[mat] ?? 0x808080);
-    for (let i = 0; i < k.count; i++) { const s = f === 'lamp' ? 1 : k.getX(i); k.setXYZ(i, c.r * s, c.g * s, c.b * s); }
+    // Each point has its shading, how worn it is, and how open to the light.
+    const clear = f === 'lamp' || f === 'glass';
+    if (wardrobe) { const w = new Float32Array(k.count * 2); for (let i = 0; i < k.count; i++) { w[i * 2] = k.getY(i); w[i * 2 + 1] = clear ? 1 : k.getZ(i); } g.setAttribute('worn', new THREE.BufferAttribute(w, 2)); g.deleteAttribute('uv'); } else g.deleteAttribute('uv1');
+    for (let i = 0; i < k.count; i++) { const s = clear ? 1 : wardrobe ? 0.3 + 0.7 * k.getZ(i) : k.getX(i); k.setXYZ(i, c.r * s, c.g * s, c.b * s); }
     g.userData = {};
-    by.set(f, [...(by.get(f) ?? []), g]);
+    by.set(finish, [...(by.get(finish) ?? []), g]);
   }
-  const out = [...by].map(([finish, gs]) => ({ finish, geo: mergeGeometries(gs)! }));
+  const sorted = [...by].sort(([a], [b]) => Number(a === 'lamp') - Number(b === 'lamp')), joined = mergeGeometries(sorted.flatMap(([, gs]) => gs))!, index = joined.index!.array as Uint32Array;
+  const some = (a: number, b: number) => { const g = new THREE.BufferGeometry(); for (const [n, v] of Object.entries(joined.attributes)) g.setAttribute(n, v); g.setIndex(new THREE.BufferAttribute(index.slice(a, b), 1)); return g; };
+  let at = 0, lit = index.length;
+  const parts = sorted.map(([finish, gs]) => { const a = at; at += gs.reduce((n, g) => n + g.index!.count, 0); if (finish === 'lamp') lit = a; return { finish, mat: mats[finish], geo: some(a, at) }; });
+  const out = { parts, all: some(0, lit) };
   dressed.set(key, out);
   return out;
 }
-const colours = (type: ClassId, side: string): Paint => { const s = SIDES[side] ?? SIDES.p1; return { ...s, accent: CLASS_COLOR[type] ?? s.accent }; };
+const colours = (type: ClassId, side: string): Paint => { const all = wardrobe?.sides ?? SIDES, s = all[side] ?? all.p1; const accent = CLASS_COLOR[type] ?? s.accent; return { ...s, accent, sash: wardrobe ? new THREE.Color(accent).lerp(new THREE.Color(0x5f574b), 0.42).getHex() : accent }; };
 const KITS: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'comms', 'trooper', 'raider', 'gunner', 'captain'];
 export function outfit(l: Loaded, type: ClassId, side: string, female: boolean) {
   const s = side === 'p2' ? 'p2' : 'p1', own = female ? l.woman : l.man, kit = KITS.includes(type) ? type : s === 'p2' ? 'trooper' : 'assault';
-  return paint(`${type} ${s} ${female}`, [...own.get('body')!, ...own.get('limbs')!, ...own.get(`chest_${s}`)!, ...l.man.get(`helm_${s}`)!, ...l.man.get(`kit_${kit}`)!], colours(type, side));
+  return paint(l, `${type} ${s} ${female}`, [...own.get('body')!, ...own.get('limbs')!, ...own.get(`chest_${s}`)!, ...l.man.get(`helm_${s}`)!, ...l.man.get(`kit_${kit}`)!], colours(type, side), female ? 'f' : 'm');
 }
-export const gunParts = (l: Loaded, kind: GunKind | Prop, type: ClassId, side: string) => paint(`gun ${kind} ${side} ${CLASS_COLOR[type] ?? ''}`, l.guns.get(`gun_${kind}`)!, colours(type, side));
+export const gunParts = (l: Loaded, kind: GunKind | Prop, type: ClassId, side: string) => paint(l, `gun ${kind} ${side} ${CLASS_COLOR[type] ?? ''}`, l.guns.get(`gun_${kind}`)!, colours(type, side)).parts;
 /** Let go of what the graphics card holds. The models themselves are kept, and go back up if they are drawn again. */
 export function releaseSoldiers() {
-  for (const ps of dressed.values()) for (const p of ps) p.geo.dispose();
+  for (const ps of dressed.values()) { for (const p of ps.parts) p.geo.dispose(); ps.all.dispose(); }
   for (const m of Object.values(loaded?.finish ?? {})) { const k = m as THREE.MeshStandardMaterial; k.normalMap?.dispose(); k.roughnessMap?.dispose(); k.dispose(); }
 }

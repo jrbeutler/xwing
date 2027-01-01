@@ -66,7 +66,7 @@ describe('ground mission', () => {
       const map = makeMap(base.id, seed), s = createGroundGame({ seed, map }), why = `seed ${seed}`;
       expect(map, why).not.toBe(base); looks.add(JSON.stringify(map.pieces));
       const used = new Set<number>();
-      for (const p of map.pieces) { expect({ high: p.high, soft: p.soft }).toEqual(LOOKS[p.look]); if (p.on) { expect(map.pieces.some((q) => q.look === 'roof' && p.x >= q.x && p.y >= q.y && p.x < q.x + q.w && p.y < q.y + q.h)).toBe(true); continue; } for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) { expect(x >= 0 && y >= 0 && x < map.w && y < map.h && !used.has(key({ x, y })), `${why} ${p.id}`).toBe(true); used.add(key({ x, y })); } }
+      for (const p of map.pieces) { expect({ high: p.high, soft: p.soft }).toEqual(LOOKS[p.look]); if (p.on) { expect(map.pieces.some((q) => q.look === 'roof' && p.x >= q.x && p.y >= q.y && p.x < q.x + q.w && p.y < q.y + q.h)).toBe(true); continue; } if (p.look === 'ladder') { const d = [[1, 0], [-1, 0], [0, 1], [0, -1]][p.up!]; expect(map.pieces.some((q) => q.look === 'roof' && p.x + d[0] >= q.x && p.y + d[1] >= q.y && p.x + d[0] < q.x + q.w && p.y + d[1] < q.y + q.h), `${why} ${p.id}`).toBe(true); } for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) { expect(x >= 0 && y >= 0 && x < map.w && y < map.h && !used.has(key({ x, y })), `${why} ${p.id}`).toBe(true); used.add(key({ x, y })); } }
       for (const u of s.units) expect(isFree(s, u, u), `${why} ${u.id}`).toBe(true);
       expect(s.units.filter((u) => u.side === 'p2' && s.units.some((a) => a.side === 'p1' && sees(s, a, u))), why).toEqual([]);
       expect(map.pods.flatMap((p) => p.cls).sort()).toEqual(base.pods.flatMap((p) => p.cls).sort());
@@ -443,16 +443,22 @@ describe('training and kit', () => {
 });
 
 describe('high ground', () => {
-  /** A 3 by 2 building at 5,7 with steps up its south side, and a low piece at its north-east corner. */
+  /** A 3 by 2 building at 5,7 with a ladder up its south side, and a low piece at its north-east corner. */
   const place = () => {
-    const s = field(), p = (look: 'roof' | 'steps' | 'barrier', x: number, y: number, w: number, h: number, more = {}): Piece => ({ id: `${look}${x}`, look, x, y, w, h, ...LOOKS[look], ...more });
-    s.pieces = [p('roof', 5, 7, 3, 2), p('steps', 6, 5, 1, 2, { up: 2 }), p('barrier', 7, 8, 1, 1, { on: true })];
+    const s = field(), p = (look: 'roof' | 'ladder' | 'barrier', x: number, y: number, w: number, h: number, more = {}): Piece => ({ id: `${look}${x}`, look, x, y, w, h, ...LOOKS[look], ...more });
+    s.pieces = [p('roof', 5, 7, 3, 2), p('ladder', 6, 6, 1, 1, { up: 2 }), p('barrier', 7, 8, 1, 1, { on: true })];
     return s;
   };
-  it('is climbed by its steps and no other way, and has to be left by them too', () => {
+  it('is climbed by its ladder and no other way, and has to be left by it too', () => {
     const s = place(); put(s, 'a1', 6, 4);
     const w = walk(s, unitOf(s, 'a1'), 4);
-    expect([w.get(key({ x: 6, y: 5 }))!.cost, w.get(key({ x: 6, y: 7 }))!.cost]).toEqual([1, 3]);
+    expect([w.get(key({ x: 6, y: 6 }))!.cost, w.get(key({ x: 6, y: 7 }))!.cost, w.has(key({ x: 5, y: 7 }))]).toEqual([2, 4, false]);
+    // Not from beside it, nor slantwise; and down it again.
+    put(s, 'a1', 5, 6); const by = walk(s, unitOf(s, 'a1'), 3); expect([by.has(key({ x: 5, y: 7 })), by.get(key({ x: 6, y: 7 }))!.cost]).toEqual([false, 3]);
+    put(s, 'a1', 6, 7); expect(walk(s, unitOf(s, 'a1'), 2).get(key({ x: 6, y: 6 }))!.cost).toBe(2);
+    // Someone at the foot of it is behind the building, and blocks it for the enemy.
+    expect(coverFrom(s, { x: 6, y: 6 }, { x: 6, y: 14 })).toBe(2);
+    put(s, 'e1', 6, 6); expect(walk(s, unitOf(s, 'a1'), 9).has(key({ x: 6, y: 5 }))).toBe(false);
     put(s, 'a1', 4, 7); expect(walk(s, unitOf(s, 'a1'), 3).has(key({ x: 5, y: 7 }))).toBe(false);
     put(s, 'a1', 5, 8); expect(walk(s, unitOf(s, 'a1'), 2).has(key({ x: 5, y: 9 }))).toBe(false);
   });

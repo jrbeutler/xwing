@@ -41,18 +41,17 @@ class Draft {
     for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) this.used[(y + j) * this.w + x + i] = 1;
     return true;
   }
-  /** A building with a flat roof to stand on: steps up one side, or two if it is big, and something to hide behind at the top. */
+  /** A building with a flat roof to stand on: a ladder up one side, or two if it is big, and something to hide behind at the top. */
   building(x: number, y: number, w: number, h: number, rail: readonly Look[]) {
     if (!this.fits(x - 1, y - 1, w + 2, h + 2, 1)) return false;
-    // Steps are two tiles long and run along a wall, or straight up to one where there is room.
-    const ways = this.mix([0, 1, 2, 3]).flatMap((up) => {
-      const along = up < 2 ? this.int(0, h - 1) : this.int(0, w - 1);
-      const s = [{ x: x - 2, y: y + along, w: 2, h: 1 }, { x: x + w, y: y + along, w: 2, h: 1 }, { x: x + along, y: y - 2, w: 1, h: 2 }, { x: x + along, y: y + h, w: 1, h: 2 }][up];
-      const foot = [{ x: s.x - 1, y: s.y }, { x: s.x + 2, y: s.y }, { x: s.x, y: s.y - 1 }, { x: s.x, y: s.y + 2 }][up], top = [{ x, y: s.y }, { x: x + w - 1, y: s.y }, { x: s.x, y }, { x: s.x, y: y + h - 1 }][up];
-      return this.fits(s.x, s.y, s.w, s.h, 0) && this.open(foot) ? [{ s, up, foot, top }] : [];
-    }).slice(0, w * h > 9 ? 2 : 1);
-    if (!ways.length || !this.put('roof', x, y, w, h)) return false;
-    for (const { s, up, foot } of ways) { this.put('steps', s.x, s.y, s.w, s.h); this.pieces.at(-1)!.up = up; this.keep(foot); }
+    const ways = this.mix([0, 1, 2, 3]).map((up) => {
+      const k = up < 2 ? this.int(0, h - 1) : this.int(0, w - 1);
+      const foot = [{ x: x - 1, y: y + k }, { x: x + w, y: y + k }, { x: x + k, y: y - 1 }, { x: x + k, y: y + h }][up], top = [{ x, y: y + k }, { x: x + w - 1, y: y + k }, { x: x + k, y }, { x: x + k, y: y + h - 1 }][up];
+      return { up, foot, top };
+    }).slice(0, w * h > 6 ? 2 : 1);
+    if (!this.put('roof', x, y, w, h)) return false;
+    // A ladder hangs on the wall: the tile at its foot is open ground, and stays so.
+    for (const { up, foot } of ways) { this.pieces.push({ ...this.piece('ladder', foot.x, foot.y), up }); this.keep(foot); }
     const edge = this.mix(Array.from({ length: w * h }, (_, i) => ({ x: x + (i % w), y: y + Math.floor(i / w) })).filter((t) => t.x === x || t.y === y || t.x === x + w - 1 || t.y === y + h - 1)).filter((t) => ways.every((k) => range(k.top, t) > 1.1));
     // Never so much that part of the roof is cut off: a few single pieces, apart from each other.
     const rails: Tile[] = [];

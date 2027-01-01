@@ -42,6 +42,14 @@ def finish(verts, faces, mat, bone, thick=0.0, bevel=0.004, seg=1, angle=30, clo
     ob.modifiers.clear()
     ob.data = out
     bpy.data.meshes.remove(me)
+    # Wear is kept on the points, so a broad flat face needs some of its own, away from its edges.
+    bm = bmesh.new()
+    bm.from_mesh(out)
+    flat = [f for f in bm.faces if f.calc_area() > 0.0016 and len(f.verts) <= 8 and min(e.calc_length() for e in f.edges) > 0.02] if closed else []
+    if flat:
+        bmesh.ops.inset_individual(bm, faces=flat, thickness=0.009, use_even_offset=True)
+        bm.to_mesh(out)
+    bm.free()
     for p in out.polygons:
         p.use_smooth = True
     out.set_sharp_from_angle(angle=D(40))
@@ -170,10 +178,16 @@ def tube(mat, bone, p0, p1, r0, r1=None, n=14, bevel=0.002, hollow=0.0):
     ring = lambda c, r: [c + (x * math.cos(2 * math.pi * i / n) + y * math.sin(2 * math.pi * i / n)) * r for i in range(n)]
     v = ring(p0, r0) + ring(p1, r1)
     f = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)] + [tuple(range(n - 1, -1, -1))]
+    long = (p1 - p0).length
+    if long > 0.07 and r0 > 0.015:            # a ring near each end, as above
+        v, f = v + ring(p0.lerp(p1, 0.014 / long), lerp(r0, r1, 0.014 / long)) + ring(p1.lerp(p0, 0.014 / long), lerp(r1, r0, 0.014 / long)), f[n:]
+        rows = [0, 2 * n, 3 * n, n]
+        f += [(a + i, a + (i + 1) % n, b + (i + 1) % n, b + i) for a, b in zip(rows, rows[1:]) for i in range(n)]
     if hollow:
+        m = len(v)
         v += ring(p1, r1 * hollow) + ring(p1 - a * min(0.04, (p1 - p0).length * 0.5), r1 * hollow * 0.95)
-        f += [(n + i, n + (i + 1) % n, 2 * n + (i + 1) % n, 2 * n + i) for i in range(n)]
-        f += [(2 * n + i, 2 * n + (i + 1) % n, 3 * n + (i + 1) % n, 3 * n + i) for i in range(n)] + [tuple(range(3 * n, 4 * n))]
+        f += [(n + i, n + (i + 1) % n, m + (i + 1) % n, m + i) for i in range(n)]
+        f += [(m + i, m + (i + 1) % n, m + n + (i + 1) % n, m + n + i) for i in range(n)] + [tuple(range(m + n, m + 2 * n))]
     else:
         f += [tuple(range(n, 2 * n))]
     return finish(v, f, mat, bone, 0, bevel, 1, closed=True)

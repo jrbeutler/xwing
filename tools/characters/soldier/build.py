@@ -24,6 +24,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--sex", choices=["male", "female"], default="male")
 ap.add_argument("--out", required=True)
 ap.add_argument("--guns", default=None)
+ap.add_argument("--folds", default=None, help="write the cloth's folds as a picture here (.webp)")
 ap.add_argument("--preview", default=None, help="write preview pictures here")
 ap.add_argument("--only", default="", help="preview only these, comma separated: classes and clip names")
 ap.add_argument("--no-export", action="store_true")
@@ -60,7 +61,7 @@ def tree(obs):
 
 
 def shade(ob, occluders, reach=0.16):
-    """Soft shadow in the creases and worn, paler edges, as a colour on each vertex (it multiplies the material's)."""
+    """Soft shadow in the creases and worn, paler edges, on each vertex."""
     me = ob.data
     n = len(me.vertices)
     worn = np.zeros(n)
@@ -87,14 +88,15 @@ def shade(ob, occluders, reach=0.16):
             if hit[0] is not None:
                 dark += 1 - (hit[3] / reach) ** 1.0
         ao = 1 - dark / len(RAYS)
-        col[v.index, :3] = min(1.0, (0.12 + 0.88 * ao ** 1.25) * (0.80 + 0.42 * worn[v.index]))
+        # Red is both together, for the plain look; the detailed one wants them apart: wear in green, light in blue.
+        col[v.index, :3] = min(1.0, (0.12 + 0.88 * ao ** 1.25) * (0.80 + 0.42 * worn[v.index])), worn[v.index], ao
     at = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
     at.data.foreach_set("color", col.ravel())
     me.color_attributes.active_color = at
 
 
 # ------------------------------------------------------------------------------- materials (the game replaces them by name)
-LOOK = dict(suit=((0.10, 0.12, 0.15), 0.85, 0), trim=((0.5, 0.6, 0.7), 0.45, 0.2), glove=((0.03, 0.03, 0.035), 0.6, 0), armour=((0.30, 0.42, 0.55), 0.45, 0.2), accent=((0.7, 0.10, 0.07), 0.45, 0.1), dark=((0.030, 0.034, 0.042), 0.5, 0.3), gun=((0.075, 0.085, 0.095), 0.4, 0.5),
+LOOK = dict(suit=((0.10, 0.12, 0.15), 0.85, 0), trim=((0.5, 0.6, 0.7), 0.45, 0.2), glove=((0.03, 0.03, 0.035), 0.6, 0), armour=((0.30, 0.42, 0.55), 0.45, 0.2), accent=((0.7, 0.10, 0.07), 0.45, 0.1), sash=((0.7, 0.10, 0.07), 0.85, 0), web=((0.030, 0.034, 0.042), 0.85, 0), dark=((0.030, 0.034, 0.042), 0.5, 0.3), gun=((0.075, 0.085, 0.095), 0.4, 0.5),
             steel=((0.30, 0.32, 0.35), 0.32, 0.8), lamp=((0.2, 0.7, 1.0), 0.3, 0), visor=((0.01, 0.03, 0.05), 0.08, 0.6), cross=((0.65, 0.02, 0.02), 0.5, 0))
 MATS = {}
 
@@ -112,7 +114,8 @@ def material(name):
     mix = nt.nodes.new("ShaderNodeMix"); mix.data_type, mix.blend_type = "RGBA", "MULTIPLY"
     mix.inputs["Factor"].default_value = 1
     mix.inputs["A"].default_value = (*c, 1)
-    nt.links.new(at.outputs["Color"], mix.inputs["B"])
+    red = nt.nodes.new("ShaderNodeSeparateColor")
+    nt.links.new(at.outputs["Color"], red.inputs[0]); nt.links.new(red.outputs[0], mix.inputs["B"])
     nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
     if name == "lamp":
         p.inputs["Emission Color"].default_value, p.inputs["Emission Strength"].default_value = (*c, 1), 4
@@ -185,6 +188,17 @@ def soldier():
         sets.update(helm_p1=helm["p1"], helm_p2=helm["p2"], **{f"kit_{k}": v for k, v in armour.kits(w, H).items()})
     log("pieces", {k: len(v) for k, v in sets.items()})
 
+    import cloth
+    fine = cloth.settle(px, b["zones"], [p.ob for k in ("limbs", "chest_p1", "chest_p2") for p in sets[k]])
+    log("cloth settled")
+    if args.folds:
+        cloth.bake(px, fine, args.folds)
+        log("folds baked")
+    if os.environ.get("KEEP_FINE"):
+        fine.name = "FINE"
+    else:
+        bpy.data.objects.remove(fine, do_unlink=True)
+
     # Joints that turn half as far as a shoulder or knee, and the gun in the right hand.
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
@@ -207,8 +221,6 @@ def soldier():
     body = []
     zone = b["zones"]
     px.data.attributes.remove(px.data.attributes["zone"])
-    for uv in list(px.data.uv_layers):
-        px.data.uv_layers.remove(uv)
     px.data.materials.clear()
     for m in ("suit", "glove"):
         px.data.materials.append(material(m))
@@ -271,7 +283,7 @@ def export(path, objects, extras, anim):
         o.hide_viewport = False; o.hide_set(False)
         o.select_set(o in objects)
     bpy.context.view_layer.objects.active = objects[0]
-    bpy.ops.export_scene.gltf(filepath=raw, export_format="GLB", use_selection=True, export_texcoords=False, export_normals=True, export_materials="EXPORT", export_vertex_color="ACTIVE", export_all_vertex_colors=False,
+    bpy.ops.export_scene.gltf(filepath=raw, export_format="GLB", use_selection=True, export_texcoords=True, export_normals=True, export_materials="EXPORT", export_vertex_color="ACTIVE", export_all_vertex_colors=False,
                               export_skins=True, export_all_influences=False, export_animations=anim, export_animation_mode="ACTIONS", export_force_sampling=True, export_optimize_animation_size=True, export_rest_position_armature=True, export_yup=True, export_extras=True, export_morph=False)
     mb = sys.modules.get("_mb") or base.load_make_body(args.sex)
     get = mb.get if isinstance(mb, dict) else mb.__dict__.get
@@ -288,7 +300,7 @@ def export(path, objects, extras, anim):
     import subprocess
     gp = get("find_gltfpack")()
     assert gp, "gltfpack not found: npm i --prefix ~/.cache/crewtools gltfpack"
-    subprocess.run([gp, "-i", raw, "-o", path, "-c", "-kn", "-km", "-ke", "-kv", "-vp", "14", "-vn", "8", "-vc", "8", "-ar", "12", "-at", "14", "-af", "30"], check=True)
+    subprocess.run([gp, "-i", raw, "-o", path, "-c", "-kn", "-km", "-ke", "-kv", "-vp", "14", "-vtf", "-vn", "8", "-vc", "8", "-ar", "12", "-at", "14", "-af", "30"], check=True)
     os.remove(raw)
     log("WROTE", path, os.path.getsize(path), "bytes")
 

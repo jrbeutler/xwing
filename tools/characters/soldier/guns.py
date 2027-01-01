@@ -1,7 +1,7 @@
 """The guns. Origin at the pistol grip, barrel along -Y (forward), Z up. Each tells where its muzzle and fore grip are."""
 from mathutils import Matrix, Vector
 
-from geo import box, profile, tube
+from geo import box, finish, profile, tube
 
 V3 = Vector
 B = None                          # guns move with one node, so their pieces need no bone
@@ -24,6 +24,35 @@ GRIP = [(-0.030, 0.034), (0.022, 0.034), (0.008, -0.030), (-0.004, -0.088), (-0.
 GUARD = [(0.018, 0.030), (0.082, 0.030), (0.078, -0.022), (0.030, -0.028), (0.014, -0.018), (0.018, -0.011), (0.032, -0.019), (0.071, -0.014), (0.074, 0.022), (0.020, 0.022)]
 
 
+def rail(y0, y1, z, wide=0.022):
+    """Teeth along a sight rail."""
+    n = int((y1 - y0) / 0.016)
+    return [C("dark", (wide + 0.003, 0.008, 0.006), y0 + 0.016 * (i + 0.5), z, bevel=0) for i in range(n)]
+
+
+def pins(half, *at):
+    """Bolt heads on both sides: (along, up)."""
+    return [tube("steel", B, V3((s * (half - 0.002), -y, z)), V3((s * (half + 0.0016), -y, z)), 0.0042, n=6, bevel=0) for y, z in at for s in (1, -1)]
+
+
+def seam(half, y0, z0, y1, z1, wide=0.0022):
+    """A dark line on both sides, as between two parts."""
+    d = V3((0, -(y1 - y0), z1 - z0)); n = V3((0, -d.z, d.y)).normalized() * wide / 2
+    out = []
+    for s in (1, -1):
+        a, b = V3((s * (half + 0.0006), -y0, z0)), V3((s * (half + 0.0006), -y1, z1))
+        q = [a - n, b - n, b + n, a + n]
+        if (q[1] - q[0]).cross(q[2] - q[0]).x * s < 0:
+            q = q[::-1]
+        out.append(finish(q, [(0, 1, 2, 3)], "dark", B, 0, 0))
+    return out
+
+
+def port(half, y, z, long, high, side=-1):
+    """The opening cases leave by, on the right."""
+    return [C("dark", (0.003, long, high), y, z, x=side * (half + 0.0005), bevel=0.001), C("steel", (0.003, long * 0.8, high * 0.55), y - long * 0.06, z, x=side * (half + 0.0018), bevel=0.001)]
+
+
 def rifle():
     out = [P("dark", GRIP, 0.017, bevel=0.006), P("dark", GUARD, 0.006, bevel=0.001),
            P("steel", [(-0.115, 0.040), (-0.115, 0.098), (-0.080, 0.112), (0.170, 0.112), (0.190, 0.094), (0.190, 0.036), (0.030, 0.030)], 0.027),
@@ -35,6 +64,9 @@ def rifle():
     for i in range(4):
         out.append(C("dark", (0.0585, 0.012, 0.030), 0.230 + 0.036 * i, 0.070, bevel=0.002))
     out += [C("lamp", (0.0575, 0.075, 0.009), 0.060, 0.082, bevel=0.002), C("dark", (0.012, 0.010, 0.028), 0.405, 0.112, bevel=0.002)]
+    out += rail(-0.055, 0.005, 0.126) + rail(0.085, 0.235, 0.126) + pins(0.027, (-0.095, 0.060), (0.020, 0.052), (0.172, 0.050), (-0.060, 0.096)) + pins(0.028, (0.205, 0.088), (0.385, 0.086)) + pins(0.018, (-0.255, 0.060))
+    out += seam(0.027, -0.105, 0.074, 0.030, 0.074) + seam(0.027, 0.130, 0.036, 0.130, 0.108) + seam(0.018, -0.285, 0.010, -0.285, 0.085, 0.004) + port(0.027, 0.100, 0.096, 0.050, 0.014) + [C("dark", (0.030, 0.014, 0.008), -0.085, 0.104, x=0.022, bevel=0.002), T("steel", -0.215, -0.200, 0.040, 0.010, n=8)]
+    out += [C("dark", (0.0300, 0.006, 0.060), 0.108 + 0.014 * i, -0.040, bevel=0.001) for i in range(3)]
     return out, dict(muzzle=0.625, up=0.066, fore=(0.30, 0.018))
 
 
@@ -46,6 +78,7 @@ def shotgun():
            P("dark", [(0.215, -0.004), (0.205, 0.060), (0.380, 0.060), (0.370, -0.004)], 0.033, bevel=0.009), C("lamp", (0.0705, 0.055, 0.010), 0.055, 0.092, bevel=0.002), C("dark", (0.014, 0.22, 0.010), 0.045, 0.125, bevel=0.002)]
     for i in range(4):
         out += [C("dark", (0.0705, 0.010, 0.050), 0.235 + 0.036 * i, 0.028, bevel=0.002), T("accent", -0.055 + 0.032 * i, -0.029 + 0.032 * i, 0.062, 0.012, x=0.043, n=8)]
+    out += pins(0.034, (-0.085, 0.050), (0.020, 0.046), (0.150, 0.036), (-0.030, 0.104), (0.135, 0.104)) + pins(0.021, (-0.245, 0.030)) + seam(0.034, -0.100, 0.078, 0.020, 0.078) + seam(0.021, -0.268, -0.050, -0.272, 0.060, 0.004) + port(0.034, 0.110, 0.072, 0.060, 0.020)
     return out, dict(muzzle=0.530, up=0.096, fore=(0.295, -0.010))
 
 
@@ -61,6 +94,8 @@ def cannon():
     for i in range(6):
         a = i * math.pi / 3
         out.append(tube("steel", B, V3((math.cos(a) * 0.029, -0.29, 0.078 + math.sin(a) * 0.029)), V3((math.cos(a) * 0.029, -0.78, 0.078 + math.sin(a) * 0.029)), 0.0115, n=9, hollow=0.6))
+    out += pins(0.044, (-0.180, 0.060), (-0.180, 0.110), (0.060, 0.040), (0.215, 0.040), (0.215, 0.120), (0.060, 0.135)) + seam(0.044, -0.150, 0.140, -0.150, 0.034) + seam(0.044, 0.160, 0.146, 0.160, 0.022) + seam(0.044, -0.140, 0.085, 0.150, 0.085) + pins(0.024, (-0.290, 0.060))
+    out += [C("dark", (0.091, 0.010, 0.040), 0.172 + 0.016 * i, 0.055, bevel=0.001) for i in range(3)]
     return out, dict(muzzle=0.78, up=0.078, fore=(0.285, -0.030))
 
 
@@ -75,6 +110,8 @@ def sniper():
            C("lamp", (0.0510, 0.12, 0.007), 0.10, 0.074, bevel=0.0015), C("lamp", (0.0465, 0.10, 0.006), 0.35, 0.066, bevel=0.0015)]
     for s in (1, -1):               # folded bipod
         out.append(tube("dark", B, V3((0.012 * s, -0.47, 0.030)), V3((0.016 * s, -0.27, 0.022)), 0.006, n=7, bevel=0))
+    out += rail(-0.050, 0.185, 0.108, 0.020) + pins(0.024, (-0.070, 0.056), (0.018, 0.050), (0.190, 0.056)) + pins(0.022, (0.235, 0.050), (0.440, 0.050)) + pins(0.017, (-0.300, 0.050)) + seam(0.017, -0.316, -0.045, -0.318, 0.075, 0.004) + port(0.024, 0.060, 0.088, 0.060, 0.012)
+    out += [C("dark", (0.0445, 0.040, 0.008), 0.270 + 0.060 * i, 0.050, bevel=0.001) for i in range(3)] + [tube("steel", B, V3((-0.022, 0.030, 0.082)), V3((-0.055, 0.036, 0.070)), 0.005, n=7, bevel=0), tube("dark", B, V3((-0.050, 0.034, 0.072)), V3((-0.066, 0.038, 0.066)), 0.009, n=8, bevel=0.002)]
     return out, dict(muzzle=1.10, up=0.064, fore=(0.32, 0.020))
 
 

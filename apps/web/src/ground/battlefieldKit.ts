@@ -7,7 +7,10 @@ import { hot } from '../visuals';
 /** Metres to a tile. */
 export const T = 1.5;
 /** How high a roof is, in metres. */
-export const RISE = 1.9;
+export const RISE = 2.6;
+/** Ladders, in metres: how far the rungs are from the wall, half their width, the space between them (the last is level with the roof), and
+ *  how far the rails go on above it. */
+export const RUNGS = { out: 0.17, half: 0.29, count: 7, gap: RISE / 7, rail: 1.1 };
 export const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 export const mat = (color: number, rough = 0.8, metal = 0.1) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
 
@@ -45,8 +48,8 @@ export function boulder(into: THREE.Object3D, r: () => number, k: THREE.Material
   return b;
 }
 /** Flat where the battle is (`W` by `H` metres), rising further out by `rise`. */
-export function terrain(W: number, H: number, rise: (x: number, z: number, out: number) => number, k: THREE.Material) {
-  const size = 400, seg = 120, geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), pos = geo.attributes.position;
+export function terrain(W: number, H: number, rise: (x: number, z: number, out: number) => number, k: THREE.Material, seg = 120) {
+  const size = 400, geo = new THREE.PlaneGeometry(size, size, seg, seg).rotateX(-Math.PI / 2), pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
     pos.setY(i, rise(x, z, Math.max(0, Math.hypot(Math.max(0, Math.abs(x) - W / 2 - 5), Math.max(0, Math.abs(z) - H / 2 - 5)))));
@@ -65,12 +68,14 @@ export function merge(from: THREE.Object3D[], into: THREE.Object3D) {
       const m = c as THREE.Mesh;
       if (!m.isMesh) return;
       const k = m.material as THREE.Material, had = by.get(k) ?? { geos: [], cast: m.castShadow, receive: m.receiveShadow };
-      had.geos.push((m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld));
+      had.geos.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
       by.set(k, had); gone.push(m);
     });
   }
   for (const m of gone) { m.removeFromParent(); m.geometry.dispose(); }
   for (const [k, v] of by) {
+    // Either all of them share corners between triangles, or none do.
+    if (!v.geos.every((g) => g.index)) v.geos = v.geos.map((g) => (g.index ? g.toNonIndexed() : g));
     const m = new THREE.Mesh(mergeGeometries(v.geos), k);
     m.castShadow = v.cast; m.receiveShadow = v.receive; into.add(m);
     for (const g of v.geos) g.dispose();
@@ -111,14 +116,17 @@ export function deck(o: THREE.Object3D, w: number, d: number, k: { side: THREE.M
     if (k.light) part(0, RISE * 0.66, long * 0.7, 0.07, 0.05, k.light);
   }
 }
-/** Steps up to a roof, climbing the way `up` says. */
-export function stair(o: THREE.Object3D, w: number, d: number, up: number, k: { side: THREE.Material; tread: THREE.Material }) {
-  const along = up < 2, long = along ? w : d, wide = (along ? d : w) * 0.86, n = 8, way = up === 0 || up === 3 ? 1 : -1;
-  for (let i = 0; i < n; i++) {
-    const at = way * (-long / 2 + ((i + 0.5) * long) / n), h = (RISE * (i + 0.5)) / n, l = long / n;
-    box(o, along ? l : wide, h, along ? wide : l, along ? at : 0, h / 2, along ? 0 : at, k.side);
-    box(o, along ? l * 0.9 : wide * 1.04, 0.05, along ? wide * 1.04 : l * 0.9, along ? at : 0, h, along ? 0 : at, k.tread);
+/** The way each `up` leads: east, west, north, south. */
+export const TOWARD = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1)];
+/** A ladder up the wall of a roof, from the open tile at its foot. Its rails go on past the top and over the edge, to step off between them. */
+export function ladder(o: THREE.Object3D, up: number, k: { rail: THREE.Material; rung: THREE.Material }) {
+  const g = new THREE.Group(), z = T / 2 - RUNGS.out, { half, gap, count, rail } = RUNGS, top = RISE + rail;
+  g.rotation.y = Math.atan2(TOWARD[up].x, TOWARD[up].z); o.add(g);
+  for (const s of [-1, 1]) {
+    box(g, 0.06, top, 0.06, s * half, top / 2, z, k.rail); box(g, 0.06, 0.06, 0.52, s * half, top, z + 0.23, k.rail); box(g, 0.06, rail, 0.06, s * half, RISE + rail / 2, z + 0.46, k.rail);
+    for (const y of [0.5, RISE - 0.35]) box(g, 0.05, 0.05, RUNGS.out, s * half, y, z + RUNGS.out / 2, k.rail);
   }
+  for (let i = 1; i <= count; i++) add(g, new THREE.CylinderGeometry(0.024, 0.024, half * 2, 8).rotateZ(Math.PI / 2), k.rung, 0, i * gap, z);
 }
 /** Dresses a piece `w` by `d` metres; `p` and `m` say where it stands, for those that join their neighbours. */
 export type Dress = (o: THREE.Group, w: number, d: number, p: Piece, m: GroundMap) => void;
@@ -162,22 +170,28 @@ export function dressing(k: ReturnType<typeof materials>, r: () => number, cap: 
       const l = new THREE.PointLight(0x6fffd2, 14, 12, 1.8); l.position.y = 2; o.add(l);
     },
     roof(o, w, d) { deck(o, w, d, { side: wall, post: dark, top: dark, edge: trim, light: lamp }); cap(o, w * 0.7, d * 0.6, 0, RISE - 0.075); },
-    steps(o, w, d, p) { stair(o, w, d, p.up ?? 0, { side: dark, tread: trim }); },
+    ladder(o, _w, _d, p) { ladder(o, p.up ?? 0, { rail: trim, rung: white }); },
     pipes: block(0.9), ice: block(2.1), module: block(2.2), drift: block(0.85), tree: block(3), brush: block(2), ruin: block(2.1), rubble: block(0.8), log: block(0.8),
   };
 }
 
+/** `env` is what the place's own light comes from all round, and `film` how bright the picture is exposed: only a detailed place has them. */
+export interface Setting { sky: THREE.Group; fog: THREE.Fog; sun: THREE.DirectionalLight; fill: THREE.HemisphereLight; env?: THREE.Scene; film?: number }
 /** One kind of place: its ground, how its cover looks, what lies around it, and its sky and light. */
 export interface Place {
   /** The land under and around the field. A place with none (out in space) builds its own deck in `scenery`. */
-  ground?: () => THREE.Material;
+  ground?: (m: GroundMap) => THREE.Material;
+  /** How finely the land is divided. */
+  seg?: number;
   rise?: (x: number, z: number, out: number) => number;
   dress: (r: () => number) => Dressing;
   floor: () => THREE.Material;
+  /** Lays a floor itself, `w` by `d` metres around `x`, `z`. */
+  pave?: (into: THREE.Group, w: number, d: number, x: number, z: number) => void;
   /** Things that stand still, off the field or too small to matter. `W` and `H` are the field's size in metres. */
   scenery: (g: THREE.Group, r: () => number, W: number, H: number, m: GroundMap) => void;
   /** Weather and light effects, which move by themselves. */
   weather?: (W: number, H: number, m: GroundMap) => THREE.Object3D;
   edge: number;
-  setting: () => { sky: THREE.Group; fog: THREE.Fog; sun: THREE.DirectionalLight; fill: THREE.HemisphereLight };
+  setting: () => Setting;
 }

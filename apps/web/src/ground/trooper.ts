@@ -11,6 +11,8 @@ export type Pose = 'ready' | 'aim' | 'kneel' | 'down';
 /** What a soldier hides behind: how high (0 nothing, 1 low, 2 high), which shoulder is to it, and whether they are right down. The
  *  cover is straight ahead of the trooper (+z); `l` looks along it to their right. */
 export interface Hiding { cover: number; shoulder: 'l' | 'r'; tight: boolean }
+/** A ladder being climbed: the ground under its rungs, the way to the wall, half its width, the space between rungs, and how many there are. */
+export interface Climb { at: THREE.Vector3; way: THREE.Vector3; half: number; gap: number; count: number }
 /** Single actions. The first three take the whole body; the rest only the arms, over whatever stance they are in. */
 export type Deed = 'treat' | 'plant' | 'lift' | 'reload' | 'signal' | 'alert' | 'heal' | 'heal_self' | 'draw';
 
@@ -38,6 +40,8 @@ export class Trooper extends THREE.Group {
   low = false;
   /** Set to keep firing: wide and leaning into it. */
   braced = false;
+  /** On a ladder: hands and feet go from rung to rung as the body is moved up or down it, and the gun is on the back. */
+  ladder: Climb | null = null;
   private speed = 0;
   private dead = false;
   private shot = '';
@@ -99,6 +103,7 @@ export class Trooper extends THREE.Group {
     if (this.carried) return this.folded ? 'carried_low' : 'carried';
     if (this.shot) return this.shot;
     if (this.pose === 'down') return this.dead ? 'dead' : 'wounded';
+    if (this.ladder) return 'idle';
     if (this.laden) return this.speed > 0 ? 'carry_run' : h.cover === 1 || h.tight ? 'carry_low' : 'carry';
     if (this.speed > 0) return 'run';
     if (this.pose === 'aim') {
@@ -132,7 +137,7 @@ export class Trooper extends THREE.Group {
 }
 
 /** Bones moved by hand after the clips have been played, put back before the next frame's. */
-const MOVED = ['spine_01', 'spine_02', 'spine_03', 'neck_01', 'head', 'gun', ...['clavicle', 'upperarm', 'lowerarm', 'hand', 'pad', 'elbow', 'thigh', 'calf', 'foot', 'knee'].flatMap((b) => [`${b}_l`, `${b}_r`])];
+const MOVED = ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01', 'head', 'gun', ...['clavicle', 'upperarm', 'lowerarm', 'hand', 'pad', 'elbow', 'thigh', 'calf', 'foot', 'knee'].flatMap((b) => [`${b}_l`, `${b}_r`])];
 const ARMS = /^(clavicle|upperarm|lowerarm|hand|gun|pad|elbow)/;
 interface Track { bone: THREE.Object3D; move: boolean; add: boolean; first: THREE.Quaternion; at: { evaluate(t: number): ArrayLike<number> } }
 interface Overlay { name: string; tracks: Track[]; t: number; back: boolean; length: number; rate: number; w: number; prop: Prop | null; to: THREE.Vector3 | null; off: [number, number]; marks: Record<string, number>; swap: GunKind | null }
@@ -181,6 +186,10 @@ class Body {
   private fading: Overlay | null = null;
   private saved: { b: THREE.Object3D; q: THREE.Quaternion }[];
   private gunAt = V();
+  /** The ladder they are on or have just left, how firmly they hold it, and whether the gun is on the back for it. */
+  private rungs: Climb | null = null;
+  private grasp = 0;
+  private slung = false;
   private feet: Foot[] = (['l', 'r'] as const).map((side) => ({ side, down: false, p: V(), q: Q(), want: V(), turn: Q(), gap: 0, from: V(), to: V(), land: V(), t: 1, time: 0.2, high: 0 }));
   constructor(private t: Trooper) {
     const { l, model } = this, woman = t.female ? 0.965 : 1;
@@ -191,19 +200,17 @@ class Body {
     const root = new THREE.Group();
     root.scale.setScalar(woman);
     root.add(model);
-    for (const { finish, geo } of outfit(l, t.type, t.side, t.female)) {
-      const m = new THREE.SkinnedMesh(geo, l.finish[finish]);
+    const skin = (geo: THREE.BufferGeometry, mat: THREE.Material, order: number) => {
+      const m = new THREE.SkinnedMesh(geo, mat);
       m.bind(this.skeleton, new THREE.Matrix4());
-      m.castShadow = finish !== 'lamp'; m.receiveShadow = true;
       // Clips move them up to a metre from where they stand; the bounds of the standing pose are not enough.
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2);
-      m.renderOrder = 2;
-      root.add(m);
-      if (finish === 'lamp') continue;
-      const g = new THREE.SkinnedMesh(geo, ghost(t.side));
-      g.bind(this.skeleton, new THREE.Matrix4()); g.boundingSphere = m.boundingSphere; g.renderOrder = 1;
-      this.ghosts.push(g); root.add(g);
-    }
+      m.renderOrder = order; root.add(m);
+      return m;
+    };
+    const { parts, all } = outfit(l, t.type, t.side, t.female);
+    for (const { finish, geo, mat } of parts) { const m = skin(geo, mat, 2); m.castShadow = finish !== 'lamp'; m.receiveShadow = true; }
+    this.ghosts.push(skin(all, ghost(t.side), 1));
     this.gun.applyMatrix4(holder(l.inverses[l.bones.indexOf('gun')]));
     this.bones.get('gun')!.add(this.gun);
     // Flat across the back, muzzle up behind the right shoulder.
@@ -233,7 +240,7 @@ class Body {
   }
   private fill(g: THREE.Group, kind: GunKind | Prop) {
     g.clear();
-    for (const { finish, geo } of gunParts(this.l, kind, this.t.type, this.t.side)) { const m = new THREE.Mesh(geo, this.l.finish[finish]); m.castShadow = finish !== 'lamp'; m.renderOrder = 2; g.add(m); }
+    for (const { finish, geo, mat } of gunParts(this.l, kind, this.t.type, this.t.side)) { const m = new THREE.Mesh(geo, mat); m.castShadow = finish !== 'lamp'; m.renderOrder = 2; g.add(m); }
   }
   /** This gun in the hands; their own goes on the back if it is another. */
   private arm(kind: GunKind) {
@@ -345,13 +352,77 @@ class Body {
     if (this.over) free = Math.max(free, this.lay(this.over, dt)); else if (this.withProp) this.handle(dt); else this.put(null);
     // The gun keeps to the hand unless it is over a comrade's shoulder.
     this.back.visible = true;
-    if (clip === 'carried' || clip === 'carried_low') this.gun.visible = false; else if (!this.over?.swap) this.gun.visible = true;
+    // Back in the hands only once they have let go.
+    this.sling(!!this.t.ladder || this.grasp > 0.35);
+    if (clip === 'carried' || clip === 'carried_low' || this.slung) this.gun.visible = false; else if (!this.over?.swap) this.gun.visible = true;
     this.carryOver(dt);
     this.t.updateWorldMatrix(true, true);
-    if (free < 0.99) this.reach(1 - free);
+    if (free < 0.99 && !this.slung) this.reach(1 - free);
     if (this.over?.to) this.touch(this.over);
-    this.walk(dt, FOOTLOOSE.has(clip));
+    if (this.t.ladder) this.rungs = this.t.ladder;
+    this.grasp = THREE.MathUtils.clamp(this.grasp + (this.t.ladder ? dt : -dt) / 0.22, 0, 1);
+    this.walk(dt, FOOTLOOSE.has(clip) || this.grasp > 0);
+    if (this.grasp > 0) this.climb(this.rungs!, ease(this.grasp)); else this.rungs = null;
   }
+  /** The gun to the back to climb, and into the hands again after. */
+  private sling(on: boolean) {
+    if (on === this.slung) return;
+    const own = CLASSES[this.t.type].weapon.kind;
+    if (on) { this.drop(); this.arm(own); this.wants = own; this.pass(this.gun, this.back, () => { this.fill(this.back, own); this.back.add(this.gunKit); }); }
+    else this.pass(this.back, this.gun, () => { this.back.clear(); this.gun.add(this.gunKit); });
+    this.slung = on;
+  }
+  /**
+   * Hands and feet on the rungs, `k` of the way from where the clip has them. Everything follows from how high the body is, so it is the
+   * same going down. Each hand moves with the foot across from it, two rungs at a time, and holds still in between.
+   */
+  private climb(l: Climb, k: number) {
+    const { grip, hold, gun } = this.l, { way, gap } = l, y = this.t.position.y - l.at.y, UP = new THREE.Vector3(0, 1, 0), left = UP.clone().cross(way), beat = y / (2 * gap), roof = l.count * gap;
+    /** Where a limb is: the height it is at, and how far through a move to the next. */
+    const step = (p: number, rung: number) => { const n = Math.floor(p), f = Math.min(1, (p - n) / 0.44), at = (i: number) => (2 * i + rung) * gap; return { from: at(n - 1), to: at(n), f: ease(f), lift: Math.sin(f * Math.PI) }; };
+    // Square to the ladder, where they otherwise stand with one shoulder forward.
+    for (const [b, share] of [['pelvis', 1], ['spine_01', 0.5], ['spine_02', 1]] as const) {
+      const ahead = new THREE.Vector3(0, 0, 1).applyQuaternion(this.turned(b === 'pelvis' ? b : 'spine_03'));
+      this.tip(this.bones.get(b)!, Q().setFromAxisAngle(UP, Math.atan2(ahead.dot(left), ahead.dot(way)) * -share * k));
+    }
+    // The chest leans in, rocks to the side that bears the weight, and the head looks where they are going.
+    const sway = Math.sin(beat * Math.PI * 2);
+    for (const [b, tip, roll] of [['spine_01', 0.07, 0.035], ['spine_02', 0.05, 0.035], ['spine_03', 0.02, 0.02], ['neck_01', -0.14, -0.04], ['head', -0.16, -0.04]] as const) this.tip(this.bones.get(b)!, Q().setFromAxisAngle(left, tip * k).multiply(Q().setFromAxisAngle(way, roll * sway * k)));
+    this.t.updateWorldMatrix(true, true);
+    for (const s of ['l', 'r'] as const) {
+      const out = s === 'l' ? 1 : -1, off = s === 'l' ? 0 : 0.5;
+      const h = step(beat - 0.3 + off, s === 'l' ? 6 : 5), own = s === 'l' ? grip : hold, hand = this.bones.get(`hand_${s}`)!;
+      // As on a gun, turned so that the barrel lies along the rung: fingers over it, thumbs inward. Past the last rung there are the rails.
+      const high = THREE.MathUtils.lerp(Math.min(h.from, roof + 1), Math.min(h.to, roof + 1), h.f), rail = THREE.MathUtils.smoothstep(high, roof, roof + gap * 0.6);
+      const axes = s === 'l' ? new THREE.Matrix4().makeBasis(UP.clone().negate(), way, left.clone().negate()) : new THREE.Matrix4().makeBasis(way, left, UP);
+      const turn = Q().setFromAxisAngle(way, rail * out * Math.PI / 2).multiply(Q().setFromRotationMatrix(axes)), bar = s === 'l' ? gun.rifle.fore : V();
+      const to = l.at.clone().addScaledVector(left, out * THREE.MathUtils.lerp(l.half * 0.72, l.half, rail)).addScaledVector(way, -0.07 * h.lift).setY(l.at.y + high).add(own.at.clone().sub(bar).applyQuaternion(turn));
+      const was = V().setFromMatrixPosition(hand.matrixWorld);
+      this.limb(`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, was.lerp(to, k), hand.getWorldQuaternion(Q()).slerp(turn.multiply(own.turn), k), left.clone().multiplyScalar(out * 0.7).addScaledVector(UP, -1).addScaledVector(way, -0.2), k);
+      this.part(`pad_${s}`, `clavicle_${s}`, `upperarm_${s}`, 0.62); this.part(`elbow_${s}`, `upperarm_${s}`, `lowerarm_${s}`, 0.5);
+    }
+    for (const s of ['l', 'r'] as const) {
+      const out = s === 'l' ? 1 : -1, f = step(beat + 0.28 * Math.min(1, y / gap) + (s === 'r' ? 0 : 0.5), s === 'r' ? 2 : 1), foot = this.bones.get(`foot_${s}`)!, was = V().setFromMatrixPosition(foot.matrixWorld), sole = was.y - this.t.position.y;
+      const high = THREE.MathUtils.lerp(THREE.MathUtils.clamp(f.from, 0, roof), THREE.MathUtils.clamp(f.to, 0, roof), f.f), on = Math.min(1, high / gap);
+      // The ball of the foot on the rung, or flat on the ground before the first one.
+      const to = l.at.clone().addScaledVector(left, out * 0.13).addScaledVector(way, -0.15 - 0.1 * (1 - on) - 0.09 * f.lift).setY(l.at.y + high + sole + 0.02 * on);
+      const turn = Q().setFromAxisAngle(left, 0.16 * on - 0.25 * f.lift * on).multiply(foot.getWorldQuaternion(Q()));
+      this.limb(`thigh_${s}`, `calf_${s}`, `foot_${s}`, was.lerp(to, k), foot.getWorldQuaternion(Q()).slerp(turn, k), way.clone().addScaledVector(left, out * 0.55), k);
+      this.part(`knee_${s}`, `thigh_${s}`, `calf_${s}`, 0.5);
+    }
+  }
+  /** Armour over a joint turns part of the way from the bone above it to the one below, as in the clips. */
+  private part(joint: string, above: string, below: string, k: number) {
+    const b = this.bones.get(joint)!;
+    b.quaternion.copy(b.parent!.getWorldQuaternion(Q()).invert().multiply(this.turned(above).slerp(this.turned(below), k)).multiply(this.unrest(joint).invert()));
+    b.updateMatrixWorld(true);
+  }
+  /** Undoes how a bone lies in the standing pose. */
+  private unrest(b: string) { return Q().setFromRotationMatrix(new THREE.Matrix4().extractRotation(this.l.inverses[this.l.bones.indexOf(b)])); }
+  /** How far a bone is turned, in the world, from the standing pose facing +z. */
+  private turned(b: string) { return this.bones.get(b)!.getWorldQuaternion(Q()).multiply(this.unrest(b)); }
+  /** Turn a bone, and all that hangs on it, by a turn given in the world. */
+  private tip(b: THREE.Object3D, by: THREE.Quaternion) { const p = b.parent!.getWorldQuaternion(Q()), w = b.getWorldQuaternion(Q()); b.quaternion.copy(p.invert().multiply(by).multiply(w)); b.updateWorldMatrix(false, true); }
   /** Lay an overlay on the pose: the arms as in the clip, the back and head turned by as much as they turn in it. Returns how free the
    *  left hand is. */
   private lay(o: Overlay, dt: number) {
@@ -398,14 +469,16 @@ class Body {
     const ha = this.bones.get('hand_l')!, H = V().setFromMatrixPosition(ha.matrixWorld), tip = this.palm.localToWorld(new THREE.Vector3(0, 0.03, 0.135)), want = H.clone().add(o.to!.clone().sub(tip).multiplyScalar(w));
     this.limb('upperarm_l', 'lowerarm_l', 'hand_l', want, ha.getWorldQuaternion(Q()));
   }
-  /** Bend two bones so that the end of the second is at `want`, turned as given. The middle joint keeps to its side. */
-  private limb(a: string, b: string, c: string, want: THREE.Vector3, turn: THREE.Quaternion) {
+  /** Bend two bones so that the end of the second is at `want`, turned as given. The middle joint keeps to its side, or goes
+   *  `k` of the way to `pole`. */
+  private limb(a: string, b: string, c: string, want: THREE.Vector3, turn: THREE.Quaternion, pole?: THREE.Vector3, k = 1) {
     const up = this.bones.get(a)!, lo = this.bones.get(b)!, ha = this.bones.get(c)!;
     const S = V().setFromMatrixPosition(up.matrixWorld), E = V().setFromMatrixPosition(lo.matrixWorld), H = V().setFromMatrixPosition(ha.matrixWorld);
     const A = S.distanceTo(E), B = E.distanceTo(H), to = want.clone().sub(S), d = Math.min(to.length(), (A + B) * 0.998);
     to.normalize();
     const along = (A * A - B * B + d * d) / (2 * d), off = Math.sqrt(Math.max(0, A * A - along * along)), side = E.clone().sub(S);
     side.addScaledVector(to, -side.dot(to)).normalize();
+    if (pole) { const p = pole.clone().addScaledVector(to, -pole.dot(to)).normalize(); side.lerp(p, k).normalize(); }
     const elbow = S.clone().addScaledVector(to, along).addScaledVector(side, off), end = S.clone().addScaledVector(to, d);
     aim(up, E.sub(S), elbow.clone().sub(S));
     aim(lo, V().setFromMatrixPosition(ha.matrixWorld).sub(V().setFromMatrixPosition(lo.matrixWorld)), end.sub(elbow));
