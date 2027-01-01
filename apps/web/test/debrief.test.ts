@@ -23,6 +23,26 @@ describe('what a battle brought', () => {
     expect(res.gains[0]).toMatchObject({ kind: 'alarm', go: { place: 'map', at: a.prison!.at } });
     expect(res.gains.some((g) => g.kind === 'part' && g.go?.place === 'shipyard')).toBe(true);
   });
+  it('says so when the officer is shot down, who flies on without the med bay', () => {
+    const w = start(), ids = W.suggestCrew(w, 'sabotage').pilots, i = ids.findIndex((id) => w.pilots.find((p) => p.id === id)!.officer);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const { res } = fly(w, 'sabotage', 'depot', true, ids.map((_, k) => (k === i ? 'rescued' : 'home')));
+    expect(res.fighters[i]).toMatchObject({ fate: 'down', note: 'Shot down' });
+    expect(res.tally.some((t) => t.text === 'Nobody hurt')).toBe(false);
+  });
+  it('calls the officer by name in the report, not by the callsign they flew under', () => {
+    const w = start(), o = w.pilots.find((p) => p.officer)!;
+    const a = W.afterMission(w, 'depot', 'sabotage', { won: false, losses: 1, report: [{ pilotId: o.id, name: 'Cadet', outcome: 'captured', rounds: 3, of: 3, kills: 0, xp: 0 }] });
+    expect(a.log.some((l) => l.text.startsWith(`${o.name} captured`))).toBe(true);
+    expect(a.log.some((l) => l.text.includes('Cadet'))).toBe(false);
+  });
+  it('and when they lead a squadron that is lost', () => {
+    const w = start(), f = W.fleetFight(w, 'depot'), i = f.mine.leaders.findIndex((id) => w.pilots.find((p) => p.id === id)?.officer);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const r = { won: true, drew: false, withdrew: false, mine: f.mine.ships.map(() => ({ lost: false, damage: 0 })), mySquadrons: f.mine.squadrons.map((_, k) => k === i), theirs: f.enemy.ships.map(() => true), theirSquadrons: f.enemy.squadrons.map(() => true) };
+    const x = results(w, W.afterFleet(w, f, r), { kind: 'fleet', f, r });
+    expect(x.fighters.find((p) => p.key === `p:${f.mine.leaders[i]}`)).toMatchObject({ fate: 'down', note: 'Shot down' });
+  });
   it('leads whoever can train to their own page', () => {
     const { res, ids } = fly(start(), 'strike', 'depot', true, [], 20);
     const learn = res.gains.filter((g) => g.kind === 'learn');

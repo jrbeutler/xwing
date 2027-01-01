@@ -581,7 +581,8 @@ export const missionResult = (s: GameState): MissionResult => {
 function debrief(w: War, id: SystemId, r: MissionResult) {
   if (!r.report) return;
   w.pilots = applyReport(w.pilots, r.report, w.turn);
-  const names = (o: PilotReport['outcome']) => listed(r.report!.filter((x) => x.outcome === o).map((x) => x.name));
+  // By their own names: in a played mission the officer's fighter goes by the player's callsign.
+  const names = (o: PilotReport['outcome']) => listed(r.report!.filter((x) => x.outcome === o).map((x) => w.pilots.find((p) => p.id === x.pilotId)?.name ?? x.name));
   if (names('rescued')) note(w, `The medic brought ${names('rescued')} home.`, true);
   if (names('lost')) note(w, `${names('lost')} did not come back.`, false);
   if (names('captured')) {
