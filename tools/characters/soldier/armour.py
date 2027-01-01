@@ -1,10 +1,11 @@
 """The soldiers' armour: what every soldier of a side wears, and a kit for each class. Pieces are built on the left and
-mirrored. Materials: suit, armour (side colour), accent (class colour), dark, steel, lamp, visor, white, cross."""
+mirrored. Materials: suit, armour (side colour), accent (class colour), sash (the same in cloth), dark, web (webbing and packs), steel, lamp, visor, white, cross."""
 import math
 
 import numpy as np
 from mathutils import Matrix, Vector
 
+import detail
 from geo import D, Limb, bone_bvh, box, call, hose, lerp, mirrored, surface, tube
 
 V3 = Vector
@@ -23,7 +24,7 @@ def step(x, a, b):
 
 class Wearer:
     def __init__(self, V, F, groups, rig, hands, head):
-        h, self.rig, self.V, self.head = rig.head, rig, V, head
+        h, self.rig, self.V, self.head, self.F, self.groups = rig.head, rig, V, head, F, groups
         torso = ["pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r"]
         bv = lambda names, least=0.5: bone_bvh(V, F, groups, names, least)
         self.pel, self.neck, self.sh, self.el, self.wr = h("pelvis"), h("neck_01"), h("upperarm_l"), h("lowerarm_l"), h("hand_l")
@@ -54,9 +55,9 @@ def limbs(w):
     # Thigh: a shaped guard on the outer front, with a raised panel.
     one += [th.plate("armour", "thigh_l", (lambda u: 0.27 - 0.09 * u, lambda u: 0.80 - 0.07 * abs(u - 0.4)), (-42, 104), off=0.005, thick=0.013, bulge=lambda u, v: 0.008 * tent(u, 0.55), nu=9, nv=6),
             th.plate("armour", "thigh_l", (lambda u: 0.36 - 0.05 * u, 0.68), (-14, 62), off=0.021, thick=0.009, nu=6, nv=4),
-            w.on(th, 0.5, 88, 0.012, "dark", "thigh_l", (0.075, 0.11, 0.035), bevel=0.008), w.on(th, 0.46, 88, 0.046, "dark", "thigh_l", (0.079, 0.045, 0.008), bevel=0.003)]
+            w.on(th, 0.5, 88, 0.012, "web", "thigh_l", (0.075, 0.11, 0.035), bevel=0.008), w.on(th, 0.46, 88, 0.046, "web", "thigh_l", (0.079, 0.045, 0.008), bevel=0.003)]
     for t in (0.33, 0.72):
-        one.append(th.plate("dark", "thigh_l", (t, t + 0.05), (-178, 178), off=0.001, thick=0.005, nu=20, nv=1, bevel=0.002))
+        one.append(th.plate("web", "thigh_l", (t, t + 0.05), (-178, 178), off=0.001, thick=0.005, nu=20, nv=1, bevel=0.002))
     # Knee cap, on a joint that turns half as far as the knee.
     kc = w.kn + V3((0, 0.012, 0.0))
     R = lambda b: 0.068 + 0.012 * math.cos(D(b))
@@ -111,23 +112,25 @@ def limbs(w):
     M = Matrix((side, h["d"], side.cross(h["d"]))).transposed()
     if M.col[2].dot(h["n"]) > 0:
         M = Matrix((-side, h["d"], (-side).cross(h["d"]))).transposed()
-    back = h["wrist"] + h["d"] * 0.055 - h["n"] * 0.026
-    one.append(box("armour", "hand_l", (0.066, 0.062, 0.012), back, M, taper=(0.8, 0.8), bevel=0.004))
+    back = h["wrist"] + h["d"] * 0.050 - h["n"] * 0.021
+    one.append(box("armour", "hand_l", (0.062, 0.058, 0.014), back, M, taper=(0.72, 0.72), bevel=0.004))
     elbow = w.el + (w.el - (w.sh + w.wr) / 2).normalized() * 0.010
     er = (w.el - (w.sh + w.wr) / 2).normalized()
     ex = (w.wr - w.sh).normalized(); ex = (ex - er * ex.dot(er)).normalized(); ey = er.cross(ex)
     one.append(surface(lambda u, v: elbow + ex * 0.056 * (u * 2 - 1) + ey * 0.044 * (v * 2 - 1) + er * (0.022 - 0.030 * ((u * 2 - 1) ** 2 + (v * 2 - 1) ** 2) * 0.75), lin(5), lin(5), "armour", "elbow_l", 0.010, out=elbow - er * 0.2))
     # Straps round the upper arm.
-    one.append(ua.plate("dark", "upperarm_l", (0.80, 0.86), (-178, 178), off=0.001, thick=0.005, nu=16, nv=1, bevel=0.002))
+    one.append(ua.plate("web", "upperarm_l", (0.80, 0.86), (-178, 178), off=0.001, thick=0.005, nu=16, nv=1, bevel=0.002))
+    one += detail.limb_bits(w, one)
     out = one + mirrored(one)
     # Belt, buckle and pouches.
     b0, b1 = w.tz(w.pel.z + 0.075), w.tz(w.pel.z + 0.025)
     tr = w.torso
-    out.append(tr.plate("dark", "pelvis", (b0, b1), (-180, 180), off=0.004, thick=0.010, nu=34, nv=1, bevel=0.003))
+    out.append(tr.plate("web", "pelvis", (b0, b1), (-180, 180), off=0.004, thick=0.010, nu=34, nv=1, bevel=0.003))
     out.append(w.on(tr, (b0 + b1) / 2, 0, 0.012, "steel", "pelvis", (0.070, 0.050, 0.014), bevel=0.005))
     for ang, sx in ((34, 0.058), (62, 0.058), (-34, 0.058), (-62, 0.058), (118, 0.07), (-118, 0.07)):
-        out.append(w.on(tr, b1 + 0.02, ang, 0.012, "dark", "pelvis", (sx, 0.085, 0.036), taper=(0.92, 0.94), bevel=0.007))
-        out.append(w.on(tr, b1 - 0.035, ang, 0.044, "dark", "pelvis", (sx + 0.004, 0.036, 0.010), bevel=0.003))
+        out.append(w.on(tr, b1 + 0.02, ang, 0.012, "web", "pelvis", (sx, 0.085, 0.036), taper=(0.92, 0.94), bevel=0.007))
+        out.append(w.on(tr, b1 - 0.035, ang, 0.044, "web", "pelvis", (sx + 0.004, 0.036, 0.010), bevel=0.003))
+    out += detail.pouch_bits(w, out, (34, 62, -34, -62, 118, -118), b1)
     # Groin and seat guards, short enough to crouch in.
     g0 = w.tz(w.pel.z + 0.03)
     out.append(tr.plate("armour", "pelvis", (g0, lambda u: w.tz(w.pel.z - 0.02 - 0.055 * tent(u, 0.6))), (-20, 20), off=0.006, thick=0.012, nu=6, nv=3))
@@ -169,7 +172,7 @@ def torso(w, side):
     out.append(tr.plate("dark", "spine_01", (z(-0.24), z(-0.325)), (130, 230), off=0.006, thick=0.013, nu=9, nv=2))
     # Straps over the shoulders and under the arms.
     for s in (1, -1):
-        out.append(tr.plate("dark", "spine_03", (z(-0.115), z(-0.165)), (64 * s, 124 * s), off=0.004, thick=0.010, nu=8, nv=1, bevel=0.003))
+        out.append(tr.plate("web", "spine_03", (z(-0.115), z(-0.165)), (64 * s, 124 * s), off=0.004, thick=0.010, nu=8, nv=1, bevel=0.003))
         x, sh = 0.092 * s, w.sh
         fy, by = tr.at(z(-0.03), 40 * s, 0.018), tr.at(z(-0.02), 146 * s, 0.018)
         top = V3((x * 1.05, 0.02, sh.z + 0.072))
@@ -186,7 +189,7 @@ def torso(w, side):
         lift = 0.050 + 0.030 * math.cos(D(a) * 0.5) ** 2
         return c + V3((math.sin(D(a)) * r, math.cos(D(a)) * r * 1.02, v * lift - 0.028 * (1 - math.cos(D(a))) * 0.5))
     out.append(surface(collar, [i / 18 for i in range(19)], [0, 0.5, 1], "armour" if side == "p2" else "dark", "spine_03", 0.012, out=c))
-    return out
+    return out + detail.chest_bits(w, out, side)
 
 
 def _spline(P, u):
@@ -273,7 +276,7 @@ def helmet(w, side):
             out.append(hose("dark", "head", [p + d * 0.0, p + V3((0.040 * s, 0.05, -0.012)), H.at(118 * s, -0.10, 0.030)], 0.009, n=7, steps=8))
     # Seal round the neck.
     out.append(surface(lambda u, v: H.at(u * 360, lerp(-0.098, -0.125, v), lerp(-0.004, -0.022, v)), [i / 24 for i in range(24)], [0, 1], "dark", "head", 0.012, 0.003, wrap=True, out=H.c))
-    return out, H
+    return out + detail.helm_bits(H, out, side), H
 
 
 def _crown(H, v, x, off):
@@ -324,7 +327,7 @@ def pauldron(w, mat, size=1.0, layers=2, flare=0.0, trim=None, blade=0.0, square
     return out
 
 
-def pack(w, size, up=-0.10, mat="dark", bevel=0.014, off=0.026):
+def pack(w, size, up=-0.10, mat="web", bevel=0.014, off=0.026):
     """A box on the back; returns it with its centre and depth."""
     p = w.torso.at(w.tz(w.sh.z + up), 180, off)
     at = V3((0, p.y + size[1] / 2, p.z))
@@ -372,7 +375,7 @@ def kits(w, helms):
     pad = pauldron(w, "accent", 0.90, 1)
     sz = (0.19, 0.075, 0.27)
     b, at = pack(w, sz, -0.115)
-    q = pad + mirrored(pad) + [b, tube("accent", S, at + V3((-0.135, 0.02, -0.165)), at + V3((0.135, 0.02, -0.165)), 0.048, n=16, bevel=0.008)]
+    q = pad + mirrored(pad) + [b, tube("sash", S, at + V3((-0.135, 0.02, -0.165)), at + V3((0.135, 0.02, -0.165)), 0.048, n=16, bevel=0.008)]
     for x in (-0.085, 0.085):
         q.append(tube("dark", S, at + V3((x - 0.012, 0.02, -0.165)), at + V3((x + 0.012, 0.02, -0.165)), 0.051, n=16))
     an = at + V3((0.075, 0.02, 0.10))
@@ -382,19 +385,19 @@ def kits(w, helms):
     q += [tube("dark", "head", e - ed * 0.012, e + ed * 0.052, 0.025, 0.021, n=14, bevel=0.003), tube("lamp", "head", e + ed * 0.050, e + ed * 0.055, 0.015, n=12), box("dark", "head", (0.018, 0.085, 0.020), H1.at(-76, 0.024, 0.016), Matrix.Rotation(D(20), 3, "Z"), bevel=0.004)]
     # Nape cloth: the scarf that marks a marksman.
     nc = w.neck + V3((0, 0.004, -0.028))
-    q.append(surface(lambda u, v: nc + V3((math.sin(u * 6.283) * (0.120 + 0.018 * math.sin(v * 3.14) + 0.006 * math.sin(u * 25)), -math.cos(u * 6.283) * (0.118 + 0.022 * math.sin(v * 3.14)) - 0.004, lerp(-0.040, 0.030, v) + 0.012 * math.cos(u * 6.283) - 0.022 * (1 + math.cos(u * 6.283)) * (1 - v))), [i / 24 for i in range(24)], [0, 0.25, 0.5, 0.75, 1], "accent", S, 0.008, 0.003, wrap=True, out=nc))
+    q.append(surface(lambda u, v: nc + V3((math.sin(u * 6.283) * (0.120 + 0.018 * math.sin(v * 3.14) + 0.006 * math.sin(u * 25)), -math.cos(u * 6.283) * (0.118 + 0.022 * math.sin(v * 3.14)) - 0.004, lerp(-0.040, 0.030, v) + 0.012 * math.cos(u * 6.283) - 0.022 * (1 + math.cos(u * 6.283)) * (1 - v))), [i / 24 for i in range(24)], [0, 0.25, 0.5, 0.75, 1], "sash", S, 0.008, 0.003, wrap=True, out=nc))
     hl = w.thigh
     q += [o for o in flip([w.on(hl, 0.40, 96, 0.050, "dark", "thigh_l", (0.050, 0.17, 0.030), bevel=0.008), w.on(hl, 0.26, 100, 0.055, "steel", "thigh_l", (0.034, 0.07, 0.022), bevel=0.006)])]
     k["sharpshooter"] = q
     # Medic: white shoulders with crosses, a big white field pack with rolled dressings, a lamp by the visor.
     pad = pauldron(w, "accent", 1.04, 2)
     sz = (0.31, 0.135, 0.31)
-    b, at = pack(w, sz, -0.115, "accent", 0.022)
+    b, at = pack(w, sz, -0.115, "sash", 0.022)
     m = pad + mirrored(pad) + [b]
     yb = yback(at, sz)
     m += [box("cross", S, (0.130, 0.012, 0.040), V3((0, yb + 0.004, at.z + 0.03)), bevel=0.003), box("cross", S, (0.040, 0.012, 0.130), V3((0, yb + 0.0045, at.z + 0.03)), bevel=0.003)]
     for s in (1, -1):
-        m += [box("dark", S, (0.026, 0.142, 0.318), at + V3((0.105 * s, 0.002, 0)), bevel=0.006), box("dark", S, (0.055, 0.10, 0.17), at + V3((0.180 * s, 0, -0.045)), bevel=0.012), tube("steel", S, at + V3((0.180 * s, 0.01, 0.04)), at + V3((0.180 * s, 0.01, 0.115)), 0.022, n=12, bevel=0.005)]
+        m += [box("dark", S, (0.026, 0.142, 0.318), at + V3((0.105 * s, 0.002, 0)), bevel=0.006), box("web", S, (0.055, 0.10, 0.17), at + V3((0.180 * s, 0, -0.045)), bevel=0.012), tube("steel", S, at + V3((0.180 * s, 0.01, 0.04)), at + V3((0.180 * s, 0.01, 0.115)), 0.022, n=12, bevel=0.005)]
     m += [tube("armour", S, at + V3((-0.14, 0.0, 0.195)), at + V3((0.14, 0.0, 0.195)), 0.043, n=16, bevel=0.008)]
     for s, nm in ((1, "l"), (-1, "r")):
         c = w.sh + V3((0.004, 0.006, -0.012)); o = V3((0.80, 0, 0.60)).normalized()
@@ -403,7 +406,7 @@ def kits(w, helms):
         p = c + o * 0.119
         m += [box("cross", f"pad_{nm}", (0.060, 0.019, 0.008), p, R, bevel=0.002), box("cross", f"pad_{nm}", (0.019, 0.060, 0.0085), p, R, bevel=0.002)]
     m += [box("dark", "head", (0.030, 0.050, 0.034), H1.at(82, 0.055, 0.018), Matrix.Rotation(D(-10), 3, "Z"), bevel=0.006), tube("lamp", "head", H1.at(76, 0.055, 0.016) + V3((0.004, -0.012, 0)), H1.at(76, 0.055, 0.016) + V3((0.004, -0.020, 0)), 0.012, n=10),
-          w.on(w.thigh, 0.44, 60, 0.03, "accent", "thigh_l", (0.09, 0.12, 0.045), bevel=0.012), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.045, 0.014, 0.004), bevel=0.001), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.014, 0.045, 0.0044), bevel=0.001)]
+          w.on(w.thigh, 0.44, 60, 0.03, "sash", "thigh_l", (0.09, 0.12, 0.045), bevel=0.012), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.045, 0.014, 0.004), bevel=0.001), w.on(w.thigh, 0.44, 60, 0.074, "cross", "thigh_l", (0.014, 0.045, 0.0044), bevel=0.001)]
     k["medic"] = m
     # Comms specialist: a tall radio set with a whip antenna and a folded dish, a handset on its cord, a headset and boom mike.
     pad = pauldron(w, "accent", 1.0, 2, trim="armour")
@@ -464,4 +467,8 @@ def kits(w, helms):
     for ang in (140, 180, 220):
         c.append(w.torso.plate("accent", "pelvis", (w.tz(w.pel.z + 0.045), w.tz(w.pel.z - 0.075)), (ang - 17, ang + 17), off=0.016, thick=0.009, nu=4, nv=3))
     k["captain"] = c
+    # Which packs are soft enough for straps, and where: how far out, and from what height to what height.
+    soft = dict(sharpshooter=(0.060, -0.00, -0.22), trooper=(0.075, -0.045, -0.22), captain=(0.075, -0.02, -0.22), raider=(0.045, -0.00, -0.21), assault=(0.112, -0.01, -0.20))
+    for n, parts in k.items():
+        parts += detail.kit_bits(w, parts, n in soft and (soft[n][0], w.sh.z + soft[n][1], w.sh.z + soft[n][2]))
     return k

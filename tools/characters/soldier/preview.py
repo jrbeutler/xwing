@@ -61,7 +61,7 @@ def dressed(arm, sets, gset, cls, side, gun, mats, at, yaw=0):
         m = bpy.data.materials.get(key)
         if not m:
             m = mats[n].copy(); m.name = key
-            c = ACC[cls] if n == "accent" else TINT[side].get(n)
+            c = ACC[cls] if n in ("accent", "sash") else TINT[side].get(n)
             if c:
                 next(x for x in m.node_tree.nodes if x.type == "MIX").inputs["A"].default_value = (*c, 1)
                 if n == "lamp":

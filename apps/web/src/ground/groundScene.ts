@@ -11,11 +11,11 @@ import { CLASSES, same, STRIKE, WOMEN, type GroundMap, type Tile, type Unit } fr
 import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
-import { T, buildField, buildSetting, floorAt, isRaised, place, releaseDetail, rise, spot, tileAt, type Detail } from './battlefield';
+import { T, buildField, buildSetting, dressFor, floorAt, isRaised, place, releaseDetail, rise, spot, tileAt, type Detail } from './battlefield';
 import { ContactShade, grade } from './film';
 import { RISE, RUNGS } from './battlefieldKit';
 import { Trooper, type Climb, type Pose } from './trooper';
-import { gunParts, releaseSoldiers, soldiers } from './soldierAsset';
+import { dressSoldiers, gunParts, releaseSoldiers, soldiers } from './soldierAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
 
 /** The corners of a tile's two triangles, in tiles from its middle. */
@@ -99,6 +99,7 @@ export class GroundScene {
 
   constructor(private host: HTMLElement, private map: GroundMap, private goal = 'Reactor', detail: Detail = 0) {
     const { renderer, scene, camera } = this;
+    dressFor(map, detail);
     const { sky, fog, sun, fill, env, film } = buildSetting(map, detail);
     renderer.setPixelRatio(Math.min(devicePixelRatio, film && detail < 2 ? 1.5 : 2));
     renderer.toneMapping = film ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
@@ -662,7 +663,7 @@ export class GroundScene {
     const v = await this.ready(id, spot, 0.62), l = soldiers();
     if (!v || !l) return;
     const o = new THREE.Group(), lit = new THREE.MeshBasicMaterial({ color: OFF }), glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff4a30, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    for (const { finish, geo } of gunParts(l, 'charge', v.u.cls, v.u.side)) { const m = new THREE.Mesh(geo, l.finish[finish]); m.castShadow = true; o.add(m); }
+    for (const { geo, mat } of gunParts(l, 'charge', v.u.cls, v.u.side)) { const m = new THREE.Mesh(geo, mat); m.castShadow = true; o.add(m); }
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 8), lit);
     bulb.position.set(0, 0.135, -0.045); glow.position.copy(bulb.position); glow.scale.setScalar(0.7);
     o.add(bulb, glow); o.rotation.y = v.face;
@@ -785,7 +786,7 @@ export class GroundScene {
     this.unwatch();
     this.wipe(this.reach); this.wipe(this.plan); this.wipe(this.marks);
     for (const v of this.views.values()) v.man.dispose();
-    releaseSoldiers();
+    dressSoldiers(null); releaseSoldiers();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) m.geometry.dispose(); });
     this.shade?.dispose(); releaseDetail();
     this.composer.dispose(); this.renderer.dispose();

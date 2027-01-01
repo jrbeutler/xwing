@@ -115,6 +115,10 @@ A graphics card that can't keep up (under 24 frames a second) loses the soft sha
   is the sky its light comes from.
 - `tools/ground/fetch.py` downloads the scans, all from [Poly Haven](https://polyhaven.com) and CC0, and packs them. `tools/ground/kit.py` models the
   walls, buildings, crates and machines in Blender, and cuts the scanned rocks down. Both write to `apps/web/src/assets/battlefield/`.
+- The soldiers there wear detailed finishes too (`soldierFine.ts`, a further 0.5 MB, loaded with the place): folded cloth, webbing, leather, and
+  chipped paint with the dust of the place on it. `dressSoldiers` in `soldierAsset.ts` chooses what soldiers made from then on wear, and
+  `dressFor` in `battlefield.ts` calls it for each battle. Elsewhere, and on Simple, the same models have the plain finishes.
+  `/soldier-viewer.html?fine` shows them up close. `tools/characters/soldier` makes the folds and fetches the scans.
 
 ### Adding a place
 1. Write a `GroundMap` in `content.ts` and add it to `MAPS`. A new theme also needs a recipe in `RECIPES` (`generate.ts`). Make pieces with `layer()`; `LOOKS` decides whether a look is high

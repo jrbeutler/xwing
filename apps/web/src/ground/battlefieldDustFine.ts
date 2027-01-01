@@ -6,7 +6,8 @@ import { DUST } from './battlefieldDust';
 import { RISE, T, TOWARD, ladder, rnd, type Place } from './battlefieldKit';
 import { blotches, part, put, scan, surface, type Surface } from './battlefieldScans';
 
-const SAND = 0x8a7260, HAZE = new THREE.Color(0xa98672).multiplyScalar(0.7), SUN = new THREE.Vector3(-30, 23, 15).normalize();
+export const SAND = 0x8a7260;
+const HAZE = new THREE.Color(0xa98672).multiplyScalar(0.7), SUN = new THREE.Vector3(-30, 23, 15).normalize();
 /** Where the sun stands in the picture of the sky, as a share of the way round. */
 const SKY_SUN = 0.604;
 

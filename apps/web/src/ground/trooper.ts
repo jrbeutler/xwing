@@ -200,19 +200,17 @@ class Body {
     const root = new THREE.Group();
     root.scale.setScalar(woman);
     root.add(model);
-    for (const { finish, geo } of outfit(l, t.type, t.side, t.female)) {
-      const m = new THREE.SkinnedMesh(geo, l.finish[finish]);
+    const skin = (geo: THREE.BufferGeometry, mat: THREE.Material, order: number) => {
+      const m = new THREE.SkinnedMesh(geo, mat);
       m.bind(this.skeleton, new THREE.Matrix4());
-      m.castShadow = finish !== 'lamp'; m.receiveShadow = true;
       // Clips move them up to a metre from where they stand; the bounds of the standing pose are not enough.
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2);
-      m.renderOrder = 2;
-      root.add(m);
-      if (finish === 'lamp') continue;
-      const g = new THREE.SkinnedMesh(geo, ghost(t.side));
-      g.bind(this.skeleton, new THREE.Matrix4()); g.boundingSphere = m.boundingSphere; g.renderOrder = 1;
-      this.ghosts.push(g); root.add(g);
-    }
+      m.renderOrder = order; root.add(m);
+      return m;
+    };
+    const { parts, all } = outfit(l, t.type, t.side, t.female);
+    for (const { finish, geo, mat } of parts) { const m = skin(geo, mat, 2); m.castShadow = finish !== 'lamp'; m.receiveShadow = true; }
+    this.ghosts.push(skin(all, ghost(t.side), 1));
     this.gun.applyMatrix4(holder(l.inverses[l.bones.indexOf('gun')]));
     this.bones.get('gun')!.add(this.gun);
     // Flat across the back, muzzle up behind the right shoulder.
@@ -242,7 +240,7 @@ class Body {
   }
   private fill(g: THREE.Group, kind: GunKind | Prop) {
     g.clear();
-    for (const { finish, geo } of gunParts(this.l, kind, this.t.type, this.t.side)) { const m = new THREE.Mesh(geo, this.l.finish[finish]); m.castShadow = finish !== 'lamp'; m.renderOrder = 2; g.add(m); }
+    for (const { finish, geo, mat } of gunParts(this.l, kind, this.t.type, this.t.side)) { const m = new THREE.Mesh(geo, mat); m.castShadow = finish !== 'lamp'; m.renderOrder = 2; g.add(m); }
   }
   /** This gun in the hands; their own goes on the back if it is another. */
   private arm(kind: GunKind) {

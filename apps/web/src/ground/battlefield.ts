@@ -6,6 +6,7 @@ import { DUST } from './battlefieldDust';
 import { ICE } from './battlefieldIce';
 import { JUNGLE } from './battlefieldJungle';
 import { STATION } from './battlefieldStation';
+import { dressSoldiers, type Wardrobe } from './soldierAsset';
 
 export { T };
 const PLACES: Record<Theme, Place> = { dust: DUST, ice: ICE, jungle: JUNGLE, station: STATION };
@@ -13,16 +14,19 @@ const PLACES: Record<Theme, Place> = { dust: DUST, ice: ICE, jungle: JUNGLE, sta
 export type Detail = 0 | 1 | 2;
 /** The places that can be drawn in detail, once loaded, and how to let go of what they use. */
 const fine: Partial<Record<Theme, Place>> = {};
-let release = () => {};
+let release = () => {}, wardrobe: () => Wardrobe | null = () => null;
 export const hasDetail = (t: Theme) => t === 'dust';
 /** Get ready to draw a place in detail. Resolves at once if it is plain, or has no detailed version. */
 export async function loadDetail(t: Theme, detail: Detail) {
   if (!detail || !hasDetail(t) || fine[t]) return;
-  const [{ DUST_FINE }, scans] = await Promise.all([import('./battlefieldDustFine'), import('./battlefieldScans')]);
-  await scans.loadScans();
+  const [{ DUST_FINE, SAND }, scans, soldier] = await Promise.all([import('./battlefieldDustFine'), import('./battlefieldScans'), import('./soldierFine')]);
+  await Promise.all([scans.loadScans(), soldier.loadFine()]);
+  wardrobe = () => soldier.makeFine(SAND);
   release = scans.releaseScans; fine.dust = DUST_FINE;
 }
 export const releaseDetail = () => release();
+/** Dress the soldiers of a battle to match how its place is drawn. */
+export const dressFor = (m: GroundMap, detail: Detail) => dressSoldiers(detail && fine[m.theme] ? wardrobe() : null);
 const lookOf = (m: GroundMap, detail: Detail) => (detail && fine[m.theme]) || PLACES[m.theme];
 /** Tiles (y away from the player) to the scene: the player's edge is nearest the camera. */
 export const place = (m: GroundMap, v: { x: number; y: number }, up = 0) => new THREE.Vector3((v.x - (m.w - 1) / 2) * T, up, ((m.h - 1) / 2 - v.y) * T);

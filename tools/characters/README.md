@@ -99,7 +99,8 @@ blender -b --python tools/characters/fullbody/render_preview.py -- --glb /tmp/x.
 ## Soldiers (ground missions)
 
 ```sh
-tools/characters/soldier/build.sh             # -> apps/web/src/assets/soldier/{soldier_m,soldier_f,guns}.glb, about 10 s
+tools/characters/soldier/build.sh             # -> apps/web/src/assets/soldier/{soldier_m,soldier_f,guns}.glb and fine/folds_{m,f}.webp, about 2.5 min
+python3 tools/characters/soldier/surfaces.py  # -> the scanned cloth, webbing, leather and paint in fine/ (needs Pillow)
 tools/characters/soldier/build.sh --preview   # and pictures of every class and clip in tools/characters/out/soldier/ (about 1.5 min)
 blender -b --python tools/characters/soldier/build.py -- --sex male --out /tmp/x.glb --no-export --preview /tmp/pv --only close,run,low_l
 #   in the game: apps/web/src/ground/soldierAsset.ts + trooper.ts; dev viewer: /soldier-viewer.html
@@ -113,6 +114,9 @@ blender -b --python tools/characters/soldier/build.py -- --sex male --out /tmp/x
 - `geo.py` has the building blocks. A `Limb` fits a smooth radius to the body round an axis; `plate` lays bevelled armour over it.
 - `armour.py` has the pieces: `limbs`, `torso`, `helmet`, `pauldron`, and `kits` for the eight classes. `guns.py` has the guns, each with
   its muzzle and fore grip.
+- `cloth.py` makes the undersuit: the cloth is cut a quarter too big and settles over the body, gathering wherever no armour holds it down. The
+  large folds go into the body's mesh, the rest into a picture on its own UVs.
+- `detail.py` lays bolts, seams, straps and buckles on whatever pieces are there, by dropping them from outside (`Lay`).
 - `moves.py` has the clips. Poses are plain numbers (`STAND`, `AIM`, `KNEEL`...). The gun leads and the hands follow by IK; clips
   blend the numbers and then solve. Hiding clips have the cover straight ahead with its face 0.75 m away.
 - `moment(...)` in `moves.py` makes a single action. Most (reloads, `draw`, `signal`, `alert`, `heal`) are only for the arms: the game lays them
@@ -120,8 +124,9 @@ blender -b --python tools/characters/soldier/build.py -- --sex male --out /tmp/x
   check them crouched too; `up(...)` lifts the gun for those. `treat`, `plant` and `lift` take the whole body. `marks` (seconds) say when the
   magazine leaves the hand, the charge is set and so on; the game times props and effects by them.
 - What hands hold for a moment (magazine, shell, drum, injector) and the charge are `PROPS` in `guns.py`, in `guns.glb` as `gun_<name>`.
-- Meshes are named `<set>__<material>` (`kit_medic__accent`). There are no textures: worn edges and soft shadow are vertex colours,
-  and the game paints each material by side and class.
+- Meshes are named `<set>__<material>` (`kit_medic__accent`). Shading is in vertex colours: both together in red, for the plain
+  look; how worn an edge is in green and how open to the light in blue, for the detailed one. The game paints each material by side and class.
+  `sash` is the class colour in cloth, `web` webbing and packs.
 - Extra bones: `gun` (in the right hand), and `pad_`, `elbow_` and `knee_`, which turn part-way with the joint they cover. `knee_` turns about a
   point above and before the joint, which keeps the cap on the leg as it folds.
 - Slow loops are stored three times too fast to save keys; `rate` in the file's extras says how to play them.

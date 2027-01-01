@@ -1,10 +1,11 @@
 // Dev page (not part of the game): every soldier in the mission's light, in any clip. Open /soldier-viewer.html.
-// Keys: 1-9, 0, - and the letters from Q on choose what they do, in the order of DO; F swaps men and women. window.__sv has what screenshots need.
+// Keys: 1-9, 0, - and the letters from Q on choose what they do, in the order of DO; F swaps men and women. ?fine in the address dresses them as on a detailed place. window.__sv has what screenshots need.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { ClassId } from '@xw/ground';
 import { Trooper, loadSoldiers } from './trooper';
+import { dressSoldiers } from './soldierAsset';
 import { RISE, RUNGS, TOWARD, ladder } from './battlefieldKit';
 
 const ALL: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'comms', 'trooper', 'raider', 'gunner', 'captain'];
@@ -41,4 +42,5 @@ addEventListener('keydown', (e) => { if (e.key === 'f') { female = !female; line
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => { const dt = Math.min(0.05, clock.getDelta()); time += dt; for (const m of men) { if (m.ladder) m.position.y = high ?? RISE * (0.5 - 0.5 * Math.cos(time * 1.5)); m.update(dt); } controls.update(); renderer.render(scene, camera); });
-void loadSoldiers().then(() => { line(); Object.assign(window, { __sv: { line, men: () => men, camera, controls, renderer, sex: (f: boolean) => { female = f; }, high: (y: number | null) => { high = y; } } }); });
+const fine = new URLSearchParams(location.search).has('fine') ? import('./soldierFine').then(async (f) => { await f.loadFine(); dressSoldiers(f.makeFine(0x8a7260)); }) : null;
+void Promise.all([loadSoldiers(), fine]).then(() => { line(); Object.assign(window, { __sv: { line, men: () => men, camera, controls, renderer, sex: (f: boolean) => { female = f; }, high: (y: number | null) => { high = y; } } }); });
