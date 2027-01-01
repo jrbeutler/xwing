@@ -1,6 +1,6 @@
 // The jungle ruin: humid green, great snapped trunks and their roots, fallen logs, mossy stonework, mist and shafts of light.
 import * as THREE from 'three';
-import { T, add, boulder, box, dome, dressing, mat, materials, merge, mottle, rnd, type Place } from './battlefieldKit';
+import { RISE, T, add, boulder, box, deck, dome, dressing, mat, materials, merge, mottle, rnd, stair, type Place } from './battlefieldKit';
 
 const bark = mat(0x5a4632, 0.95, 0), heart = mat(0x9a7a4c, 0.9, 0), moss = mat(0x4f7a2e, 1, 0), stone = mat(0x8b8a76, 0.95, 0), stoneDark = mat(0x605f52, 0.95, 0), vine = mat(0x35561f, 0.95, 0);
 const leaves = [0x2f6b2a, 0x47862f, 0x66973a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
@@ -88,6 +88,13 @@ export const JUNGLE: Place = {
         }
         for (let i = 0; i < n / 2; i++) { const s = (r() - 0.5) * long * 0.8, side = r() < 0.5 ? -1 : 1, l = 0.5 + r() * 0.9; box(o, along ? 0.16 : 0.05, l, along ? 0.05 : 0.16, along ? s : side * thick * 0.51, 2 - l / 2, along ? side * thick * 0.51 : s, vine); }
       },
+      // A temple terrace, still whole enough to stand on.
+      roof(o, w, d) {
+        deck(o, w, d, { side: stone, post: stoneDark, top: stoneDark, edge: stone });
+        for (let i = 0; i < w * d / 3; i++) boulder(o, r, moss, 0.5 + r() * 0.9, 0.03, 0.4 + r() * 0.7, (r() - 0.5) * (w - 1.2), (r() - 0.5) * (d - 1.2), 1).position.y = RISE;
+        for (let i = 0; i < w; i++) { const l = 0.5 + r() * 1.1; box(o, 0.16, l, 0.05, (r() - 0.5) * w * 0.9, RISE - l / 2, d * 0.5, vine); }
+      },
+      steps(o, w, d, p) { stair(o, w, d, p.up ?? 0, { side: stoneDark, tread: stone }); },
       rubble(o, w, d) {
         for (let i = 0; i < Math.round(w / T) * 3; i++) {
           const k = i % 3, x = -w / 2 + T * (Math.floor(i / 3) + 0.5) + [-0.28, 0.32, 0.02][k], y = [0.28, 0.24, 0.66][k];

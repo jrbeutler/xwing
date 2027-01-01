@@ -1,6 +1,6 @@
 import { nextInt } from '@xw/core';
-import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
-import { canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
+import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HIGH_GROUND, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
+import { above, level, canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
 import type { GearId, AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Goal, Side, Tile, Unit, PerkId } from './types';
 
 type Bare = GroundEvent extends infer E ? E extends GroundEvent ? Omit<E, 'units'> : never : never;
@@ -16,7 +16,7 @@ const unit = (id: string, side: Side, cls: ClassId, name: string, at: Tile, pod:
 };
 /** The free tile nearest to one. */
 function near(s: GroundState, at: Tile): Tile {
-  for (let r = 0; r < 8; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) { const t = { x: at.x + x, y: at.y + y }; if (Math.max(Math.abs(x), Math.abs(y)) === r && isFree(s, t)) return t; }
+  for (let r = 0; r < 8; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) { const t = { x: at.x + x, y: at.y + y }; if (Math.max(Math.abs(x), Math.abs(y)) === r && isFree(s, t) && level(s, t, at)) return t; }
   return at;
 }
 /** `uses` and `perks` replace the class's own: more grenade slots, say. */
@@ -49,7 +49,7 @@ export function createGroundGame(o: { seed: number; map?: GroundMap; team?: Recr
 export interface Shot { chance: number; crit: number; min: number; max: number; cover: 0 | 1 | 2; flanked: boolean; why: [string, number][] }
 export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'sidearm' | 'melee' | 'overwatch' | 'suppress' | 'cover'; from?: Tile; to?: Tile } = {}): Shot | null {
   const how = o.how ?? 'shot', w = how === 'melee' ? BLADE : how === 'sidearm' ? PISTOL : CLASSES[a.cls].weapon, from = o.from ?? a, to = o.to ?? b, d = range(from, to);
-  if (d > w.range || !sees(s, from, to)) return null;
+  if (d > w.range || !sees(s, from, to) || (how === 'melee' && !level(s, from, to))) return null;
   // Cover, range and luck are for guns.
   if (how === 'melee') { const more = a.perks.includes('close') ? TRAINED.closeDamage : 0; return { chance: Math.min(100, CLASSES[a.cls].aim + w.aim), crit: 0, min: w.min + more, max: w.max + more, cover: 0, flanked: false, why: [['Aim', CLASSES[a.cls].aim], ['Hand to hand', w.aim]] }; }
   const cover = coverFrom(s, to, from), why: [string, number][] = [['Aim', CLASSES[a.cls].aim]], add = (t: string, n: number) => { n = Math.round(n); if (n) why.push([t, n]); };
@@ -58,6 +58,7 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   if (main) add('Scope', gearSum(a, 'aim'));
   if (cover && !(cover === 1 && a.perks.includes('shredder'))) add(cover === 2 ? 'Full cover' : 'Half cover', -(cover === 2 ? COVER.full : COVER.half));
   if (!cover) add('In the open', 12);
+  if (above(s, from, to)) add('High ground', HIGH_GROUND);
   if (b.hunkered && cover) add('Hunkered down', -25);
   if (b.low) add('Just revived', LOW);
   const clumsy = CLUMSY[w.kind];
@@ -163,8 +164,8 @@ export function blocked(s: GroundState, u: Unit, a: AbilityId): string | null {
   return null;
 }
 export function targetsOf(s: GroundState, u: Unit, a: 'shoot' | 'sidearm' | 'melee' | 'suppress' | 'heal' | 'revive' | 'carry'): Unit[] {
-  if (a === 'heal') return s.units.filter((x) => x.side === u.side && range(x, u) <= HEAL_RANGE && x.status === 'up' && x.hp < x.maxHp);
-  if (a === 'carry' || a === 'revive') return s.units.filter((x) => x.side === u.side && x.status === 'down' && range(x, u) <= 1.5);
+  if (a === 'heal') return s.units.filter((x) => x.side === u.side && range(x, u) <= HEAL_RANGE && level(s, x, u) && x.status === 'up' && x.hp < x.maxHp);
+  if (a === 'carry' || a === 'revive') return s.units.filter((x) => x.side === u.side && x.status === 'down' && range(x, u) <= 1.5 && level(s, x, u));
   return up(s, other(u.side)).filter((x) => shotAt(s, u, x, { how: a === 'shoot' ? 'shot' : a }));
 }
 /**

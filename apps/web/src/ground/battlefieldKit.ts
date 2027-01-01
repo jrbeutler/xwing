@@ -6,6 +6,8 @@ import { hot } from '../visuals';
 
 /** Metres to a tile. */
 export const T = 1.5;
+/** How high a roof is, in metres. */
+export const RISE = 1.9;
 export const rnd = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 export const mat = (color: number, rough = 0.8, metal = 0.1) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
 
@@ -99,6 +101,25 @@ export function materials(c: Palette) {
     lamp: new THREE.MeshBasicMaterial({ color: hot(c.lamp, 1.8) }), warm: new THREE.MeshBasicMaterial({ color: hot(c.warm, 2) }),
   };
 }
+/** A flat-topped building to stand on, with a bright band round its edge so that it reads as a place to go. */
+export function deck(o: THREE.Object3D, w: number, d: number, k: { side: THREE.Material; post: THREE.Material; top: THREE.Material; edge: THREE.Material; light?: THREE.Material }) {
+  box(o, w * 0.97, RISE - 0.1, d * 0.97, 0, (RISE - 0.1) / 2, 0, k.side); box(o, w, 0.22, d, 0, 0.11, 0, k.post);
+  box(o, w, 0.1, d, 0, RISE - 0.06, 0, k.edge); box(o, w - 0.22, 0.1, d - 0.22, 0, RISE - 0.05, 0, k.top);
+  for (const [long, deep, turn] of [[w, d, 0], [d, w, 1]] as const) for (const s of [-1, 1]) {
+    const part = (at: number, y: number, l: number, h: number, t: number, m: THREE.Material) => box(o, turn ? t : l, h, turn ? l : t, turn ? s * deep * 0.487 : at, y, turn ? at : s * deep * 0.487, m);
+    for (let x = -long / 2 + 0.1; x <= long / 2; x += (long - 0.2) / Math.round(long / T)) part(x, RISE / 2, 0.16, RISE - 0.1, 0.07, k.post);
+    if (k.light) part(0, RISE * 0.66, long * 0.7, 0.07, 0.05, k.light);
+  }
+}
+/** Steps up to a roof, climbing the way `up` says. */
+export function stair(o: THREE.Object3D, w: number, d: number, up: number, k: { side: THREE.Material; tread: THREE.Material }) {
+  const along = up < 2, long = along ? w : d, wide = (along ? d : w) * 0.86, n = 8, way = up === 0 || up === 3 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const at = way * (-long / 2 + ((i + 0.5) * long) / n), h = (RISE * (i + 0.5)) / n, l = long / n;
+    box(o, along ? l : wide, h, along ? wide : l, along ? at : 0, h / 2, along ? 0 : at, k.side);
+    box(o, along ? l * 0.9 : wide * 1.04, 0.05, along ? wide * 1.04 : l * 0.9, along ? at : 0, h, along ? 0 : at, k.tread);
+  }
+}
 /** Dresses a piece `w` by `d` metres; `p` and `m` say where it stands, for those that join their neighbours. */
 export type Dress = (o: THREE.Group, w: number, d: number, p: Piece, m: GroundMap) => void;
 export type Dressing = Record<Piece['look'], Dress>;
@@ -140,6 +161,8 @@ export function dressing(k: ReturnType<typeof materials>, r: () => number, cap: 
       for (let k = 0; k < 4; k++) box(o, 0.12, 2.9, 0.12, Math.cos(k * 1.571 + 0.785) * 0.7, 1.45, Math.sin(k * 1.571 + 0.785) * 0.7, dark);
       const l = new THREE.PointLight(0x6fffd2, 14, 12, 1.8); l.position.y = 2; o.add(l);
     },
+    roof(o, w, d) { deck(o, w, d, { side: wall, post: dark, top: dark, edge: trim, light: lamp }); cap(o, w * 0.7, d * 0.6, 0, RISE - 0.075); },
+    steps(o, w, d, p) { stair(o, w, d, p.up ?? 0, { side: dark, tread: trim }); },
     pipes: block(0.9), ice: block(2.1), module: block(2.2), drift: block(0.85), tree: block(3), brush: block(2), ruin: block(2.1), rubble: block(0.8), log: block(0.8),
   };
 }

@@ -1,6 +1,6 @@
 #ground { position: fixed; inset: 0; z-index: 21; background: var(--bg); }
 #ground .fl-view { position: absolute; inset: 0; isolation: isolate; }
-#ground .p1c { color: var(--p1); } #ground .p2c { color: var(--p2); } #ground .xbad { color: #ff7a5a; } #ground .xgood { color: var(--accent); }
+#ground .p1c { color: var(--p1); } #ground .p2c { color: var(--p2); } #ground .xbad { color: #ff7a5a; } #ground .xgood { color: var(--accent); } #ground .xhigh { color: #ffd166; }
 #ground .fl-hud { max-width: calc(100% - 24px); } #ground .fl-hud .xgoaltext { text-transform: none; letter-spacing: 0; font-weight: 500; }
 #ground .fl-log { z-index: 2; bottom: auto; top: calc(56px + env(safe-area-inset-top, 0px)); max-height: 34%; }
 /* name plates and marks on the field */
@@ -81,7 +81,7 @@
 /* the shooter's own plate would lie across what they aim at */
 #ground.shooting .xtag.sel { visibility: hidden; }
 /* a quick battle's mission and squad */
-.xpick { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; } .xover h3 { margin: 12px 0 4px; font-size: 15px; } .xover h3 small { color: var(--muted); font-weight: 500; }
+.xpick { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; } .xover h3 { margin: 12px 0 4px; font-size: 15px; } .xover h3 small { color: var(--muted); font-weight: 500; margin-right: 8px; }
 .xpick button { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; } .xpick b { display: block; } .xpick small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.25; }
 .xpick [aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: rgba(24, 74, 60, .45); } .xmaps button:disabled { opacity: .45; cursor: default; }
 .xgoal.strike { background: #ff5a3a; color: #fff; } .xgoal.held { background: #ffd166; }

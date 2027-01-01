@@ -65,17 +65,37 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 - The charge blows after 6 rounds. More enemies land from round 9, every 3 rounds.
 
 ## Maps
-`MAPS` in `content.ts`, in the order offered. Win rates are the computer playing both sides, the team at care 0.6.
+Every mission has a new layout. `makeMap(id, seed)` in `generate.ts` makes one for a place; the same place and seed always give the
+same map, so a war mission is the same map whether it is played or left to the computer. The picker shows the real maps on offer.
+Win rates are the computer playing both sides over many layouts, the team at care 0.6. Single layouts vary: of 39 tried, 7 games each,
+the hardest was won 3 times and none was hopeless.
 
-| Map | Size | How it plays | Wins |
+| Place | Size | What stays the same | Wins |
 |---|---|---|---|
-| Dust moon (`reactor`) | 24×32 | An open yard of crates and tanks, then a walled hall. | ~84% |
-| Ice outpost (`ice`) | 26×31 | Long lanes, scarce cover, solid ice and habitats. No raiders. | ~80% |
-| Jungle ruin (`jungle`) | 22×28 | Trunks and thickets cut sight (thickets can be blown open), three trails north, a broken temple. | ~84% |
-| Space station (`station`) | 24×30 | Rooms and doorways, one long cross corridor, at least two ways past every wall. Leave by the docking bay. | ~78% |
+| Dust moon (`reactor`) | 23-26×30-33 | An open yard of crates and tanks, then a walled hall with two or three front doors and one each side. | ~84% |
+| Ice outpost (`ice`) | 25-28×29-32 | Long lanes, scarce cover, solid ice and habitats. No raiders. | ~82% |
+| Jungle ruin (`jungle`) | 21-24×27-30 | Trunks and thickets cut sight (thickets can be blown open), a broken temple. | ~87% |
+| Space station (`station`) | 24×30-32 | Rooms and doorways, one long cross corridor before or after them. Leave by the docking bay, east or west. | ~84% |
 
-### Adding one
-1. Write a `GroundMap` in `content.ts` and add it to `MAPS`. Make pieces with `layer()`; `LOOKS` decides whether a look is high
+- Each place has a recipe. Chance decides the landing, the objective, the way out, the rooms, doors and cover, where enemy groups
+  wait and walk, and where more of them land. The fighters are the same as on the place's hand-made map in `MAPS`, in new groups, and
+  the captain's group always guards the objective.
+- `attempt` throws a layout away if anything can't be reached, if fewer than three separate ways lead to the objective or from it to
+  the way out, if either walk is much shorter or longer than usual, or if an enemy is in sight of the landing. After 80 failures it
+  falls back to the hand-made map (the tests check that this does not happen).
+
+### High ground
+- A `roof` is a building to stand on, and `steps` (two tiles, `up` says which way they climb) are the only way up or down. A piece with
+  `on` stands on a roof. `lift` in `grid.ts` gives a tile's height: 0 the ground, 1 a roof.
+- From a roof: +15 to hit anyone below (`HIGH_GROUND`), and its edge is half cover against them. Sight passes over walls and other
+  buildings, except for whoever is close behind one. Tanks block it.
+- From the ground a building is a wall: high cover, and it blocks sight. Melee, healing, reviving and carrying need both to be at
+  about the same height (`level`).
+- Nearly every layout has one or two. Enemy groups sometimes have a roof on their beat, and the computer climbs when it pays.
+- In the view, `spot` and `floorAt` (`battlefield.ts`) give the height of a tile or a point. Use them for anything put on the field.
+
+### Adding a place
+1. Write a `GroundMap` in `content.ts` and add it to `MAPS`. A new theme also needs a recipe in `RECIPES` (`generate.ts`). Make pieces with `layer()`; `LOOKS` decides whether a look is high
    or soft. `y` 0 is the player's edge.
 2. Keep `evac` a rectangle made with `zone` (the view and the computer rely on that order), and leave the tile just below
    `reactor` free (the computer walks to it).

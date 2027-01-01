@@ -11,11 +11,14 @@ import { CLASSES, same, STRIKE, WOMEN, type GroundMap, type Tile, type Unit } fr
 import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
-import { T, buildField, buildSetting, place, tileAt } from './battlefield';
+import { T, buildField, buildSetting, floorAt, isRaised, place, rise, spot, tileAt } from './battlefield';
+import { RISE } from './battlefieldKit';
 import { Trooper, type Pose } from './trooper';
 import { gunParts, releaseSoldiers, soldiers } from './soldierAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
 
+/** The corners of a tile's two triangles, in tiles from its middle. */
+const QUAD = [[-0.5, 0.5], [-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, -0.5], [0.5, 0.5]];
 const ZERO = new THREE.Vector3();
 /** The sides of a tile in the order `cover` lists them: east, west, north (away from the player's edge), south. */
 const SIDES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, 1)];
@@ -128,8 +131,10 @@ export class GroundScene {
     const c = document.createElement('canvas'); c.width = map.w; c.height = map.h;
     const t = new THREE.CanvasTexture(c);
     this.fog = { c: c.getContext('2d')!, t };
-    const dim = new THREE.Mesh(new THREE.PlaneGeometry(map.w * T, map.h * T).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
-    dim.position.y = 0.05; dim.renderOrder = 1;
+    const all = Array.from({ length: map.w * map.h }, (_, i) => ({ x: i % map.w, y: Math.floor(i / map.w) })), sheet = this.sheet(all, 0.05);
+    sheet.setAttribute('uv', new THREE.Float32BufferAttribute(all.flatMap(({ x, y }) => QUAD.flatMap(([i, j]) => [(x + 0.5 + i) / map.w, (y + 0.5 + j) / map.h])), 2));
+    const dim = new THREE.Mesh(sheet, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
+    dim.renderOrder = 1;
     this.ring = this.flat(new THREE.RingGeometry(0.58, 0.7, 40), 0x7cf0c5, 1); this.ring.visible = false;
     const [e0, e1] = [map.evac[0], map.evac.at(-1)!];
     this.evac = this.flat(new THREE.PlaneGeometry((e1.x - e0.x + 1) * T, (e1.y - e0.y + 1) * T), 0x4fd0ff, 0.14);
@@ -146,7 +151,7 @@ export class GroundScene {
     const dom = renderer.domElement;
     dom.addEventListener('pointerdown', (e) => { down = e; });
     dom.addEventListener('pointerup', (e) => { if (down && e.button === 0 && !this.controls.moved && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 8) this.tap(e); down = null; });
-    dom.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) this.onHover?.(tileAt(map, this.controls.ground(e.clientX, e.clientY))); });
+    dom.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !e.buttons) this.onHover?.(this.tile(e.clientX, e.clientY)); });
     dom.addEventListener('pointerleave', () => this.onHover?.(null));
     this.unwatch = onResize(host, () => this.resize());
     this.resize();
@@ -166,6 +171,19 @@ export class GroundScene {
       this.onFrame?.();
     };
     loop();
+  }
+  /** A sheet laid over tiles, `up` metres above them. */
+  private sheet(tiles: Tile[], up: number) {
+    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(tiles.flatMap((t) => QUAD.flatMap(([i, j]) => { const p = place(this.map, { x: t.x + i, y: t.y + j }, rise(this.map, t, i, j) + up); return [p.x, p.y, p.z]; })), 3));
+  }
+  /** The tile under a point of the screen: on a roof or steps if one is in the way, else on the ground. */
+  private tile(x: number, y: number): Tile {
+    const b = this.renderer.domElement.getBoundingClientRect(), m = this.map;
+    this.ray.setFromCamera(new THREE.Vector2(((x - b.left) / b.width) * 2 - 1, 1 - ((y - b.top) / b.height) * 2), this.camera);
+    const { origin: o, direction: d } = this.ray.ray;
+    // Down the ray from roof height: the first place it is under what stands there.
+    if (d.y < -0.01) for (let h = RISE; h > 0.05; h -= 0.06) { const p = o.clone().addScaledVector(d, (h - o.y) / d.y), t = tileAt(m, p); if (isRaised(m, t) && floorAt(m, p) >= h - 0.04) return t; }
+    return tileAt(m, this.controls.ground(x, y));
   }
   private flat(g: THREE.BufferGeometry, color: number, opacity: number) { const m = new THREE.Mesh(g.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.renderOrder = 2; return m; }
   private resize() {
@@ -208,10 +226,10 @@ export class GroundScene {
     }
     if (best) return this.onUnit?.(best);
     for (const [id, v] of this.views) if (v.shown && this.choices.has(id)) for (const up of [0.3, 0.9, 1.5]) {
-      const p = v.at.clone().setY(up).project(this.camera), d = Math.hypot((p.x + 1) / 2 * r.width - x, (1 - p.y) / 2 * r.height - y);
+      const p = v.at.clone().setY(v.at.y + up).project(this.camera), d = Math.hypot((p.x + 1) / 2 * r.width - x, (1 - p.y) / 2 * r.height - y);
       if (d < near) { near = d; best = id; }
     }
-    if (best) this.onUnit?.(best); else this.onTile?.(tileAt(this.map, this.controls.ground(e.clientX, e.clientY)), !mouse);
+    if (best) this.onUnit?.(best); else this.onTile?.(this.tile(e.clientX, e.clientY), !mouse);
   }
 
   // ---- the camera ----
@@ -243,7 +261,8 @@ export class GroundScene {
     this.home ??= { target: this.controls.target.clone(), cam: this.camera.position.clone() };
     const narrow = this.camera.aspect < 0.8 ? 1.5 : 1, side = new THREE.Vector3(-dir.z, 0, dir.x);
     // Hold it low and close, but high enough to see over what they are hiding behind.
-    return this.fly(at.clone().lerp(to, Math.min(0.75, 6 / d)).setY(0.85), at.clone().addScaledVector(dir, -3.5 * narrow).addScaledVector(side, 1.15).setY(2.75 * narrow), ms);
+    const mid = at.clone().lerp(to, Math.min(0.75, 6 / d)); mid.y += 0.85;
+    return this.fly(mid, at.clone().addScaledVector(dir, -3.5 * narrow).addScaledVector(side, 1.15).setY(at.y + 2.75 * narrow), ms);
   }
   back(ms = 420) { this.lower(); const h = this.home; this.home = null; return h ? this.fly(h.target, h.cam, ms) : Promise.resolve(); }
 
@@ -253,7 +272,7 @@ export class GroundScene {
       let v = this.views.get(u.id);
       if (!v) {
         const el = document.createElement('div'), tag = new CSS2DObject(el), man = Trooper.make(u.cls, u.side, woman(u)), face = u.side === 'p1' ? Math.PI : 0;
-        v = { u, at: place(this.map, u), face, man, tag, moving: false, shown: false, yaw: face, spin: 0, off: new THREE.Vector3(), pace: new THREE.Vector3(), want: new THREE.Vector3(), cover: [0, 0, 0, 0], hides: -1, aimAt: null, aimFor: 0, deed: 0, busy: false, pins: null, load: null, up: 0 };
+        v = { u, at: spot(this.map, u), face, man, tag, moving: false, shown: false, yaw: face, spin: 0, off: new THREE.Vector3(), pace: new THREE.Vector3(), want: new THREE.Vector3(), cover: [0, 0, 0, 0], hides: -1, aimAt: null, aimFor: 0, deed: 0, busy: false, pins: null, load: null, up: 0 };
         this.views.set(u.id, v);
         this.scene.add(man, tag);
       }
@@ -268,7 +287,7 @@ export class GroundScene {
       if (u.status === 'up') { if (v.man.pose === 'down') v.man.rise(); if (!v.aimAt && !v.busy) v.man.pose = l.pose; }
       else if (u.status !== 'out') { v.aimAt = null; v.man.fall(u.status === 'dead'); }
       v.tag.visible = v.shown && (u.status === 'up' || u.status === 'down');
-      if (!v.moving && u.status !== 'carried') { v.at.copy(place(this.map, u)); this.stand(v); }
+      if (!v.moving && u.status !== 'carried') { v.at.copy(spot(this.map, u)); this.stand(v); }
     }
     for (const v of this.views.values()) if (!v.moving) this.settle(v);
   }
@@ -283,7 +302,7 @@ export class GroundScene {
     c.man.position.lerpVectors(l.from, at, k); c.man.position.y += Math.sin(k * Math.PI) * 0.12;
     c.man.rotation.y = l.yaw + Math.atan2(Math.sin(d), Math.cos(d)) * k;
   }
-  private stand(v: View) { if (v.u.status !== 'carried') { v.man.position.copy(v.at).add(v.off); v.man.rotation.y = v.yaw; } v.tag.position.copy(v.at).addScaledVector(v.off, 0.6).setY(v.u.status === 'down' ? 0.9 : 2.35); }
+  private stand(v: View) { if (v.u.status !== 'carried') { v.man.position.copy(v.at).add(v.off); v.man.position.y = floorAt(this.map, v.man.position); v.man.rotation.y = v.yaw; } v.tag.position.copy(v.at).addScaledVector(v.off, 0.6).setY(v.at.y + (v.u.status === 'down' ? 0.9 : 2.35)); }
   /** Every frame: turn and shift the body smoothly to where it should be, and play it. */
   private animate(v: View, dt: number) {
     if (v.aimAt && v.aimFor > 0 && (v.aimFor -= dt) <= 0 && !this.home) { v.aimAt = null; if (v.man.pose === 'aim') v.man.pose = 'ready'; this.settle(v); }
@@ -299,7 +318,8 @@ export class GroundScene {
   /** How far the face of whatever stands on that side is from the middle of their tile (the poses lean on something 0.75 m away). */
   private gap(v: View, side: number) {
     const d = SIDES[side], x = v.at.x + d.x * T, z = v.at.z + d.z * T;
-    for (const [id, b] of this.boxes) if (this.pieces.has(id) && x > b.min.x - 0.2 && x < b.max.x + 0.2 && z > b.min.z - 0.2 && z < b.max.z + 0.2) return d.x ? (d.x > 0 ? b.min.x - v.at.x : v.at.x - b.max.x) : d.z > 0 ? b.min.z - v.at.z : v.at.z - b.max.z;
+    const high = v.at.y > RISE / 2;
+    for (const [id, b] of this.boxes) if (this.pieces.has(id) && b.max.y > v.at.y + 0.4 && (b.min.y > RISE / 2) === high && x > b.min.x - 0.2 && x < b.max.x + 0.2 && z > b.min.z - 0.2 && z < b.max.z + 0.2) return d.x ? (d.x > 0 ? b.min.x - v.at.x : v.at.x - b.max.x) : d.z > 0 ? b.min.z - v.at.z : v.at.z - b.max.z;
     return 0.75;
   }
   /** Get behind the cover that suits, facing it with a shoulder to it, or stand easy facing the enemy. */
@@ -343,7 +363,7 @@ export class GroundScene {
     v.man.pose = 'aim'; v.man.braced = false; v.man.low = side >= 0 && v.cover[side] === 1;
     if (v.man.low) v.want.copy(SIDES[side]).multiplyScalar(THREE.MathUtils.clamp(this.gap(v, side) - 0.75, 0, 0.3));
     // The rules say where a shot is taken from, so it never goes through the wall.
-    if (lean) { if (!same(lean, v.u)) { v.man.low = false; v.want.copy(place(this.map, lean)).sub(v.at).setY(0).multiplyScalar(0.95); } }
+    if (lean) { if (!same(lean, v.u)) { v.man.low = false; v.want.copy(spot(this.map, lean)).sub(v.at).setY(0).multiplyScalar(0.95); } }
     else if (side >= 0 && v.cover[side] === 2) {
       const i = RIGHT[side], j = i ^ 1, a = v.cover[i] ? -2 : SIDES[i].dot(dir) + 0.1, b = v.cover[j] ? -2 : SIDES[j].dot(dir);
       if (Math.max(a, b) > -2) v.want.copy(SIDES[a >= b ? i : j]).multiplyScalar(0.95);
@@ -353,9 +373,9 @@ export class GroundScene {
   }
   /** Everyone who was aiming goes back to hiding. */
   private lower() { for (const v of this.views.values()) if (v.aimAt) { v.aimAt = null; if (v.u.status === 'up') { v.man.pose = 'ready'; this.settle(v); } } }
-  select(id: string | null) { const v = id ? this.views.get(id) : null; this.ring.visible = !!v; if (v) this.ring.position.copy(v.at).setY(0.09); }
+  select(id: string | null) { const v = id ? this.views.get(id) : null; this.ring.visible = !!v; if (v) this.ring.position.copy(v.at).setY(v.at.y + 0.09); }
   async move(id: string, path: Tile[], seen: boolean[], quick = false) {
-    const v = this.views.get(id)!, pts = path.map((p) => place(this.map, p));
+    const v = this.views.get(id)!, pts = path.map((p) => spot(this.map, p));
     if (!seen.some(Boolean)) { v.at.copy(pts.at(-1)!); this.stand(v); return; }
     const len = [0];
     for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
@@ -368,11 +388,11 @@ export class GroundScene {
     await this.tween(secs * 1000, (t) => {
       const x = t * secs, s = Math.max(0, gone(x)), [p, i] = at(s), [q] = at(Math.min(all, s + 0.7));
       v.man.walk(run * Math.max(0.4, Math.min(1, x / START, (secs - x) / STOP)));
-      v.at.copy(p); v.shown = seen[i];
+      p.y = floorAt(this.map, p); v.at.copy(p); v.shown = seen[i];
       v.man.visible = v.shown;
       v.tag.visible = v.shown;
       if (q.distanceTo(p) > 0.05) v.face = Math.atan2(q.x - p.x, q.z - p.z);
-      if (this.ring.visible && this.picked === id) this.ring.position.copy(p).setY(0.09);
+      if (this.ring.visible && this.picked === id) this.ring.position.copy(p).setY(p.y + 0.09);
     });
     v.man.walk(0);
     v.moving = false;
@@ -381,7 +401,7 @@ export class GroundScene {
   screen(id: string, up = 1): { x: number; y: number } | null {
     const v = this.views.get(id);
     if (!v?.shown) return null;
-    const p = v.at.clone().setY(up).project(this.camera);
+    const p = v.at.clone().setY(v.at.y + up).project(this.camera);
     return p.z > 1 ? null : { x: (p.x + 1) / 2 * this.host.clientWidth, y: (1 - p.y) / 2 * this.host.clientHeight };
   }
   /** Hide name tags that would show through a round menu at `c` (pixels); null shows them all again. */
@@ -420,28 +440,28 @@ export class GroundScene {
   async fire(a: string, b: string, hit: boolean, crit: boolean, kind: 'rifle' | 'shotgun' | 'cannon' | 'sniper' | 'pistol', way: { from: Tile; to: Tile }) {
     const v = this.views.get(a)!, t = this.views.get(b)!;
     // Whoever is caught leaning out is out there to be hit.
-    const out = !same(way.to, t.u), mark = () => t.at.clone().add(t.off).setY(0);
+    const out = !same(way.to, t.u), mark = (up = 0) => { const p = t.at.clone().add(t.off); p.y += up; return p; };
     if (out) this.raise(t, v.at, way.to);
     const near = !out && v.aimAt && v.man.pose === 'aim' && v.off.distanceTo(v.want) < 0.1;
     const draw = v.man.hold(kind === CLASSES[v.u.cls].weapon.kind ? null : kind);
-    this.raise(v, out ? place(this.map, way.to) : t.at, way.from);
+    this.raise(v, out ? spot(this.map, way.to) : t.at, way.from);
     await this.tween(Math.max(near ? 220 : 560, draw && draw + 120));
     const n = { rifle: 3, shotgun: 6, cannon: 7, sniper: 1, pistol: 2 }[kind], gap = { rifle: 95, shotgun: 8, cannon: 70, sniper: 0, pistol: 150 }[kind], dir = mark().sub(v.at.clone().add(v.off)).setY(0).normalize();
     let struck = false;
     await Promise.all(Array.from({ length: n }, async (_, i) => {
       await this.tween(1 + i * gap);
-      const end = mark().setY(1.15), wild = (k: number) => (Math.random() - 0.5) * k, on = hit && (kind !== 'shotgun' || i < 4);
+      const end = mark(1.15), wild = (k: number) => (Math.random() - 0.5) * k, on = hit && (kind !== 'shotgun' || i < 4);
       if (on) end.add(new THREE.Vector3(wild(0.25), wild(0.4), wild(0.25))); else end.add(new THREE.Vector3(wild(2.4), 0.3 + wild(1.2), wild(2.4))).addScaledVector(dir, 3 + Math.random() * 5);
       if (kind !== 'shotgun' || !i) v.man.kick();
       if (on && !struck) { struck = true; void this.tween(90).then(() => t.man.flinch()); }
       await this.shots.shot('laser', () => v.man.muzzle(), end, TEAM[v.u.side], on, i);
     }));
     v.aimFor = 0.9; if (out) t.aimFor = 0.4;
-    if (crit) void this.shots.impactAt(mark().setY(1.1), 0xffd166, 2.4);
+    if (crit) void this.shots.impactAt(mark(1.1), 0xffd166, 2.4);
   }
   /** Hand to hand: steps in, and brings the blade down. */
   async strikeAt(a: string, b: string, hit: boolean) {
-    const t = this.views.get(b)!, spot = t.at.clone().add(t.off).setY(1.1), v = await this.ready(a, spot, 0.95);
+    const t = this.views.get(b)!, spot = t.at.clone().add(t.off).setY(t.at.y + 1.1), v = await this.ready(a, spot, 0.95);
     if (!v) return;
     const ms = v.man.slash();
     this.after(v, ms + 650);
@@ -449,7 +469,7 @@ export class GroundScene {
     if (hit) { t.man.flinch(); void this.shots.impactAt(t.man.chest(), 0x8fe4ff, 1.4); }
   }
   async blast(a: string, at: Tile, how: 'grenade' | 'rocket', radius: number, broken: string[]) {
-    const v = this.views.get(a)!, end = place(this.map, at, 0.2);
+    const v = this.views.get(a)!, end = spot(this.map, at, 0.2);
     this.raise(v, end);
     if (how === 'rocket') { await this.tween(520); v.man.kick(); await this.shots.shot('missile', () => v.man.tubes(), end, 0xffa040, true); }
     else {
@@ -464,28 +484,30 @@ export class GroundScene {
       ball.removeFromParent(); ball.geometry.dispose(); (ball.material as THREE.Material).dispose();
     }
     const k = radius * T * 0.75;
-    void this.shots.fireballAt(end.clone().setY(0.7), k); void this.shots.shockwaveAt(end.clone().setY(0.3), 0xffa050, k * 0.8);
+    void this.shots.fireballAt(end.clone().setY(end.y + 0.5), k); void this.shots.shockwaveAt(end.clone().setY(end.y + 0.1), 0xffa050, k * 0.8);
     for (const id of broken) this.shatter(id);
     for (const o of this.views.values()) if (o.shown && o.at.distanceTo(end) < (radius + 0.6) * T) o.man.flinch();
     v.aimFor = 0.5;
     await this.tween(550);
   }
+  /** The height of the tallest roof within `n` tiles, so that what is drawn there lies over it. */
+  private top(t: Tile, n: number) { let h = 0; for (let x = -Math.floor(n); x <= n; x++) for (let y = -Math.floor(n); y <= n; y++) h = Math.max(h, rise(this.map, { x: t.x + x, y: t.y + y })); return h; }
   /** The squares a strike covers. */
   private square(at: Tile, c: number, fill: number) {
-    const p = place(this.map, at), n = (STRIKE.reach * 2 + 1) * T, g = new THREE.Group(), k = 0.09;
-    const base = this.flat(new THREE.PlaneGeometry(n, n), c, fill); base.position.copy(p).setY(0.1); g.add(base);
-    for (const [x, z, w, h] of [[0, n / 2, n, k], [0, -n / 2, n, k], [n / 2, 0, k, n], [-n / 2, 0, k, n]]) { const e = this.flat(new THREE.PlaneGeometry(w, h), c, 1); e.position.copy(p).add(new THREE.Vector3(x, 0, z)).setY(0.11); g.add(e); }
+    const p = place(this.map, at, this.top(at, STRIKE.reach)), n = (STRIKE.reach * 2 + 1) * T, g = new THREE.Group(), k = 0.09;
+    const base = this.flat(new THREE.PlaneGeometry(n, n), c, fill); base.position.copy(p).setY(p.y + 0.1); g.add(base);
+    for (const [x, z, w, h] of [[0, n / 2, n, k], [0, -n / 2, n, k], [n / 2, 0, k, n], [-n / 2, 0, k, n]]) { const e = this.flat(new THREE.PlaneGeometry(w, h), c, 1); e.position.copy(p).add(new THREE.Vector3(x, 0.11, z)); g.add(e); }
     return g;
   }
   showStrike(at: Tile | null, ok = true) { this.clearPlan(); if (at) this.plan.add(this.square(at, ok ? 0xff5a3a : 0x8a94a8, 0.28)); }
   /** Keep the places already marked in view until the fighters come. */
   marked(all: Tile[]) {
     this.wipe(this.marks);
-    for (const at of all) { const el = document.createElement('div'), o = new CSS2DObject(el); el.className = 'xgoal strike'; el.textContent = 'Air strike'; o.position.copy(place(this.map, at, 0.6)); this.marks.add(this.square(at, 0xff5a3a, 0.16), o); }
+    for (const at of all) { const el = document.createElement('div'), o = new CSS2DObject(el); el.className = 'xgoal strike'; el.textContent = 'Air strike'; o.position.copy(spot(this.map, at, 0.6)); this.marks.add(this.square(at, 0xff5a3a, 0.16), o); }
   }
   /** The fighters come in low from behind the camera, fire on the place, and climb away over it. */
   async strike(at: Tile, hulls: string[], broken: string[]) {
-    const end = place(this.map, at, 0), ahead = end.clone().sub(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5), side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+    const end = spot(this.map, at, 0), ahead = end.clone().sub(this.camera.position).setY(0).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.5), side = new THREE.Vector3(-ahead.z, 0, ahead.x);
     const planes = hulls.slice(0, 3).map((h, i) => {
       const { model, engines } = buildShip(h, 0x57c7ff, 'blue'), size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3()), g = new THREE.Group();
       model.scale.setScalar(6.5 / Math.max(size.x, 1)); model.traverse((o) => { o.castShadow = (o as THREE.Mesh).isMesh; }); g.add(model); this.scene.add(g);
@@ -501,7 +523,7 @@ export class GroundScene {
     this.marked([]);
     for (const id of broken) this.shatter(id);
     for (const o of this.views.values()) if (o.shown && o.at.distanceTo(end) < (STRIKE.reach + 2) * T) o.man.flinch();
-    void this.shots.shockwaveAt(end.clone().setY(0.3), 0xffa050, 3.2);
+    void this.shots.shockwaveAt(end.clone().setY(end.y + 0.3), 0xffa050, 3.2);
     await Promise.all([[0, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(async ([x, z], i) => { await this.tween(i * 70); void this.shots.fireballAt(end.clone().add(new THREE.Vector3(x * T, 0.7, z * T)), 1.7); }));
     void run.then(() => { for (const p of planes) p.g.removeFromParent(); });
     await this.tween(650);
@@ -513,7 +535,7 @@ export class GroundScene {
     this.pieces.delete(id);
     const bits = o.children.map((c) => ({ c, v: new THREE.Vector3((Math.random() - 0.5) * 5, 2 + Math.random() * 3, (Math.random() - 0.5) * 5), s: c.scale.clone(), p: c.position.clone(), r: (Math.random() - 0.5) * 9 }));
     void this.tween(800, (t) => { for (const b of bits) { b.c.position.copy(b.p).addScaledVector(b.v, t); b.c.position.y -= t * t * 5; b.c.rotation.x = b.r * t; b.c.scale.copy(b.s).multiplyScalar(1 - t * 0.85); } }).then(() => o.removeFromParent());
-    const scorch = this.flat(new THREE.CircleGeometry(0.8, 24), 0x120b08, 0.55); scorch.position.copy(o.position).setY(0.04); this.scene.add(scorch);
+    const scorch = this.flat(new THREE.CircleGeometry(0.8, 24), 0x120b08, 0.55); scorch.position.copy(o.position).setY(o.position.y + 0.04); this.scene.add(scorch);
   }
 
   // ---- single actions: each resolves when what it does has happened, and finishes by itself ----
@@ -609,15 +631,15 @@ export class GroundScene {
     v.load = null; v.u = { ...v.u, carrying: target }; c.u = { ...c.u, status: 'carried' };
   }
   /** Waves the ship in, and is gone. */
-  async leave(id: string) { const v = this.views.get(id); if (!v?.shown) return; await this.signal(id); void this.shots.impactAt(v.at.clone().setY(1.1), 0x57c7ff, 2); }
+  async leave(id: string) { const v = this.views.get(id); if (!v?.shown) return; await this.signal(id); void this.shots.impactAt(v.at.clone().setY(v.at.y + 1.1), 0x57c7ff, 2); }
   /** Words that float up from a soldier: damage, "Miss"... */
   float(id: string, text: string, cls = '') {
     const v = this.views.get(id);
     if (!v?.shown) return;
     const el = document.createElement('div'), o = new CSS2DObject(el), inner = document.createElement('span');
     el.className = `xfloat ${cls}`; inner.textContent = text; el.append(inner);
-    o.position.copy(v.at).setY(2.2); this.scene.add(o);
-    void this.tween(1300, (t) => { o.position.y = 2.2 + t * 1.1; inner.style.opacity = String(Math.min(1, (1 - t) * 2.5)); }).then(() => { o.removeFromParent(); el.remove(); });
+    const base = v.at.y + 2.2; o.position.copy(v.at).setY(base); this.scene.add(o);
+    void this.tween(1300, (t) => { o.position.y = base + t * 1.1; inner.style.opacity = String(Math.min(1, (1 - t) * 2.5)); }).then(() => { o.removeFromParent(); el.remove(); });
   }
 
   // ---- the ground ----
@@ -637,9 +659,10 @@ export class GroundScene {
     this.wipe(this.reach);
     const edge = (tiles: Tile[], color: number, y: number) => {
       if (!tiles.length) return;
-      const has = new Set(tiles.map((t) => t.y * 100 + t.x)), pos: number[] = [], k = T / 2, r = 0.05, quad = (x0: number, z0: number, x1: number, z1: number) => pos.push(x0, y, z0, x0, y, z1, x1, y, z1, x0, y, z0, x1, y, z1, x1, y, z0);
+      const has = new Set(tiles.map((t) => t.y * 100 + t.x)), pos: number[] = [], k = T / 2, r = 0.05;
       for (const t of tiles) {
-        const p = place(this.map, t);
+        const p = place(this.map, t), up = (x: number, z: number) => y + rise(this.map, t, Math.max(-0.5, Math.min(0.5, (x - p.x) / T)), Math.max(-0.5, Math.min(0.5, (p.z - z) / T)));
+        const quad = (x0: number, z0: number, x1: number, z1: number) => { for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) pos.push(x, up(x, z), z); };
         if (!has.has(t.y * 100 + t.x + 1)) quad(p.x + k - r, p.z - k - r, p.x + k + r, p.z + k + r);
         if (!has.has(t.y * 100 + t.x - 1)) quad(p.x - k - r, p.z - k - r, p.x - k + r, p.z + k + r);
         if (!has.has((t.y + 1) * 100 + t.x)) quad(p.x - k - r, p.z - k - r, p.x + k + r, p.z - k + r);
@@ -651,24 +674,26 @@ export class GroundScene {
     };
     const tint = (tiles: Tile[], color: number) => {
       if (!tiles.length) return;
-      const pos: number[] = [], k = T / 2;
-      for (const t of tiles) { const p = place(this.map, t), a = p.x - k, b = p.x + k, c = p.z - k, d = p.z + k; pos.push(a, 0.07, c, a, 0.07, d, b, 0.07, d, a, 0.07, c, b, 0.07, d, b, 0.07, c); }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      const g = this.sheet(tiles, 0.07);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 3;
       this.reach.add(m);
     };
     // Each outline goes round everything nearer too, and the nearer ones lie on top.
     for (let i = bands.length - 1; i >= 0; i--) if (bands[i].length) { tint(bands[i], STEPS[i]); edge(bands.slice(0, i + 1).flat(), STEPS[i], 0.09 - i * 0.004); }
   }
+  /** A path as points to draw it through: each tile's middle, and where it passes from one to the next. */
+  private trail(path: Tile[]) {
+    return path.flatMap((t, i) => { const n = path[i + 1], at = spot(this.map, t, 0.14); if (!n) return [at]; const dx = (n.x - t.x) / 2, dy = (n.y - t.y) / 2, mid = place(this.map, { x: t.x + dx, y: t.y + dy }, Math.max(rise(this.map, t, dx, dy), rise(this.map, n, -dx, -dy)) + 0.14); return [at, mid]; });
+  }
   /** The way to a tile and the actions it takes, with a shield on each side of it that has cover (east, west, north, south). */
   showPath(path: Tile[] | null, cover: number[] = [], used = 1, danger = false) {
     this.clearPlan();
     if (!path) return;
-    const end = path.at(-1)!, at = place(this.map, end), color = STEPS[used - 1];
-    if (path.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map((p) => place(this.map, p, 0.14)), false, 'catmullrom', 0.15), path.length * 5, 0.06, 5), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 3; this.plan.add(m); }
-    const box = this.flat(new THREE.PlaneGeometry(T * 0.92, T * 0.92), danger ? 0xff6a5a : color, 0.4); box.position.copy(at).setY(0.1); this.plan.add(box);
+    const end = path.at(-1)!, at = spot(this.map, end), color = STEPS[used - 1];
+    if (path.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(this.trail(path), false, 'catmullrom', 0.15), path.length * 6, 0.06, 5), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 3; this.plan.add(m); }
+    const box = this.flat(new THREE.PlaneGeometry(T * 0.92, T * 0.92), danger ? 0xff6a5a : color, 0.4); box.position.copy(at).setY(at.y + 0.1); this.plan.add(box);
     const cost = document.createElement('div'); cost.className = 'xcost'; cost.dataset.n = String(used); cost.textContent = `${used} ${used > 1 ? 'actions' : 'action'}`;
-    const label = new CSS2DObject(cost); label.position.copy(at).setY(1.5); this.plan.add(label);
+    const label = new CSS2DObject(cost); label.position.copy(at).setY(at.y + 1.5); this.plan.add(label);
     [[1, 0], [-1, 0], [0, -1], [0, 1]].forEach(([dx, dz], i) => {
       if (!cover[i]) return;
       const el = document.createElement('div'); el.className = `xshield ${cover[i] === 2 ? 'full' : 'half'}`;
@@ -692,8 +717,8 @@ export class GroundScene {
   showBlast(at: Tile | null, radius = 0, ok = true) {
     this.clearPlan();
     if (!at) return;
-    const c = ok ? 0xff7a3a : 0x8a94a8, p = place(this.map, at), fill = this.flat(new THREE.CircleGeometry((radius + 0.35) * T, 48), c, 0.28), ring = this.flat(new THREE.RingGeometry((radius + 0.28) * T, (radius + 0.35) * T, 48), c, 1);
-    fill.position.copy(p).setY(0.1); ring.position.copy(p).setY(0.11); this.plan.add(fill, ring);
+    const c = ok ? 0xff7a3a : 0x8a94a8, p = place(this.map, at, this.top(at, radius)), fill = this.flat(new THREE.CircleGeometry((radius + 0.35) * T, 48), c, 0.28), ring = this.flat(new THREE.RingGeometry((radius + 0.28) * T, (radius + 0.35) * T, 48), c, 1);
+    fill.position.copy(p).setY(p.y + 0.1); ring.position.copy(p).setY(p.y + 0.11); this.plan.add(fill, ring);
   }
   dispose() {
     this.running = false;

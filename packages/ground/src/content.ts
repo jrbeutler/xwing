@@ -32,6 +32,8 @@ export const THROW = 8;
 export const BLAST = { grenade: { radius: 1.5, damage: 3 }, rocket: { radius: 2.3, damage: 6 } } as const;
 /** An air strike hits this many tiles each way from the one marked: 3 by 3. */
 export const STRIKE = { reach: 1, damage: 4 } as const;
+/** To hit from a roof at someone below. Shots the other way find them in half cover, behind the roof's edge. */
+export const HIGH_GROUND = 15;
 /** Someone just revived keeps low until their next turn: this much harder to hit, and rarely hit critically. */
 export const LOW = -15;
 /** Going down this often without treatment is death. */
@@ -96,12 +98,12 @@ export const ROLES: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'c
 /** What each kind of piece does: high ones are full cover and block sight, soft ones are destroyed by explosives. */
 export const LOOKS: Record<Look, { high: boolean; soft: boolean }> = (() => {
   const low = { high: false, soft: false }, high = { high: true, soft: false }, crate = { high: false, soft: true }, screen = { high: true, soft: true };
-  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low };
+  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low, steps: low, roof: high };
 })();
 /** Makes a map's pieces, with an id each. */
-const layer = () => { let n = 0; return (look: Look, x: number, y: number, w = 1, h = 1): Piece => ({ id: `${look}${n++}`, look, x, y, w, h, ...LOOKS[look] }); };
+export const layer = () => { let n = 0; return (look: Look, x: number, y: number, w = 1, h = 1): Piece => ({ id: `${look}${n++}`, look, x, y, w, h, ...LOOKS[look] }); };
 /** A landing zone: a block of tiles, column by column. */
-const zone = (x: number, y: number, w: number, h: number) => Array.from({ length: w * h }, (_, i) => ({ x: x + Math.floor(i / h), y: y + (i % h) }));
+export const zone = (x: number, y: number, w: number, h: number) => Array.from({ length: w * h }, (_, i) => ({ x: x + Math.floor(i / h), y: y + (i % h) }));
 
 /** The reactor: land in the south-west, cross the yard, breach the reactor hall in the north, leave from the south-east. */
 export const REACTOR: GroundMap = (() => {
@@ -184,7 +186,7 @@ export const JUNGLE: GroundMap = (() => {
 export const STATION: GroundMap = (() => {
   const p = layer();
   return {
-    id: 'station', name: 'Space station', blurb: 'Rooms, doorways and one long corridor. Fight round the corners; there is always another way through.', theme: 'station', floors: [{ x: 0, y: 8, w: 8, h: 10 }, { x: 16, y: 8, w: 8, h: 10 }, { x: 7, y: 22, w: 10, h: 8 }], w: 24, h: 30, reactor: { x: 11, y: 26 },
+    id: 'station', name: 'Space station', blurb: 'Rooms, doorways and one long corridor. Fight round the corners; there is always another way through.', theme: 'station', corridor: 19, floors: [{ x: 0, y: 8, w: 8, h: 10 }, { x: 16, y: 8, w: 8, h: 10 }, { x: 7, y: 22, w: 10, h: 8 }], w: 24, h: 30, reactor: { x: 11, y: 26 },
     starts: [{ x: 4, y: 2 }, { x: 6, y: 1 }, { x: 2, y: 1 }, { x: 4, y: 0 }],
     evac: zone(18, 1, 4, 3),
     drops: [{ x: 0, y: 19 }, { x: 23, y: 19 }, { x: 0, y: 29 }, { x: 23, y: 29 }],

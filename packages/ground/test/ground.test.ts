@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOW, GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
+import { HIGH_GROUND, LOW, GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, makeMap, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -60,6 +60,25 @@ describe('ground mission', () => {
       for (const t of [{ x: map.reactor.x, y: map.reactor.y - 1 }, ...map.evac]) expect(ways.has(key(t)), `${door[0].x},${door[0].y} shut: ${t.x},${t.y}`).toBe(true);
     }
   });
+  it.each(MAPS)('makes a new and fair $id every time: nobody in a wall or in sight, everything in reach, and no one doorway that shuts the team out', (base) => {
+    const looks = new Set<string>(); let roofs = 0;
+    for (let seed = 0; seed < 60; seed++) {
+      const map = makeMap(base.id, seed), s = createGroundGame({ seed, map }), why = `seed ${seed}`;
+      expect(map, why).not.toBe(base); looks.add(JSON.stringify(map.pieces));
+      const used = new Set<number>();
+      for (const p of map.pieces) { expect({ high: p.high, soft: p.soft }).toEqual(LOOKS[p.look]); if (p.on) { expect(map.pieces.some((q) => q.look === 'roof' && p.x >= q.x && p.y >= q.y && p.x < q.x + q.w && p.y < q.y + q.h)).toBe(true); continue; } for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) { expect(x >= 0 && y >= 0 && x < map.w && y < map.h && !used.has(key({ x, y })), `${why} ${p.id}`).toBe(true); used.add(key({ x, y })); } }
+      for (const u of s.units) expect(isFree(s, u, u), `${why} ${u.id}`).toBe(true);
+      expect(s.units.filter((u) => u.side === 'p2' && s.units.some((a) => a.side === 'p1' && sees(s, a, u))), why).toEqual([]);
+      expect(map.pods.flatMap((p) => p.cls).sort()).toEqual(base.pods.flatMap((p) => p.cls).sort());
+      roofs += map.pieces.some((p) => p.look === 'roof') ? 1 : 0;
+      const front = { x: map.reactor.x, y: map.reactor.y - 1 }, must = [front, ...map.evac, ...map.drops, ...map.pods.flatMap((p) => [p.at, p.walk])], ways = walk({ ...s, units: [] }, s.units[0], 200);
+      for (const t of must) expect(canStop(ways.get(key(t))), `${why} ${t.x},${t.y}`).toBe(true);
+      // Any one tile held, and there is still a way: a sample of them, as there are many.
+      for (let x = seed % 7; x < map.w; x += 7) for (let y = 4; y < map.h; y += 3) if (!cell(s, x, y) && !must.some((t) => t.x === x && t.y === y)) expect(walk({ ...s, units: [], pieces: [...s.pieces, { id: 'shut', x, y, w: 1, h: 1, high: true, soft: false, look: 'wall' }] }, s.units[0], 200).has(key(front)), `${why} ${x},${y} shut`).toBe(true);
+    }
+    expect(looks.size).toBe(60); expect(roofs).toBeGreaterThan(45);
+    expect(makeMap(base.id, 5)).toEqual(makeMap(base.id, 5));
+  }, 20000);
   it('cover works only on the side the fire comes from', () => {
     const s = field([[5, 10, false]]);
     expect(coverFrom(s, { x: 5, y: 11 }, { x: 5, y: 5 })).toBe(1);
@@ -420,5 +439,41 @@ describe('training and kit', () => {
     }
     let s = field(); s.units = s.units.filter((u) => u.id !== 'e1'); put(s, 'a4', 5, 6); give(s, 'a4', 'field'); Object.assign(unitOf(s, 'a1'), { hp: 1 });
     expect(unitOf(applyGround(s, { type: 'heal', unit: 'a4', target: 'a1' }), 'a1').hp).toBe(8);
+  });
+});
+
+describe('high ground', () => {
+  /** A 3 by 2 building at 5,7 with steps up its south side, and a low piece at its north-east corner. */
+  const place = () => {
+    const s = field(), p = (look: 'roof' | 'steps' | 'barrier', x: number, y: number, w: number, h: number, more = {}): Piece => ({ id: `${look}${x}`, look, x, y, w, h, ...LOOKS[look], ...more });
+    s.pieces = [p('roof', 5, 7, 3, 2), p('steps', 6, 5, 1, 2, { up: 2 }), p('barrier', 7, 8, 1, 1, { on: true })];
+    return s;
+  };
+  it('is climbed by its steps and no other way, and has to be left by them too', () => {
+    const s = place(); put(s, 'a1', 6, 4);
+    const w = walk(s, unitOf(s, 'a1'), 4);
+    expect([w.get(key({ x: 6, y: 5 }))!.cost, w.get(key({ x: 6, y: 7 }))!.cost]).toEqual([1, 3]);
+    put(s, 'a1', 4, 7); expect(walk(s, unitOf(s, 'a1'), 3).has(key({ x: 5, y: 7 }))).toBe(false);
+    put(s, 'a1', 5, 8); expect(walk(s, unitOf(s, 'a1'), 2).has(key({ x: 5, y: 9 }))).toBe(false);
+  });
+  it('helps whoever is on it to hit, and its edge covers them from below', () => {
+    const s = place(); put(s, 'a4', 6, 8); put(s, 'e1', 6, 14);
+    const down = shotAt(s, unitOf(s, 'a4'), unitOf(s, 'e1'))!, up = shotAt(s, unitOf(s, 'e1'), unitOf(s, 'a4'))!;
+    expect(down.why).toContainEqual(['High ground', HIGH_GROUND]); expect(down.flanked).toBe(true);
+    expect([up.cover, up.flanked]).toEqual([1, false]); expect(up.why.map((x) => x[0])).not.toContain('High ground');
+    // Two on the same roof are as good as each other.
+    put(s, 'e1', 5, 7); expect(shotAt(s, unitOf(s, 'a4'), unitOf(s, 'e1'))!.why.map((x) => x[0])).not.toContain('High ground');
+  });
+  it('sees over a wall, unless whoever is below is close behind it; from the ground the building itself is one', () => {
+    const s = place(), wall = (y: number): Piece => ({ id: 'w', look: 'wall', x: 3, y, w: 7, h: 1, ...LOOKS.wall });
+    expect(sees(s, { x: 6, y: 3 }, { x: 6, y: 14 })).toBe(false);
+    const roof = s.pieces; s.pieces = [...roof, wall(10)]; expect(sees(s, { x: 6, y: 8 }, { x: 6, y: 16 })).toBe(true); expect(sees(s, { x: 6, y: 16 }, { x: 6, y: 8 })).toBe(true);
+    s.pieces = [...roof, wall(15)]; expect(sees(s, { x: 6, y: 8 }, { x: 6, y: 16 })).toBe(false);
+  });
+  it('is out of reach of a blade, a stim pack or a helping hand from the ground', () => {
+    const s = place(); put(s, 'a4', 4, 8); put(s, 'e1', 5, 8);
+    expect(targetsOf(s, unitOf(s, 'a4'), 'melee')).toEqual([]);
+    put(s, 'e1', 5, 14); Object.assign(put(s, 'a2', 5, 8), { status: 'down', hp: 0, bleed: 2 }); expect(targetsOf(s, unitOf(s, 'a4'), 'revive')).toEqual([]);
+    put(s, 'a4', 6, 8); expect(targetsOf(s, unitOf(s, 'a4'), 'revive')).toHaveLength(1);
   });
 });
