@@ -220,7 +220,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
       if (!list.length) return;
       return target(what as Aimed, best(u, what as Aimed, list).id);
     } else if (what === 'evac') {
-      const left = s.units.filter((x) => x.side === 'p1' && x.status === 'down' && !atExit(s, x)).map(who);
+      const left = s.units.filter((x) => x.side === 'p1' && x.status === 'down' && !atExit(s, x)).map(last);
       return void ask(`Leave without ${left.join(' and ')}? They will be lost.`, 'Leave now').then((yes) => { if (yes && live) void play({ type: 'evac', unit: u.id }); });
     } else return void play({ type: what, unit: u.id } as GroundCommand);
     render();
