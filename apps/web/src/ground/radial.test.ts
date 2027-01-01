@@ -31,7 +31,9 @@ describe('what goes on the ring', () => {
     const s = game(), u = of(s, 'assault');
     u.ap = 0;
     expect(ids(s, u)).toEqual(['move', 'shoot']);
-    Object.assign(u, s.map.evac[0]);
+    // The team can leave without whoever is down, once everyone else is at the way out.
+    s.fuse = 3; s.units.filter((x) => x.side === 'p1').forEach((x, i) => Object.assign(x, s.map.evac[i]));
+    Object.assign(of(s, 'heavy'), { status: 'down', hp: 0, x: 0, y: 0 });
     expect(ids(s, u)).toEqual(['move', 'shoot', 'evac']);
   });
   it('has a letter of its own for everything', () => {

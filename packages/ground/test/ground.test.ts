@@ -214,8 +214,9 @@ describe('ground mission', () => {
     let s = field(); s.map = { ...s.map, evac: [{ x: 2, y: 2 }] };
     put(s, 'a2', 3, 1); Object.assign(unitOf(s, 'a2'), { status: 'down', hp: 0, bleed: 1 });
     s = applyGround(s, { type: 'carry', unit: 'a4', target: 'a2' });
-    s = applyGround(applyGround(s, { type: 'move', unit: 'a4', to: { x: 2, y: 2 } }), { type: 'evac', unit: 'a4' });
-    expect([unitOf(s, 'a4').status, unitOf(s, 'a2').status]).toEqual(['out', 'out']);
+    s.fuse = 3; for (const u of s.units) if (u.side === 'p1' && u.id !== 'a4' && u.id !== 'a2') u.status = 'dead';
+    s = applyGround(s, { type: 'move', unit: 'a4', to: { x: 2, y: 2 } });
+    expect([unitOf(s, 'a4').status, unitOf(s, 'a2').status, s.over?.won]).toEqual(['out', 'out', true]);
   });
   it('a stim pack gives health back until they run out, and a recruit can bring more slots', () => {
     const s = field(); put(s, 'a4', 5, 4); unitOf(s, 'a1').hp = 1;
@@ -236,17 +237,43 @@ describe('ground mission', () => {
     expect(pod.every((u) => unitOf(n, u.id).awake)).toBe(true);
     expect(targetsOf(n, unitOf(n, 'a1'), 'shoot').length).toBeGreaterThanOrEqual(0);
   });
-  it('setting the charge and getting out wins; leaving without it loses', () => {
+  it('setting the charge and reaching the way out wins at once; being there without it does nothing', () => {
     const s = createGroundGame({ seed: 4 });
     s.units = s.units.filter((u) => u.id === 'a1' || u.id === 'e8');
     put(s, 'a1', 11, 27); put(s, 'e8', 1, 31); unitOf(s, 'e8').awake = true;
     let n = applyGround(s, { type: 'plant', unit: 'a1' });
     expect(n.fuse).toBe(6);
-    put(n, 'a1', 19, 2);
-    n = applyGround(n, { type: 'evac', unit: 'a1' });
+    put(n, 'a1', 19, 4);
+    n = applyGround(n, { type: 'move', unit: 'a1', to: { x: 19, y: 3 } });
     expect(n.over).toMatchObject({ won: true });
-    put(s, 'a1', 19, 2);
-    expect(applyGround(s, { type: 'evac', unit: 'a1' }).over).toMatchObject({ won: false });
+    put(s, 'a1', 19, 4);
+    const early = applyGround(s, { type: 'move', unit: 'a1', to: { x: 19, y: 3 } });
+    expect([early.over, blocked(early, unitOf(early, 'a1'), 'evac')]).toEqual([null, 'Set the charge first']);
+  });
+  describe('getting the team out', () => {
+    /** The charge is set; a1 is a step from the way out, a2 wherever he is put, and one enemy is far off. */
+    const team = (x: number, y: number) => { const s = createGroundGame({ seed: 4 }); s.units = s.units.filter((u) => ['a1', 'a2', 'e8'].includes(u.id)); put(s, 'a1', 19, 4); put(s, 'a2', x, y); put(s, 'e8', 1, 31); s.fuse = 3; return s; };
+    const go = (s: GroundState) => applyGround(s, { type: 'move', unit: 'a1', to: { x: 19, y: 3 } });
+    it('waits for the last of them, who can still fight', () => {
+      let s = go(team(20, 6));
+      expect([s.over, unitOf(s, 'a1').status, blocked(s, unitOf(s, 'a1'), 'evac')]).toEqual([null, 'up', 'Wait for everyone']);
+      s = applyGround(s, { type: 'move', unit: 'a2', to: { x: 20, y: 3 } });
+      expect([s.over?.won, groundReport(s).soldiers.map((x) => x.home)]).toEqual([true, [true, true]]);
+    });
+    it('does not leave anyone down elsewhere unless told to, but takes one who lies there', () => {
+      const hurt = (x: number, y: number) => { const s = team(x, y); Object.assign(unitOf(s, 'a2'), { status: 'down', hp: 0, bleed: 2 }); return go(s); };
+      const s = hurt(12, 12);
+      expect(s.over).toBeNull();
+      const n = applyGround(s, { type: 'evac', unit: 'a1' });
+      expect([n.over?.won, unitOf(n, 'a2').status]).toEqual([true, 'dead']);
+      expect(groundReport(hurt(20, 2)).soldiers.map((x) => x.home)).toEqual([true, true]);
+    });
+    it('when it blows, those at the way out are clear and the rest are lost', () => {
+      let s = go(team(5, 20)); s.fuse = 1;
+      s = applyGround(s, { type: 'endTurn' });
+      while (!s.over && s.turn === 'p2') s = applyGround(s, { type: 'endTurn' });
+      expect([s.over?.won, unitOf(s, 'a1').status, unitOf(s, 'a2').status]).toEqual([true, 'out', 'dead']);
+    });
   });
   it('the computer can play both sides to the end, the same each time from a seed', () => {
     const play = (seed: number) => { let s = createGroundGame({ seed }), n = 0; while (!s.over && n++ < 1500) s = applyGround(s, groundDecide(s)); return { s, n }; };

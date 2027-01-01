@@ -138,10 +138,13 @@ function look(s: GroundState) {
 // ---- what a unit can do now ----
 /** Actions an ability takes. Overwatch, hunkering and suppressing also use up whatever is left. */
 export const costOf = (u: Unit, a: AbilityId | 'move') => (a === 'shoot' || a === 'suppress' ? CLASSES[u.cls].weapon.cost : a === 'evac' || a === 'rungun' ? 0 : 1);
+export const atExit = (s: GroundState, t: Tile) => s.map.evac.some((x) => same(x, t));
+/** The charge is set, and the team has to get to the way out. */
+export const leaving = (s: GroundState) => s.goal === 'sabotage' && s.fuse !== null;
 /** Why an ability can't be used, or null when it can. Targets are checked separately. */
 export function blocked(s: GroundState, u: Unit, a: AbilityId): string | null {
   if (u.status !== 'up' || s.over || s.turn !== u.side) return 'Not now';
-  if (a === 'evac') return !s.map.evac.some((t) => same(t, u)) ? 'Not at the landing zone' : null;
+  if (a === 'evac') return u.side !== 'p1' ? 'Not theirs' : !leaving(s) ? 'Set the charge first' : !up(s, 'p1').every((x) => atExit(s, x)) ? 'Wait for everyone' : null;
   if (u.ap < 1) return 'No actions left';
   if (a === 'plant') return s.fuse !== null ? (s.goal === 'capital' ? 'Already yours' : 'Already set') : range(u, s.map.reactor) > 1.5 ? `Stand next to the ${s.goal === 'capital' ? 'command console' : 'reactor'}` : null;
   if (u.carrying) return 'Carrying someone';
@@ -246,10 +249,8 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
   } else {
     no(blocked(s, u, c.type));
     if (c.type === 'evac') {
-      const with_ = u.carrying ? unitOf(s, u.carrying) : null;
-      u.status = 'out'; if (with_) with_.status = 'out';
-      letUp(s, u);
-      tell(s, { type: 'did', id: u.id, what: 'evac', ...(with_ ? { target: with_.id } : {}) });
+      // Without whoever is down elsewhere: with nobody left behind, they go by themselves.
+      getOut(s);
     } else if (c.type === 'plant') { u.ap--; s.fuse = s.goal === 'capital' ? HOLD : FUSE; tell(s, { type: 'planted', id: u.id }); }
     else {
       if (c.type === 'rungun') { u.ap++; u.cooldown = 4; }
@@ -275,8 +276,20 @@ function march(s: GroundState, u: Unit, path: Tile[]) {
   }
   flush();
 }
+/** Everyone at the way out leaves, with whoever they carry or lies there. */
+function getOut(s: GroundState) {
+  for (const u of s.units) if (u.side === 'p1' && (u.status === 'up' || u.status === 'down') && atExit(s, u)) {
+    const with_ = u.carrying ? unitOf(s, u.carrying) : null;
+    u.status = 'out'; if (with_) with_.status = 'out';
+    letUp(s, u);
+    tell(s, { type: 'did', id: u.id, what: 'evac', ...(with_ ? { target: with_.id } : {}) });
+  }
+}
 function check(s: GroundState) {
   if (s.over) return;
+  // The mission is done as soon as everyone still alive is at the way out.
+  const left = s.units.filter((x) => x.side === 'p1' && (x.status === 'up' || x.status === 'down'));
+  if (leaving(s) && left.some((x) => x.status === 'up') && left.every((x) => atExit(s, x))) getOut(s);
   const team = s.units.filter((x) => x.side === 'p1'), out = team.filter((x) => x.status === 'out').length;
   if (up(s, 'p1').length) return;
   if (s.goal === 'capital') {
@@ -313,6 +326,8 @@ function endTurn(s: GroundState) {
       else if (--s.fuse <= 0) { s.over = { won: true, why: 'The command center is yours, and the capital with it.' }; tell(s, { type: 'over', ...s.over }); return; }
       else tell(s, { type: 'warned', what: 'holding', rounds: s.fuse });
     } else if (s.fuse !== null && --s.fuse <= 0) {
+      // It blows: whoever has reached the way out is clear of it.
+      getOut(s);
       for (const x of s.units) if (['up', 'down', 'carried'].includes(x.status) && x.side === 'p1') x.status = 'dead';
       check(s);
       return;

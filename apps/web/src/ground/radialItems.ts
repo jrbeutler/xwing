@@ -23,9 +23,9 @@ export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; abo
   rocket: { name: 'Rocket', icon: 'rocket', key: 't', about: 'One action. A big blast at long range. Never misses.' },
   strike: { name: 'Air strike', icon: 'strike', key: 'i', about: 'One action. Marks a 3 by 3 area in sight. The fighters hit it when the turn ends, friends included.' },
   heal: { name: 'Stim pack', icon: 'heal', key: 'e', about: 'Give 4 health back, to themselves or a soldier beside them. One action.' },
-  plant: { name: 'Set charge', icon: 'plant', key: 'c', about: 'Set the charge on the reactor, then get out.' },
+  plant: { name: 'Set charge', icon: 'plant', key: 'c', about: 'Set the charge on the reactor, then get everyone to the way out.' },
   carry: { name: 'Carry', icon: 'carry', key: 'y', about: 'Pick up the downed soldier beside them.' },
-  evac: { name: 'Get out', icon: 'evac', key: 'x', about: 'Leave the mission from the way out.' },
+  evac: { name: 'Leave now', icon: 'evac', key: 'x', about: 'Everyone standing is at the way out. Leave without whoever is down.' },
 };
 /** The things that only the right moment offers: they stand out. */
 const SITUATIONAL: AbilityId[] = ['revive', 'plant', 'carry', 'evac'];

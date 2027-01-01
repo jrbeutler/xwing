@@ -20,7 +20,7 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 - A soldier's choices are a ring around them (`radial*.ts`). It opens on selecting them; tap them, their button or the ring's centre to close or reopen it.
   Tap a wedge, or press, slide to it and let go. Dimmed ones say why. At most eight show.
 - Move tints and outlines where they can go by what it takes: blue one action, yellow two, violet three (white four, with run and gun). The tile pointed at says so too (tap a tile, then confirm; a mouse click goes at once). It also shows the chance to hit each enemy in view from there (`shotFrom`), faded when there would be too few actions left to fire this turn. The gun aims at the best target; step through the rest with the arrows.
-- Keys: 1-4 soldiers; M move, F fire, P sidearm, R revive, O overwatch, H hunker, N run & gun, U suppress, G grenade, T rocket, E heal, C charge, Y carry, X get out;
+- Keys: 1-4 soldiers; M move, F fire, P sidearm, R revive, O overwatch, H hunker, N run & gun, U suppress, G grenade, T rocket, E heal, C charge, Y carry, X leave now;
   Tab or arrows for the next; Enter confirms; Escape goes back a step.
 - A new ability needs a line in `ITEMS` (`radialItems.ts`) and an icon. If it is aimed or thrown, add it to `AIMED` or `THROWN` there too.
 - The view stays with the soldier the player chose, even when they are spent or a new round starts. Only the player moves on to another.
@@ -55,6 +55,9 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 - Goals (`Goal`): `sabotage`, or `capital`: take the command console, then keep someone within 4 tiles of it for `HOLD` rounds.
 - `Recruit.downs` carries over between missions in the war; at `MAX_DOWNS` (3) going down is death at once.
 - `createGroundGame`'s `extra` adds or removes enemies: the war sets it from the garrison.
+- Getting out (`leaving`, `atExit`): once the charge is set, the mission is won the moment everyone still alive is at the way out. Until then those who got there stay and
+  fight. Someone carried there, or lying there, counts. If someone is down elsewhere, the rest can wait, fetch them or leave without them (`evac`, one order for the whole team).
+  When the charge blows, whoever is at the way out is clear and the rest are lost. Giving up is Withdraw, in the menu.
 - The charge blows after 6 rounds. More enemies land from round 9, every 3 rounds.
 
 ## Maps

@@ -1,7 +1,7 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
 import { soldierFace } from '../soldierFaces';
 import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
-  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, MAX_DOWNS } from '@xw/ground';
+  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, MAX_DOWNS, atExit, leaving } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
@@ -147,7 +147,8 @@ export function openGround(back: () => void, war?: GroundBattle) {
         // Only what can be seen takes time, or shows at all.
         if (!at(e.id)) { draw(e.units); break; }
         if (e.what === 'suppress') await v.shoulder(e.id, e.target!);
-        v.float(e.id, ITEMS[e.what].name.toUpperCase(), 'good'); log(`${who(u(e.id))}: ${ITEMS[e.what].name.toLowerCase()}${e.target ? ` ${who(u(e.target))}` : ''}.`);
+        if (e.what === 'evac') { v.float(e.id, 'OUT', 'good'); log(`${who(u(e.id))} gets out${e.target ? ` with ${who(u(e.target))}` : ''}.`); }
+        else { v.float(e.id, ITEMS[e.what].name.toUpperCase(), 'good'); log(`${who(u(e.id))}: ${ITEMS[e.what].name.toLowerCase()}${e.target ? ` ${who(u(e.target))}` : ''}.`); }
         if (e.what === 'suppress') await v.suppress(e.id, e.target!);
         else if (e.what === 'carry') await v.lift(e.id, e.target!);
         else if (e.what === 'evac') await v.leave(e.id);
@@ -158,7 +159,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
       }
       case 'perk': { draw(e.units); v.float(e.id, `${PERKS[e.what].name.toUpperCase()} · +1 ACTION`, 'good'); log(`${who(u(e.id))}: ${PERKS[e.what].name.toLowerCase()}, one more action.`); await v.look(u(e.id), { ms: 300 }); await v.signal(e.id); await v.tween(300); break; }
       case 'bleeding': { const x = u(e.id); draw(e.units); log(`${who(x)} is down, and must be revived next turn.`); break; }
-      case 'planted': await v.plant(e.id); draw(e.units); if (s.goal === 'capital') { v.hold(HOLD); banner(`COMMAND CENTER TAKEN · HOLD IT ${HOLD} ROUNDS`, 'round', 2600); log(`<b>The command center is ours. Keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds.</b>`, true); await v.tween(1100); break; } v.goals(true); banner(`CHARGE SET · ${FUSE} ROUNDS TO GET OUT`, 'destroyed', 2600); log('<b>The charge is set. Get to the way out.</b>', true); await v.look(s.map.evac[4], { ms: 900 }); await v.tween(1100); break;
+      case 'planted': await v.plant(e.id); draw(e.units); if (s.goal === 'capital') { v.hold(HOLD); banner(`COMMAND CENTER TAKEN · HOLD IT ${HOLD} ROUNDS`, 'round', 2600); log(`<b>The command center is ours. Keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds.</b>`, true); await v.tween(1100); break; } v.goals(true); banner(`CHARGE SET · ${FUSE} ROUNDS TO GET OUT`, 'destroyed', 2600); log('<b>The charge is set. Get everyone to the way out.</b>', true); await v.look(s.map.evac[4], { ms: 900 }); await v.tween(1100); break;
       case 'reinforced': draw(e.units); banner('MORE ENEMIES ARRIVE', 'hull', 1800); log('<b>More enemies have arrived.</b>', true); await v.tween(900); break;
       case 'warned': if (e.what === 'blowing') log(`The reactor blows in ${e.rounds}.`, true); if (e.what === 'holding') { v.hold(e.rounds); log(`Hold the command center: ${e.rounds} more.`, true); } break;
       case 'holdLost': v.hold(null); banner('COMMAND CENTER LOST', 'hull', 2000); log('<b>Nobody was left to hold the command center. Take it again.</b>', true); await v.tween(900); break;
@@ -193,7 +194,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     sel = id && unitOf(s, id).status === 'up' ? id : up(s, 'p1')[0]?.id ?? null;
     mode = { kind: 'idle' };
     const u = me();
-    // A spent soldier has nothing to offer, unless they stand where they can get out.
+    // A spent soldier has nothing to offer, unless the team can leave.
     ringOpen = open && !!u && (u.ap > 0 || !blocked(s, u, 'evac'));
     scene.picked = sel;
     draw(s.units);
@@ -218,6 +219,9 @@ export function openGround(back: () => void, war?: GroundBattle) {
       const list = targetsOf(s, u, what as Aimed);
       if (!list.length) return;
       return target(what as Aimed, best(u, what as Aimed, list).id);
+    } else if (what === 'evac') {
+      const left = s.units.filter((x) => x.side === 'p1' && x.status === 'down' && !atExit(s, x)).map(who);
+      return void ask(`Leave without ${left.join(' and ')}? They will be lost.`, 'Leave now').then((yes) => { if (yes && live) void play({ type: 'evac', unit: u.id }); });
     } else return void play({ type: what, unit: u.id } as GroundCommand);
     render();
   }
@@ -271,10 +275,10 @@ export function openGround(back: () => void, war?: GroundBattle) {
     root.classList.toggle('shooting', busy ? quiet : mode.kind === 'target' && !FRIENDLY.includes(mode.what));
     root.classList.toggle('quiet', busy && quiet);
     $('.fl-round').textContent = `Round ${s.round}`;
-    const land = landing(s);
+    const land = landing(s), safe = (x: Unit) => atExit(s, x.status === 'carried' ? own.find((y) => y.carrying === x.id) ?? x : x), there = own.filter((x) => x.status === 'out' || (x.status !== 'dead' && safe(x)));
     $('.xgoaltext').innerHTML = s.goal === 'capital' ? (s.fuse !== null ? (holding(s) ? `<b class="xgood">Hold the command center: ${s.fuse}</b>` : '<b class="xbad">Get back to the command center</b>') : `Take the command center${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`)
-      : s.fuse !== null ? `<b class="xbad">Reactor blows in ${s.fuse}</b> · get out` : `Set a charge on the reactor${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`;
-    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${[`${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}`, ...x.perks.map((p) => `${PERKS[p].name}: ${PERKS[p].about}`)].join('\n')}">${soldierFace(x, 38, x.status === 'dead' ? 'lost' : x.hp ? undefined : 'injured')}<b>${last(x)}</b><small>${x.status === 'up' ? CLASSES[x.cls].name : { down: 'Revive now', dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
+      : s.fuse !== null ? `<b class="xbad">Reactor blows in ${s.fuse}</b> · ${there.length} of ${own.filter((x) => x.status !== 'dead').length} at the way out` : `Set a charge on the reactor${land > 0 && land <= 3 ? ` · <b class="xbad">enemies arrive in ${land}</b>` : ''}`;
+    team.innerHTML = own.map((x, i) => `<button data-u="${x.id}" class="${x.id === sel ? 'on' : ''} ${x.status} ${x.status === 'up' && !x.ap ? 'spent' : ''}" ${x.status === 'up' ? '' : 'disabled'} title="${[`${CLASSES[x.cls].name}: ${CLASSES[x.cls].blurb}`, ...x.perks.map((p) => `${PERKS[p].name}: ${PERKS[p].about}`)].join('\n')}">${soldierFace(x, 38, x.status === 'dead' ? 'lost' : x.hp ? undefined : 'injured')}<b>${last(x)}</b><small>${x.status === 'up' ? (leaving(s) && there.includes(x) ? 'At the exit' : CLASSES[x.cls].name) : { down: 'Revive now', dead: 'Dead', carried: 'Carried', out: 'Got out' }[x.status]}</small>${pips(x)}<span class="xap">${'<i></i>'.repeat(x.status === 'up' ? x.ap : 0)}</span><kbd>${i + 1}</kbd></button>`).join('')
       + `<button class="xend" data-end ${up(s, 'p1').some((x) => x.ap > 0) ? '' : 'data-ready'}><b>End turn</b></button>`;
     team.querySelectorAll<HTMLButtonElement>('[data-u]').forEach((b) => { b.onclick = () => tapSoldier(b.dataset.u!); });
     team.querySelector<HTMLButtonElement>('[data-end]')!.onclick = () => void play({ type: 'endTurn' });
@@ -357,7 +361,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   }
 
   // ---- start, help and the end ----
-  const help = () => `<h2>${GOALS[goal].name}</h2><p>${goal === 'capital' ? `Four soldiers. Stand next to the command console and take it, then keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds. They counterattack at once. ` : 'Four soldiers. Find the reactor, stand next to it and set a charge, then get to the way out within ' + FUSE + ' rounds. '}More enemies arrive from round ${LANDINGS}, then every ${EVERY} rounds.</p>
+  const help = () => `<h2>${GOALS[goal].name}</h2><p>${goal === 'capital' ? `Four soldiers. Stand next to the command console and take it, then keep someone within ${HOLD_REACH} tiles of it for ${HOLD} rounds. They counterattack at once. ` : 'Four soldiers. Find the reactor, stand next to it and set a charge, then get everyone to the way out within ' + FUSE + ' rounds. The mission ends when the last of them is there. '}More enemies arrive from round ${LANDINGS}, then every ${EVERY} rounds.</p>
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
     <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
