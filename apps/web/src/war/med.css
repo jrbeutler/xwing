@@ -1,0 +1,27 @@
+/* Forces, Med bay: on top of the Ships and Crew screens' styles (shipyard.css, crew.css). */
+.md-head { text-align: center; } .md-head h1 { margin: 0; font: 700 23px/1.1 Oxanium, system-ui, sans-serif; } .md-head p { margin: 3px 0 0; color: #b7c5d4; font-size: 14px; }
+.md-charts { position: absolute; inset: 0; } .md-chart { position: absolute; left: 0; top: 0; min-width: 64px; min-height: 44px; max-width: 118px; display: grid; justify-items: center; align-content: center; gap: 1px; padding: 5px 9px; color: #9fc4dc; background: #0a1420d9; border: 1px dashed #3f6c8c; border-radius: 12px; will-change: transform; } .sy-ui .md-chart { transition: border-color .15s; }
+.md-chart b { font: 700 14px/1.2 Oxanium, system-ui, sans-serif; } .md-chart small { font-size: 12.5px; color: #b9efe2; } .md-chart.on { color: #fff; border: 1px solid #45e8c6; background: #07201fe0; }
+.md-card { flex-basis: 212px; } .md-risk { border-color: #ff8d7c; } .md-who { display: flex; align-items: center; gap: 10px; min-width: 0; } .md-who > div { min-width: 0; } .md-who b { display: block; font: 700 16px/1.15 Oxanium, system-ui, sans-serif; } .md-who small { font-size: 13px; color: #b7c5d4; }
+.sy-card .md-state { flex: 1; display: flex; align-items: center; gap: 8px; } .sy-card .md-state.cr-warn { color: #ff9d8f; }
+.md-downs { display: inline-flex; gap: 4px; flex: none; } .md-downs i { width: 9px; height: 15px; border-radius: 3px; border: 1px solid #6d8196; } .md-downs .hit { background: #ff7a68; border-color: #ff7a68; }
+.sy-ui .md-more { width: auto; min-height: 44px; height: auto; padding: 0 14px; border: 1px solid #40566e; border-radius: 11px; background: #0a1420d9; color: #d5e0ea; font-size: 14px; font-weight: 600; flex: none; }
+.md-time { display: flex; justify-content: center; gap: 5px; margin: 9px auto 0; } .md-time i { width: 52px; height: 8px; border-radius: 4px; background: #22333f; } .md-time .done { background: #45e8c6; } .md-time .now { background: linear-gradient(90deg, #45e8c6 45%, #22333f 45%); } .sy-plate .md-back { margin-top: 6px; } .md-back b { color: #7cf0c5; }
+.md-go { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+/* Room for the charts at the foot of the beds. */
+.md-charts { z-index: 1; } .md-screen .md-all { padding-top: 74px; background: linear-gradient(#02030800 50px, #020308d9 120px); } .md-screen .md-all .sy-toast.in { top: 74px; }
+.many ~ .md-all { padding-top: 34px; } .many ~ .md-all .sy-toast.in { top: 34px; }
+@media (orientation: portrait) and (max-height: 660px) { .md-chart .portrait { display: none; } .md-screen .md-all { padding-top: 40px; } .md-screen .md-all .sy-toast.in { top: 40px; } }
+/* What is said stands in for the title below, clear of the beds. */
+.md-screen .sy-toast.in { max-width: calc(100% - 24px); z-index: 3; }
+.md-screen .sy-top { background: linear-gradient(#03080ee6 55%, #03080e00); padding-bottom: 16px; } .md-screen .sy-top:empty { background: none; padding-bottom: 0; }
+@media (orientation: landscape) { .md-screen .sy-top { position: absolute; } }
+/* Short and wide: everything but the beds stands in a column at the right. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .md-screen .sy-top { inset: 0 auto auto 0; width: 300px; box-sizing: border-box; padding: 58px 0 10px 14px; background: none; } .md-head { text-align: left; text-shadow: 0 1px 6px #000; } .md-head h1 { display: none; }
+  .md-screen .sy-under { inset: 0 0 0 auto; width: 290px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; background: #050b11d9; border-left: 1px solid #22384a; padding: 8px 12px; } .md-screen .md-all { padding-top: 8px; background: #050b11d9; } .md-screen .md-all .sy-toast.in { top: 8px; }
+  .md-screen .sy-tray { min-height: 0; display: flex; flex-direction: column; } .md-screen .sy-tray header { flex: none; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; } .md-screen .sy-tray h2 { font-size: 18px; } .md-screen .sy-cards { flex-direction: column; overflow: hidden auto; margin: 0; padding: 0 0 4px; scroll-snap-type: none; }
+  .md-screen .sy-card { flex: none; margin: 0; } .md-card .portrait { width: 38px; height: 38px; } .md-go { flex-wrap: wrap; } .md-chart .portrait { display: none; } .md-screen .sy-toast.in { top: 8px; left: 12px; }
+}
+.sy-toast.in.on ~ .sy-tray .md-more { visibility: hidden; }
+.many .portrait, .many small { display: none; } .many .md-chart { padding: 2px 9px; }

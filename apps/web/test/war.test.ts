@@ -192,6 +192,9 @@ describe('war map', () => {
     expect([W.canTreat(full, a.id), W.canTreat(w, a.id)]).toEqual([false, true]);
     w = W.treat(w, a.id);
     expect([W.freeBeds(w), W.squadStands(w, [a.id])]).toEqual([2, false]);
+    // Called back the same turn they are as hurt as before; a turn later they stay until they are well.
+    expect(W.discharge(w, a.id).soldiers.find((x) => x.id === a.id)).toMatchObject({ bed: null, downs: 2 });
+    expect([W.canDischarge(w, a.id), W.canDischarge(W.endTurn(w), a.id)]).toEqual([true, false]);
     w = W.endTurn(W.endTurn(w));
     expect(w.soldiers.find((x) => x.id === a.id)).toMatchObject({ bed: null, downs: 0 });
   });

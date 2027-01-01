@@ -3,3 +3,6 @@ const SKIN = '7456405d3e318c72605e2f1f855f4582604b4222198f715f87604a50362a6c4932
 const SUIT = 'gwngownownwgngoownngowwooognggwwwgnoonnwnwwowwgooowwnowwwgngowgo', SUITS: Record<string, number> = { o: 0xc8602a, n: 0x2b3a66, g: 0x5c6440, w: 0x8b939c };
 export const skinOf = (seed: number) => parseInt(SKIN.slice((seed - 1) * 6, seed * 6), 16);
 export const suitOf = (seed: number) => SUITS[SUIT[seed - 1]] ?? SUITS.n;
+/** The soldiers' skin, read off assets/soldiers in the same way. */
+const SOLDIER_SKIN: Record<string, number> = { Bram: 0x986449, Bran: 0x5d3e2e, Corin: 0x9f7455, Dael: 0xaa795b, Dov: 0x9a6d4e, Ilse: 0xad836a, Isk: 0x7f5945, Juno: 0x795644, Mara: 0xa4856f, Noor: 0x3e2118, Pell: 0x9b6c4e, Rhea: 0x856651, Suri: 0x65372a, Tarn: 0x97684f, Wen: 0x7a5545 };
+export const soldierSkin = (name: string) => SOLDIER_SKIN[name.split(' ')[0]] ?? 0x986449;

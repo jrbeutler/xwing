@@ -1,24 +1,22 @@
 // The war's places (rules in rules.ts), under one command bar: the bridge, the star map, the hangar, the pilots, the
 // soldiers and the shipyard. The bridge and the map share a view: the map is the hologram on the bridge's table. Battles are played by
 // the fleet, squadron and ground games through WarNav, or auto-resolved.
-import { COMMANDERS, FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS } from '@xw/fleet';
-import { SHIP_TYPES, UPGRADES, type CampaignMission } from '@xw/engine';
-import { soldierFace } from '../soldierFaces';
-import { crewPicker, openWarDeck, type WarDeck } from '../campaign';
-import { portraitImg } from '../portraits';
+import { SHIP_TYPES, type CampaignMission } from '@xw/engine';
+import { crewPicker } from '../campaign';
 import { hideBar, showBar, showSub, travel } from '../shell';
 import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission, autoSoldiers } from './auto';
-import { CLASSES, MAX_DOWNS, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
-import { alive, atRisk, BEDS, canFight, MAX_SOLDIERS, roleName, suggestSquad, type Soldier } from './soldiers';
+import type { GroundReport } from '@xw/ground';
+import { suggestSquad } from './soldiers';
 import { openCrew } from './crew';
 import { openFighters } from './fighters';
-import { hullPips as pips, openShipyard, shipNames } from './shipyard';
+import { openMed } from './med';
+import { openShipyard } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import { advise } from './advice';
-import { fleetCard, fleetTag, leaderIcon, list, mapPage, type Sheet } from './mapUi';
+import { fleetCard, fleetTag, leaderIcon, mapPage, type Sheet } from './mapUi';
 import * as W from './rules';
-import type { Crew, FleetFight, FleetReport, GroundFight, GroundKind, MissionKind, MissionResult, Plan, Purchase, SystemId, War } from './rules';
+import type { Crew, FleetFight, FleetReport, GroundFight, GroundKind, MissionKind, MissionResult, Plan, SystemId, War } from './rules';
 
 export interface WarNav {
   fight(f: FleetFight, done: (r: FleetReport) => void): void;
@@ -86,7 +84,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   root.id = 'war';
   root.className = 'war-screen';
   let force: WarPlace = 'shipyard';
-  let place: WarPlace = start, deck: WarDeck | null = null, yard: { close(): void } | null = null;
+  let place: WarPlace = start, yard: { close(): void } | null = null;
   const atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
   let picked: SystemId = war.attack ?? W.mainFleet(war).at;
   /** Looking at `picked` from close by; the order being given there; the fleet being arranged; and an attack's plan. */
@@ -112,7 +110,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     });
   };
   /** Take the current place off the screen. */
-  const leave = () => { root.remove(); deck?.close(); deck = null; yard?.close(); yard = null; };
+  const leave = () => { root.remove(); yard?.close(); yard = null; };
   /** Off to a battle. */
   const close = () => { gone = true; leave(); hideBar(); sized.disconnect(); removeEventListener('keydown', key); };
   let gone = false;
@@ -123,8 +121,10 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const keep = (next: War) => { war = next; save(next); };
   function enter() {
     if (atTable(place)) { document.body.append(root); map.look(view(place), false); draw(); }
-    else if (place === 'med') openBay();
-    else yard = (place === 'crew' ? openCrew : place === 'hangar' ? openFighters : openShipyard)({ get: () => war!, keep: (next) => { keep(next); bar(); } });
+    else {
+      const own = { get: () => war!, keep: (next: War) => { keep(next); bar(); } };
+      yard = place === 'med' ? openMed({ ...own, map: (at) => { picked = at; inside = true; goTo('map'); } }) : (place === 'crew' ? openCrew : place === 'hangar' ? openFighters : openShipyard)(own);
+    }
     bar();
   }
   /** To another place: one camera move where the two share a view, otherwise a short fade. */
@@ -177,23 +177,6 @@ export function openWar(nav: WarNav, start: WarPlace) {
       back: () => {}, done: (pilots, ships) => { crews[kind] = { pilots, ships }; draw(); },
     });
   };
-  /** The med bay, aboard the command ship. Everything there is saved into the war as it happens. */
-  const openBay = () => {
-    deck = openWarDeck(() => {
-      const w = war!;
-      return { roster: w.pilots, squadron: w.squadron, at: w.turn, unit: 'turn', captured: w.prison ? `Held at ${W.SYSTEMS[w.prison.at].name} until turn ${w.prison.until}. Break them out, or take the system.` : '',
-        save: (x) => keep({ ...w, ...(x.roster ? { pilots: x.roster } : {}), ...(x.squadron ? { squadron: { ...w.squadron, hangar: x.squadron.hangar, stock: x.squadron.stock } } : {}) }),
-        troops: {
-          soldiers: w.soldiers, free: W.freeBeds(w),
-          canTreat: (id) => W.canTreat(w, id), treat: (id) => keep(W.treat(war!, id)),
-        } };
-    }, {
-      changed: bar,
-      moved: (r) => { if (r !== 'med') goTo(r === 'crew' ? r : 'hangar'); },
-      failed: () => goTo('bridge'),
-    }, 'med');
-  };
-
   const mapView = (w: War): MapView => {
     const raiders = W.raidersSeen(w).map((x) => ({ ...x, at: x.id === w.attacker ? w.attack! : x.at })), main = W.mainFleet(w);
     const tips = W.canPlay(w) && !w.result ? advise(w).filter((a) => a.at) : [];

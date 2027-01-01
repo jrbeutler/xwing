@@ -1,6 +1,6 @@
 // The best order each leader could give this turn, for the map to point at. It only uses what the player can see.
 // Following it won about half of the simulated wars (docs/WAR.md). Measure again after changing it.
-import { FLEET_SHIPS, SQUADRONS } from '@xw/fleet';
+import { FLEET_SHIPS } from '@xw/fleet';
 import * as W from './rules';
 import type { Leader, MissionKind, SystemId, War } from './rules';
 

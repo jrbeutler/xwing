@@ -36,7 +36,10 @@ What comes next is in `docs/WAR_PLAN.md`.
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.
-- The three 3D views share `stage3d.ts`: renderer, slot lines, turning by hand, and centring on what the controls leave free.
+- **Med bay** (`med.ts`, 3D view in `ward.ts`): three healing beds, with whoever is in them. Those who need treatment are cards below, the worst first; treated, they
+  walk in and lie down. A bed can be looked at from close by. The wall names the lost, and a captured pilot's card leads to where they are held.
+  More beds appear when more than three are hurt at once. The campaign keeps its own med bay (`medBay` in `campaign.ts`).
+- The four 3D views share `stage3d.ts`: renderer, slot lines, turning by hand, and centring on what the controls leave free.
 - One place per job: orders and battles on the map, ships, repairs and recruiting in Ships, fighters and their gear in Fighters, training in Crew.
 
 ## Rules
@@ -57,9 +60,9 @@ What comes next is in `docs/WAR_PLAN.md`.
 - **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. 
   6 XP (`TRAIN_XP`) buys one of their role's two abilities for good (`TRAINING`), and supplies buy kit: one thing in the pack, one on the gun (`GROUND_GEAR`, `equip`).
   Kit taken off goes to the stores; it is lost with a soldier who dies.
-  They share the pilots' Crew screen and the med bay (`Troops` on `Home` in `campaign.ts`). Portraits: `soldierFaces.ts`.
+  They share the pilots' Crew screen and the med bay. Portraits: `soldierFaces.ts`.
 - **Hospital**: three beds, shared with injured pilots. The third time a soldier goes down without treatment kills them; treatment takes a turn
-  for each time down and resets the count.
+  for each time down and resets the count. Someone put to bed can be called back the same turn (`discharge`), as hurt as they were.
 - **Fleets** (`Fleet`): up to three, of up to five ships and four squadrons. They split, swap and merge where they meet (`transfer`, `merge`);
   joining ships that have moved uses up the fleet's move. Fleets next to the same target can attack together, up to five ships in all.
   The command ship is with the main fleet (`main`): pilots, fighters and soldiers travel with it, so missions, raids and assaults start
@@ -81,7 +84,7 @@ What comes next is in `docs/WAR_PLAN.md`.
   1 hull; a veteran (initiative 4+, `VETERAN`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
   is destroyed, its leader is picked up and sits out a turn when the battle was won, and is captured when it wasn't (`leadersHome`).
 - **Fighters' gear** (`FIGHTERS`, `GEAR`): `outfit` fills or swaps a slot in one go, using a spare if there is one and buying it if not; what comes off goes
-  to the armory. While raiders attack only spares can be fitted. None of it takes a turn. The med bay is still the campaign's command ship (`openWarDeck` in `campaign.ts`). A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
+  to the armory. While raiders attack only spares can be fitted. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
   with plain Kestrels. The requisition limit rises at turn 10.
 - **Shipyard** (`shipyard.ts`, 3D view in `dock.ts`): two slips at Haven (`BUILD`). A finished ship joins a spare fleet there or starts
   one (`launch`), and waits on its slip if there is no room. Refits use the fleet game's own slots and upgrades (`refit`): a third of their points in supplies, only for ships
