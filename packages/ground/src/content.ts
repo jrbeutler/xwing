@@ -32,6 +32,8 @@ export const THROW = 8;
 export const BLAST = { grenade: { radius: 1.5, damage: 3 }, rocket: { radius: 2.3, damage: 6 } } as const;
 /** An air strike hits this many tiles each way from the one marked: 3 by 3. */
 export const STRIKE = { reach: 1, damage: 4 } as const;
+/** To hit from a roof at someone below. Shots the other way find them in half cover, behind the roof's edge. */
+export const HIGH_GROUND = 15;
 /** Someone just revived keeps low until their next turn: this much harder to hit, and rarely hit critically. */
 export const LOW = -15;
 /** Going down this often without treatment is death. */
@@ -96,7 +98,7 @@ export const ROLES: ClassId[] = ['assault', 'heavy', 'sharpshooter', 'medic', 'c
 /** What each kind of piece does: high ones are full cover and block sight, soft ones are destroyed by explosives. */
 export const LOOKS: Record<Look, { high: boolean; soft: boolean }> = (() => {
   const low = { high: false, soft: false }, high = { high: true, soft: false }, crate = { high: false, soft: true }, screen = { high: true, soft: true };
-  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low };
+  return { wall: high, tank: high, machine: high, reactor: high, ice: high, module: high, tree: high, ruin: high, stack: screen, brush: screen, crates: crate, barrier: crate, console: crate, log: crate, pipes: low, rock: low, drift: low, rubble: low, steps: low, roof: high };
 })();
 /** Makes a map's pieces, with an id each. */
 export const layer = () => { let n = 0; return (look: Look, x: number, y: number, w = 1, h = 1): Piece => ({ id: `${look}${n++}`, look, x, y, w, h, ...LOOKS[look] }); };

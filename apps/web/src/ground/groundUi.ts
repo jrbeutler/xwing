@@ -1,6 +1,6 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
 import { soldierFace } from '../soldierFaces';
-import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, makeMap, MAPS,
+import { HIGH_GROUND, lift, applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, makeMap, MAPS,
   type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, LOW, MAX_DOWNS, atExit, leaving } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
@@ -16,7 +16,7 @@ type Mode = { kind: 'idle' } | { kind: 'walk'; to: Tile | null } | { kind: 'targ
 const THEMES: Record<string, string> = { dust: '#8a7361', ice: '#7c98b4', jungle: '#4d714c', station: '#3b4656' };
 function sketch(m: GroundMap) {
   const box = (p: { x: number; y: number; w?: number; h?: number }, fill: string) => `<rect x="${p.x}" y="${m.h - p.y - (p.h ?? 1)}" width="${p.w ?? 1}" height="${p.h ?? 1}" fill="${fill}"/>`;
-  return `<svg viewBox="0 0 ${m.w} ${m.h}" aria-hidden="true" style="background:${THEMES[m.theme] ?? '#6b7480'}">${m.floors.map((f) => box(f, 'rgba(10,16,28,.35)')).join('')}${m.pieces.map((p) => box(p, p.look === 'reactor' ? '#6fffd2' : p.high ? '#141c28' : 'rgba(20,28,40,.6)')).join('')}${m.evac.map((e) => box(e, 'rgba(79,208,255,.75)')).join('')}${m.starts.map((e) => box(e, '#fff')).join('')}${box(m.reactor, '#6fffd2')}</svg>`;
+  return `<svg viewBox="0 0 ${m.w} ${m.h}" aria-hidden="true" style="background:${THEMES[m.theme] ?? '#6b7480'}">${m.floors.map((f) => box(f, 'rgba(10,16,28,.35)')).join('')}${m.pieces.map((p) => box(p, p.look === 'reactor' ? '#6fffd2' : p.look === 'roof' || p.look === 'steps' ? (p.look === 'roof' ? '#e8c25a' : '#a98a3c') : p.high ? '#141c28' : 'rgba(20,28,40,.6)')).join('')}${m.evac.map((e) => box(e, 'rgba(79,208,255,.75)')).join('')}${m.starts.map((e) => box(e, '#fff')).join('')}${box(m.reactor, '#6fffd2')}</svg>`;
 }
 
 /** A mission set by the war: who goes, where, and who hears how it went. */
@@ -254,12 +254,12 @@ export function openGround(back: () => void, war?: GroundBattle) {
     scene!.showPath(route(ways, t), faces(s, t), Math.ceil(w.cost / stride(u)), flank > 0);
     const used = Math.ceil(w.cost / stride(u)), shots = up(s, 'p2').filter((f) => shown.has(f.id)).map((f) => ({ f, o: shotFrom(s, u, t, f, used) }));
     scene!.showChances(shots.map(({ f, o }) => ({ id: f.id, text: o ? `${o.chance}%` : 'No shot', grade: !o ? 'none' : `${grade(o.chance)}${o.now ? '' : ' later'}` })));
-    return { used, cover: Math.max(...faces(s, t)), foes: foes.length, flank, shots: shots.flatMap(({ f, o }) => (o ? [{ f, o }] : [])).sort((a, b) => b.o.chance - a.o.chance), known: shots.length };
+    return { used, high: lift(s, t) === 1, cover: Math.max(...faces(s, t)), foes: foes.length, flank, shots: shots.flatMap(({ f, o }) => (o ? [{ f, o }] : [])).sort((a, b) => b.o.chance - a.o.chance), known: shots.length };
   }
   /** The same in words, for the card: it covers enemies off the screen too. */
   function about(p: ReturnType<typeof preview>) {
     if (!p) return '<p>Tap where to go.</p>';
-    const cover = `<p><b>${['No cover', 'Half cover', 'Full cover'][p.cover]}</b>${p.foes ? ` · ${p.flank ? `<b class="xbad">flanked by ${p.flank}</b>` : `covered from ${p.foes === 1 ? 'the enemy' : `all ${p.foes}`} in sight`}` : ''}</p>`;
+    const cover = `<p><b>${['No cover', 'Half cover', 'Full cover'][p.cover]}</b>${p.high ? ` · <b class="xhigh">High ground: +${HIGH_GROUND}% to hit those below</b>` : ''}${p.foes ? ` · ${p.flank ? `<b class="xbad">flanked by ${p.flank}</b>` : `covered from ${p.foes === 1 ? 'the enemy' : `all ${p.foes}`} in sight`}` : ''}</p>`;
     if (!p.known) return cover;
     if (!p.shots.length) return `${cover}<p><small>No shot from here.</small></p>`;
     const more = p.shots.length - 3, later = !p.shots.some((x) => x.o.now);
@@ -365,6 +365,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
     <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
+    <li><b>Take the high ground.</b> Steps lead up to some roofs (gold on the small maps). From up there you see over walls, hit anyone below ${HIGH_GROUND}% more often, and the roof's edge is half cover against them. Nobody can jump down: the steps are the only way.</li>
     <li><b>Up close,</b> the long rifle and the repeater are clumsy and often miss. Right beside an enemy, anyone can strike hand to hand: one action, and cover is no help against it.</li>
     <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
     <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health and one action, enough to reach cover. Until your next turn they are ${-LOW}% harder to hit. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>

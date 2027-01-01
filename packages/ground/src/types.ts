@@ -14,9 +14,9 @@ export interface GroundGear { id: GearId; slot: GearSlot; name: string; about: s
 export interface Weapon { name: string; min: number; max: number; crit: number; /** Actions to fire it, and what it adds to aim. */ cost: number; aim: number; range: number; /** Change to the hit chance at a distance in tiles. */ kind: 'rifle' | 'shotgun' | 'cannon' | 'sniper' | 'pistol' }
 export interface UnitClass { id: ClassId; name: string; blurb: string; hp: number; aim: number; move: number; weapon: Weapon; abilities: AbilityId[]; perks: PerkId[]; uses: Partial<Record<AbilityId, number>> }
 /** Low pieces are half cover; high ones full cover, and block sight. Soft ones are destroyed by explosives. */
-export interface Piece { id: string; x: number; y: number; w: number; h: number; high: boolean; soft: boolean; look: Look }
+export interface Piece { id: string; x: number; y: number; w: number; h: number; high: boolean; soft: boolean; look: Look; /** Steps only: the way they climb, 0 east, 1 west, 2 north, 3 south. */ up?: number; /** Standing on a roof. */ on?: boolean }
 export type Look = 'wall' | 'crates' | 'stack' | 'barrier' | 'tank' | 'rock' | 'machine' | 'reactor' | 'console'
-  | 'ice' | 'module' | 'drift' | 'tree' | 'brush' | 'ruin' | 'rubble' | 'log' | 'pipes';
+  | 'ice' | 'module' | 'drift' | 'tree' | 'brush' | 'ruin' | 'rubble' | 'log' | 'pipes' | 'roof' | 'steps';
 /** How a map looks and is lit. */
 export type Theme = 'dust' | 'ice' | 'jungle' | 'station';
 export interface GroundMap { id: string; name: string; blurb: string; theme: Theme; /** Paved or decked areas (tiles, for looks only). */ floors: { x: number; y: number; w: number; h: number }[]; w: number; h: number; pieces: Piece[]; reactor: Tile; evac: Tile[]; starts: Tile[]; drops: Tile[]; /** A long corridor two tiles wide: its southern row. */ corridor?: number; pods: { cls: ClassId[]; at: Tile; walk: Tile }[] }

@@ -1,6 +1,6 @@
 import { ACTIONS, BLAST, CLASSES, HOLD_REACH } from './content';
 import { applyGround, atExit, blocked, canMark, canThrow, inBlast, inStrike, other, shotAt, targetsOf } from './game';
-import { canStop, coverFrom, faces, range, same, sees, stride, up, walk } from './grid';
+import { canStop, coverFrom, faces, level, range, same, sees, stride, up, walk } from './grid';
 import type { GroundCommand, GroundReport, GroundState, Tile, Unit } from './types';
 
 /** Expected harm of a shot, worth more when it could finish the target. */
@@ -38,7 +38,7 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
       if (t) return { type: 'revive', unit: u.id, target: t.id };
       // Someone is down and can be reached with an action to spare.
       const down = s.units.filter((x) => x.side === u.side && x.status === 'down');
-      const w = down.length && u.ap > 1 ? [...walk(s, u, stride(u) * (u.ap - 1)).values()].filter((w) => canStop(w) && down.some((d) => range(w.t, d) <= 1.5)).sort((a, b) => a.cost - b.cost)[0] : undefined;
+      const w = down.length && u.ap > 1 ? [...walk(s, u, stride(u) * (u.ap - 1)).values()].filter((w) => canStop(w) && down.some((d) => range(w.t, d) <= 1.5 && level(s, w.t, d))).sort((a, b) => a.cost - b.cost)[0] : undefined;
       if (w) return { type: 'move', unit: u.id, to: w.t };
     }
     if (!blocked(s, u, 'heal')) { const t = targetsOf(s, u, 'heal').find((x) => x.hp <= x.maxHp - 4); if (t) return { type: 'heal', unit: u.id, target: t.id }; }

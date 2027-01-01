@@ -3,7 +3,7 @@
 // where. A layout that isn't fair is thrown away and another is made. The same place and seed always give the same map.
 import { nextFloat, nextInt } from '@xw/core';
 import { layer, MAPS, zone } from './content';
-import { key, range, sees, walk } from './grid';
+import { cell, key, range, sees, walk } from './grid';
 import type { ClassId, GroundMap, GroundState, Look, Piece, Theme, Tile, Unit } from './types';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -39,6 +39,24 @@ class Draft {
     if (!this.fits(x, y, w, h, gap)) return false;
     this.pieces.push(this.piece(look, x, y, w, h));
     for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) this.used[(y + j) * this.w + x + i] = 1;
+    return true;
+  }
+  /** A building with a flat roof to stand on: steps up one side, or two if it is big, and something to hide behind at the top. */
+  building(x: number, y: number, w: number, h: number, rail: readonly Look[]) {
+    if (!this.fits(x - 1, y - 1, w + 2, h + 2, 1)) return false;
+    // Steps are two tiles long and run along a wall, or straight up to one where there is room.
+    const ways = this.mix([0, 1, 2, 3]).flatMap((up) => {
+      const along = up < 2 ? this.int(0, h - 1) : this.int(0, w - 1);
+      const s = [{ x: x - 2, y: y + along, w: 2, h: 1 }, { x: x + w, y: y + along, w: 2, h: 1 }, { x: x + along, y: y - 2, w: 1, h: 2 }, { x: x + along, y: y + h, w: 1, h: 2 }][up];
+      const foot = [{ x: s.x - 1, y: s.y }, { x: s.x + 2, y: s.y }, { x: s.x, y: s.y - 1 }, { x: s.x, y: s.y + 2 }][up], top = [{ x, y: s.y }, { x: x + w - 1, y: s.y }, { x: s.x, y }, { x: s.x, y: y + h - 1 }][up];
+      return this.fits(s.x, s.y, s.w, s.h, 0) && this.open(foot) ? [{ s, up, foot, top }] : [];
+    }).slice(0, w * h > 9 ? 2 : 1);
+    if (!ways.length || !this.put('roof', x, y, w, h)) return false;
+    for (const { s, up, foot } of ways) { this.put('steps', s.x, s.y, s.w, s.h); this.pieces.at(-1)!.up = up; this.keep(foot); }
+    const edge = this.mix(Array.from({ length: w * h }, (_, i) => ({ x: x + (i % w), y: y + Math.floor(i / w) })).filter((t) => t.x === x || t.y === y || t.x === x + w - 1 || t.y === y + h - 1)).filter((t) => ways.every((k) => range(k.top, t) > 1.1));
+    // Never so much that part of the roof is cut off: a few single pieces, apart from each other.
+    const rails: Tile[] = [];
+    for (const t of edge) if (rails.length < Math.ceil((w * h) / 6) && rails.every((o) => range(o, t) >= 2)) { rails.push(t); this.pieces.push({ ...this.piece(this.pick(rail), t.x, t.y), on: true }); }
     return true;
   }
   /** How far a tile is from anything built, up to 9. */
@@ -99,7 +117,8 @@ function dust(d: Draft): Omit<Plan, 'pods' | 'drops'> {
   // The landing ground, then the yard. Corners give cover from two sides.
   d.scatter(d.int(7, 9), { x: 1, y: 3, w: d.w - 3, h: 5 }, one(d, ['rock', 'crates', 'barrier'])); d.scatter(d.int(1, 2), { x: 2, y: 4, w: d.w - 4, h: 4 }, one(d, ['stack'], EITHER));
   const yard = { x: 1, y: 8, w: d.w - 3, h: y - 9 };
-  d.scatter(d.int(1, 3), yard, one(d, ['tank'], [[3, 3]])); d.scatter(d.int(5, 7), yard, corner(d, ['crates', 'barrier'])); d.scatter(d.int(3, 5), yard, one(d, ['stack'], EITHER)); d.scatter(d.int(11, 14), yard, one(d, ['crates', 'barrier', 'rock'], FLAT));
+  d.scatter(d.int(1, 2), { ...yard, y: 9, h: yard.h - 2 }, (a, b) => d.building(a, b, d.int(3, 4), d.int(2, 3), ['barrier', 'crates']));
+  d.scatter(d.int(1, 2), yard, one(d, ['tank'], [[3, 3]])); d.scatter(d.int(5, 7), yard, corner(d, ['crates', 'barrier'])); d.scatter(d.int(3, 5), yard, one(d, ['stack'], EITHER)); d.scatter(d.int(11, 14), yard, one(d, ['crates', 'barrier', 'rock'], FLAT));
   for (const b of [{ x: 0, y, w: x - 1, h: h - 1 }, { x: x + w + 1, y, w: d.w - x - w - 1, h: h - 1 }]) if (b.w > 0) d.scatter(d.int(1, 2), b, one(d, ['rock', 'crates'], [[1, 1]]));
   return { w: d.w, h: d.h, floors: [{ x, y, w, h }], pieces: d.pieces, reactor, starts, evac };
 }
@@ -115,7 +134,8 @@ function ice(d: Draft): Omit<Plan, 'pods' | 'drops'> {
   d.scatter(1, post, one(d, ['console'], [[1, 1]])); d.scatter(d.int(4, 5), post, one(d, ['crates', 'drift', 'barrier'], FLAT));
   // One or two buried habitats split the flats into lanes, with ridges between.
   const flats = { x: 1, y: 8, w: d.w - 3, h: reactor.y - 12 };
-  d.scatter(d.int(1, 2), { x: 6, y: 10, w: d.w - 14, h: 9 }, one(d, ['module'], [[3, 2], [2, 2], [2, 3]], 2));
+  d.scatter(1, { x: 3, y: 10, w: d.w - 8, h: 9 }, (a, b) => d.building(a, b, d.int(3, 4), d.int(2, 3), ['drift', 'crates']));
+  d.scatter(d.int(0, 1), { x: 6, y: 10, w: d.w - 14, h: 9 }, one(d, ['module'], [[3, 2], [2, 2], [2, 3]], 2));
   d.scatter(d.int(2, 3), { x: 2, y: 4, w: d.w - 5, h: 3 }, one(d, ['ice'])); d.scatter(d.int(5, 6), { x: 1, y: 3, w: d.w - 3, h: 5 }, one(d, ['drift', 'drift', 'crates'], FLAT));
   d.scatter(d.int(7, 9), flats, one(d, ['ice'], EITHER)); d.scatter(d.int(10, 13), flats, one(d, ['drift', 'drift', 'drift', 'crates'], FLAT));
   d.scatter(d.int(3, 4), { x: 0, y: reactor.y - 5, w: d.w - 1, h: 9 }, one(d, ['drift'], FLAT, 2));
@@ -134,6 +154,7 @@ function jungle(d: Draft): Omit<Plan, 'pods' | 'drops'> {
   const court = { x: x + 1, y: y + 1, w: w - 2, h: h - 2 };
   d.scatter(2, court, one(d, ['ruin'], [[1, 1]])); d.scatter(1, court, one(d, ['console'], [[1, 1]])); d.scatter(d.int(3, 4), court, one(d, ['crates', 'rubble', 'log'], [[1, 1]]));
   const wild = { x: 0, y: 3, w: d.w, h: d.h - 3 }, out = (f: (x: number, y: number) => boolean) => (a: number, b: number) => (a < x - 1 || a > x + w || b < y - 1 || b > y + h) && f(a, b);
+  d.scatter(d.int(1, 2), { x: 2, y: 8, w: d.w - 5, h: y - 12 }, (a, b) => d.building(a, b, d.int(2, 4), d.int(2, 3), ['rubble', 'log']));
   d.scatter(d.int(11, 13), wild, out(one(d, ['log'], [[2, 1], [2, 1], [1, 1], [1, 2]]))); d.scatter(d.int(11, 14), wild, out(one(d, ['rubble'], [[1, 1]])));
   d.scatter(d.int(33, 38), wild, out(one(d, ['tree'], [[1, 1]])));
   // Thickets grow up against what is there.
@@ -159,10 +180,12 @@ function station(d: Draft): Omit<Plan, 'pods' | 'drops'> {
   for (const x of cuts) d.wall('wall', x, rooms, deep, d.doors(2, 1, deep - 2), true);
   for (const x of halls) d.wall('wall', x, core, tall, d.doors(2, 1, tall - 2), true);
   const KINDS: [Look[], Look[]][] = d.mix([[['crates', 'barrier', 'crates'], ['stack']], [['console', 'barrier', 'crates'], ['console']], [['pipes', 'console', 'crates'], ['machine']]]), floors: Box[] = [];
+  let raised = 0;
   [-1, ...cuts].forEach((a, i) => {
     const b = cuts[i] ?? d.w, room = { x: a + 1, y: rooms, w: b - a - 1, h: deep }, [low, big] = KINDS[i], size = room.w * room.h;
     if (i % 2 === 0) floors.push(room);
-    if (d.chance(0.65) && room.w > 5) d.wall('wall', room.x, rooms + d.int(4, deep - 5), room.w, d.doors(room.w > 9 ? 2 : 1, 1, room.w - 2));
+    if (room.w > 6 && raised < 2 && d.chance(raised ? 0.35 : 0.95)) { const was = d.pieces.length; for (let n = 0; n < 4 && d.pieces.length === was; n++) d.scatter(1, room, (x, y) => d.building(x, y, d.int(2, 3), 2, ['barrier', 'crates'])); if (d.pieces.length > was) raised++; }
+    else if (d.chance(0.65) && room.w > 5) d.wall('wall', room.x, rooms + d.int(4, deep - 5), room.w, d.doors(room.w > 9 ? 2 : 1, 1, room.w - 2));
     d.scatter(Math.round(size / 30), room, one(d, big, big[0] === 'stack' ? EITHER : big[0] === 'machine' ? [[1, 2]] : [[2, 1]])); d.scatter(Math.round(size / 13), room, one(d, low, FLAT));
   });
   for (let x = d.int(1, 3); x < d.w; x += d.int(3, 5)) d.put(d.pick(['crates', 'barrier', 'pipes']), x, corridor + d.int(0, 1));
@@ -234,15 +257,20 @@ function attempt(base: GroundMap, r: { rng: number }): GroundMap | null {
   if (ways(d, land, goal, 3) < 3 || ways(d, goal, evac, 3) < 3) return null;
   // Neither walk is much longer or shorter than on the first maps.
   const bare = { map: { ...base, ...plan, pods: [], drops: [] }, pieces: plan.pieces, units: [] } as unknown as GroundState, far = (a: Tile, b: Tile) => walk(bare, { ...a, id: '', side: 'p1' } as Unit, 60).get(key(b))?.cost ?? 99;
+  const climb = walk(bare, { ...starts[0], id: '', side: 'p1' } as Unit, 90);
+  for (const p of plan.pieces) if (p.look === 'roof') for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) if (!cell(bare, x, y) && !climb.has(key({ x, y }))) return null;
   const there = far(starts[0], front), home = far(front, evac[4]);
   if (there < 20 || there > 36 || home < 16 || home > 31) return null;
   // Who waits where: out of sight of the landing, each group a fair way from the next.
-  const hidden = (t: Tile) => around(t, 2).every((q) => !d.open(q) || starts.every((s) => !sees(bare, s, q))), roomy = (t: Tile) => d.open(t) && around(t).filter((q) => d.open(q)).length >= 6;
+  const hidden = (t: Tile) => around(t, 2).every((q) => cell(bare, q.x, q.y) > 0 || starts.every((s) => !sees(bare, s, q))), roomy = (t: Tile) => d.open(t) && around(t).filter((q) => d.open(q)).length >= 6;
   const tile = (ok: (t: Tile) => boolean) => { for (let n = 0; n < 90; n++) { const t = { x: d.int(1, d.w - 2), y: d.int(8, d.h - 2) }; if (roomy(t) && ok(t) && hidden(t)) return t; } return null; };
+  const roofs = plan.pieces.filter((p) => p.look === 'roof').flatMap((p) => Array.from({ length: p.w * p.h }, (_, i) => ({ x: p.x + (i % p.w), y: p.y + Math.floor(i / p.w) }))).filter((t) => !cell(bare, t.x, t.y));
   const pods: GroundMap['pods'] = [], all = groups(d, base.pods.flatMap((p) => p.cls)), close = base.theme === 'jungle' ? 12 : 14;
   for (const cls of [all.at(-1)!, ...all.slice(0, -1)]) {
     const guard = cls[0] === 'captain', at = tile((t) => (guard ? range(t, reactor) >= 1.5 && range(t, reactor) < 5 : range(t, starts[0]) >= close && range(t, reactor) > 5 && t.y < reactor.y + 2) && pods.every((p) => range(p.at, t) >= 7));
-    const beat = at && tile((t) => range(t, at) >= 3 && range(t, at) <= (guard ? 6 : 11) && range(t, starts[0]) >= close && (guard ? range(t, reactor) < 7 : pods.every((p) => range(p.at, t) >= 5)));
+    // Some groups keep a roof as one end of their beat.
+    const up = at && !guard && d.chance(0.4) ? d.mix(roofs).find((t) => range(t, at) <= 11 && range(t, starts[0]) >= close && hidden(t) && pods.every((p) => range(p.at, t) >= 5)) : null;
+    const beat = up ?? (at && tile((t) => range(t, at) >= 3 && range(t, at) <= (guard ? 6 : 11) && range(t, starts[0]) >= close && (guard ? range(t, reactor) < 7 : pods.every((p) => range(p.at, t) >= 5))));
     if (!at || !beat) return null;
     pods.push({ cls, at, walk: beat });
   }
@@ -258,8 +286,8 @@ function attempt(base: GroundMap, r: { rng: number }): GroundMap | null {
 }
 /** The same map, left for right. */
 function mirror(m: GroundMap): GroundMap {
-  const t = (a: Tile) => ({ x: m.w - 1 - a.x, y: a.y }), b = <V extends Box>(a: V) => ({ ...a, x: m.w - a.x - a.w });
-  return { ...m, floors: m.floors.map(b), pieces: m.pieces.map(b), reactor: t(m.reactor), starts: m.starts.map(t), drops: m.drops.map(t), evac: zone(m.w - 1 - m.evac.at(-1)!.x, m.evac[0].y, 4, 3), pods: m.pods.map((p) => ({ ...p, at: t(p.at), walk: t(p.walk) })) };
+  const t = (a: Tile) => ({ x: m.w - 1 - a.x, y: a.y }), b = <V extends Box>(a: V) => ({ ...a, x: m.w - a.x - a.w }), turn = (p: Piece) => (p.up === undefined ? b(p) : { ...b(p), up: [1, 0, 2, 3][p.up] });
+  return { ...m, floors: m.floors.map(b), pieces: m.pieces.map(turn), reactor: t(m.reactor), starts: m.starts.map(t), drops: m.drops.map(t), evac: zone(m.w - 1 - m.evac.at(-1)!.x, m.evac[0].y, 4, 3), pods: m.pods.map((p) => ({ ...p, at: t(p.at), walk: t(p.walk) })) };
 }
 
 /** The battlefield for a mission: a new layout of one of `MAPS`. If chance never comes up with a fair one, the place as it was first drawn. */
