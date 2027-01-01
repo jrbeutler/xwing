@@ -1,10 +1,11 @@
 // What a battle brought (debriefUi.ts shows it): who fought and what became of them, the ships, what was won, and what can be done
 // with it now. It compares the war before and after, so it decides nothing and can't disagree with the rules.
 import { FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS } from '@xw/fleet';
-import { canLearnTalent, canPromote, freeTalentSlots, MAX_INITIATIVE, promoteCost, TALENT_COST, talentOptions, UPGRADES, type RosterPilot } from '@xw/engine';
+import { canLearnTalent, canPromote, UPGRADES, type RosterPilot } from '@xw/engine';
 import { MAX_DOWNS, type GroundReport } from '@xw/ground';
 import type { WarPlace } from './attention';
 import { shipNames } from './names';
+import { pilotNeed } from './progress';
 import * as W from './rules';
 import type { FleetFight, FleetReport, GroundFight, MissionKind, MissionResult, SystemId, War } from './rules';
 import { atRisk, canTrain, TRAIN_XP, type Soldier } from './soldiers';
@@ -27,8 +28,6 @@ export interface Results { won: boolean; place: string; headline: string; next: 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const first = (name: string) => name.split(' ')[0];
 
-/** What a pilot is saving for: the cheaper of a talent and the next initiative. */
-const pilotNeed = (p: RosterPilot) => { const c = [...(p.initiative < MAX_INITIATIVE ? [promoteCost(p)] : []), ...(freeTalentSlots(p) && talentOptions(p).length ? [TALENT_COST] : [])]; return c.length ? Math.min(...c) : null; };
 /** `shot`: shot down and picked up. The officer flies on without the med bay, so only the battle's report tells. */
 function pilotOf(was: RosterPilot, now: RosterPilot, turn: number, shot: boolean): Fighter {
   const hurt = (now.injuredUntil ?? 0) > turn && now.injuredUntil !== was.injuredUntil, fate: Fate = now.status === 'active' ? (hurt ? 'hurt' : shot ? 'down' : 'home') : now.status;
@@ -55,7 +54,7 @@ function outcome(b: War, a: War, x: Fought): { won: boolean; headline: string; n
     if (x.f.kind === 'raid') return { won: x.r.won, headline: x.r.won ? `${n}'s reactor is gone` : 'The reactor raid failed', next: x.r.won ? 'Fewer fighters will defend its skies.' : '' };
     return { won: x.r.won, headline: x.r.won ? `${n} is yours` : `${n}'s capital held`, next: x.r.won ? '' : 'You still hold its skies. Try again next turn.' };
   }
-  if (x.f.kind === 'attack') return { won: x.r.won, headline: x.r.won ? `You hold ${n}'s orbit` : x.r.withdrew ? `You withdrew from ${n}` : `The attack on ${n} failed`, next: x.r.won ? 'Win its skies next turn.' : '' };
+  if (x.f.kind === 'attack') return { won: x.r.won, headline: x.r.won ? `You hold ${n}'s orbit` : x.r.withdrew ? `You withdrew from ${n}` : `The attack on ${n} failed`, next: !x.r.won ? (x.f.plan.chain ? 'The squadron never got to launch.' : '') : a.chain ? `Now its skies, before they recover.${a.chain.clean ? ' No ship was lost, so they are a fighter short.' : ''}` : 'Win its skies next turn.' };
   const safe = a.result !== 'lost' && a.systems[at].owner === b.systems[at].owner && (x.r.won || x.r.drew || a.systems[at].owner === 'you' || W.holdsOrbit(a, at));
   return { won: safe, headline: safe ? `${n} is safe` : b.systems[at].owner === 'you' ? `${n} has fallen` : `You lost ${n}'s orbit`, next: '' };
 }

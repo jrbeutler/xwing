@@ -1,10 +1,10 @@
 import { ACTIONS, BLAST, CLASSES, HOLD_REACH } from './content';
-import { applyGround, blocked, canMark, canThrow, inBlast, inStrike, other, shotAt, targetsOf } from './game';
+import { applyGround, atExit, blocked, canMark, canThrow, inBlast, inStrike, other, shotAt, targetsOf } from './game';
 import { canStop, coverFrom, faces, range, same, sees, stride, up, walk } from './grid';
 import type { GroundCommand, GroundReport, GroundState, Tile, Unit } from './types';
 
 /** Expected harm of a shot, worth more when it could finish the target. */
-const value = (s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' = 'shot', from: Tile = a) => {
+const value = (s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'melee' = 'shot', from: Tile = a) => {
   const o = shotAt(s, a, b, { how, from });
   if (!o) return 0;
   const mean = (o.min + o.max) / 2 + (o.crit / 100) * 2.5;
@@ -27,7 +27,8 @@ function field(s: GroundState, goal: Tile): (t: Tile) => number {
 export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
   const mine = up(s, s.turn), foes = up(s, other(s.turn)), hot = foes.some((f) => f.awake && mine.some((m) => sees(s, m, f)));
   const taken = s.goal === 'capital' && s.fuse !== null;
-  if (s.turn === 'p1' && !taken) for (const u of mine) if (s.fuse !== null && !blocked(s, u, 'evac')) return { type: 'evac', unit: u.id };
+  // Everyone who can walk is there: whoever is down elsewhere is left.
+  for (const u of mine) if (!blocked(s, u, 'evac')) return { type: 'evac', unit: u.id };
   for (const u of mine) {
     if (u.ap < 1) continue;
     if (!u.awake) { const c = stroll(s, u); if (c) return c; continue; }
@@ -53,7 +54,10 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
       const hit = inBlast(s, at, how);
       if (!hit.some((x) => x.side === u.side) && (hit.filter((x) => x.status === 'up').length > 1 || (f.hp <= BLAST[how].damage && coverFrom(s, f, u)))) return { type: how, unit: u.id, at };
     }
-    const canFire = !blocked(s, u, 'shoot'), now = canFire ? bestShot(s, u) : undefined, here = risk(s, u, u);
+    const canFire = !blocked(s, u, 'shoot'), now = canFire ? bestShot(s, u) : undefined;
+    // Hand to hand, when it beats what the gun would do for the same actions.
+    if (!blocked(s, u, 'melee')) { const t = targetsOf(s, u, 'melee').map((f) => ({ f, v: value(s, u, f, 'melee') })).sort((a, b) => b.v - a.v)[0]; if (t && t.v > (now?.v ?? 0) / CLASSES[u.cls].weapon.cost) return { type: 'melee', unit: u.id, target: t.f.id }; }
+    const here = risk(s, u, u);
     const goal = s.turn === 'p2' ? foes.slice().sort((a, b) => range(a, u) - range(b, u))[0] : s.fuse === null || taken ? s.map.reactor : s.map.evac[4];
     if (!goal) return { type: 'endTurn' };
     const near = field(s, s.turn === 'p1' && (s.fuse === null || taken) ? { x: s.map.reactor.x, y: s.map.reactor.y - 1 } : goal), want = Math.min(...[3, 6].slice(CLASSES[u.cls].weapon.kind === 'shotgun' ? 0 : 1));
@@ -61,7 +65,7 @@ export function groundDecide(s: GroundState, care = 0.8): GroundCommand {
     // Out of contact, a careful team moves up together, one bound each, and covers the rest with overwatch.
     const creep = s.turn === 'p1' && !leaving && !hot && care > 0, rear = Math.max(...mine.map((m) => near(m)));
     if (creep && (u.ap < ACTIONS || near(u) < rear - 5)) { if (!blocked(s, u, 'overwatch')) return { type: 'overwatch', unit: u.id }; continue; }
-    const place = (t: Tile) => (taken && s.turn === 'p1' && range(t, s.map.reactor) > HOLD_REACH ? -4 : 0) + (care ? Math.min(3, faces(s, t).reduce((n: number, f) => n + f, 0)) * 0.25 : 0) + (creep && near(t) < rear - 7 ? -9 : 0) -risk(s, u, t) * (leaving ? care * 0.4 : care) - (s.turn === 'p2' ? Math.max(0, near(t) - want) * 0.25 : hot && !leaving ? 0 : near(t) * pull);
+    const place = (t: Tile) => (leaving && atExit(s, t) ? 4 : 0) + (taken && s.turn === 'p1' && range(t, s.map.reactor) > HOLD_REACH ? -4 : 0) + (care ? Math.min(3, faces(s, t).reduce((n: number, f) => n + f, 0)) * 0.25 : 0) + (creep && near(t) < rear - 7 ? -9 : 0) -risk(s, u, t) * (leaving ? care * 0.4 : care) - (s.turn === 'p2' ? Math.max(0, near(t) - want) * 0.25 : hot && !leaving ? 0 : near(t) * pull);
     // How many times it could fire with this many actions; each after the first counts for less.
     const gun = CLASSES[u.cls].weapon.cost, shots = (ap: number) => [0, 1, 1.7, 2.2, 2.6][Math.floor(ap / gun)];
     let best: { v: number; c: GroundCommand } = { v: place(u) + (now?.v ?? 0) * shots(u.ap) * (leaving ? 0.5 : 1), c: now && now.v > 0.5 ? { type: 'shoot', unit: u.id, target: now.t.id } : { type: 'endTurn' } };

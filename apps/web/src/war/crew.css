@@ -13,6 +13,10 @@
 .cr-faces u { position: absolute; top: 1px; right: 1px; width: 11px; height: 11px; border-radius: 50%; background: #7cf0c5; border: 2px solid #04111a; }
 .cr-faces s { flex: none; width: 1px; height: 32px; margin: 0 5px; background: #40566e; }
 .cr-faces .cr-add { width: 44px; height: 44px; margin-left: 4px; border: 1.5px dashed #57c7ff; border-radius: 10px; color: #57c7ff; font: 700 22px/1 Oxanium, sans-serif; opacity: .85; }
+.cr-crew button:not(.cr-add) { height: 76px; align-content: start; justify-items: center; gap: 3px; padding-top: 3px; } .cr-crew .ready { opacity: 1; }
+.cr-mini { width: 44px; height: 5px; border-radius: 3px; overflow: hidden; background: #2a3c50; } .cr-mini i { display: block; height: 100%; background: #57c7ff; } .cr-crew small { font: 600 12px/1 Barlow, system-ui, sans-serif; color: #c9d3e0; }
+.cr-crew .ready .cr-mini i { background: #7cf0c5; } .cr-crew .ready small { padding: 2px 4px; margin-top: -1px; border-radius: 6px; background: #7cf0c5; color: #04231a; font-weight: 700; }
+.cr-next { display: flex; align-items: center; justify-content: center; gap: 10px; width: max-content; max-width: 100%; min-height: 44px; margin: 8px auto 0; padding: 0 16px; border: 1px solid #7cf0c5; border-radius: 12px; background: #0d2b27e6; color: #c9ffec; font-size: 14px; pointer-events: auto; } .cr-next i, .cr-next em { font-style: normal; } .cr-next span { color: #7cf0c5; font-weight: 700; }
 .cr-screen .sy-card.try { border-color: #7cf0c5; }
 /* While something is said, it stands in for the tray's title. */
 .sy-toast.in.on ~ .sy-tray h2 { visibility: hidden; }
@@ -22,5 +26,5 @@
   .cr-screen .sy-plate { padding-top: 2px; }
 }
 @media (orientation: landscape) and (max-height: 600px) {
-  .cr-screen .sy-under > .sy-chips { bottom: calc(100% - 4px); } .cr-faces { margin-top: 2px; } .cr-faces button { height: 48px; } .cr-xp { margin-top: 4px; } .cr-screen .sy-plate p { margin-top: 0; }
+  .cr-screen .sy-under > .sy-chips { bottom: calc(100% - 4px); } .cr-faces { margin-top: 2px; } .cr-faces button { height: 48px; } .cr-crew button:not(.cr-add) { height: 72px; } .cr-next { position: absolute; left: calc(50px + max(12px, env(safe-area-inset-left))); bottom: 88px; margin: 0; padding: 0 10px; } .cr-next i, .cr-next em { display: none; } .cr-xp { margin-top: 4px; } .cr-screen .sy-plate p { margin-top: 0; }
 }

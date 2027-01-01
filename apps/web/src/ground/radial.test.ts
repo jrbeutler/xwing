@@ -13,6 +13,12 @@ describe('what goes on the ring', () => {
     expect(list.slice(0, 2).map((i) => i.name)).toEqual(['Move', CLASSES.assault.weapon.name]);
     expect(list[1]).toMatchObject({ left: '1 action', count: 0, why: 'No enemy in sight' });
   });
+  it('offers melee only beside an enemy', () => {
+    const s = game(), u = s.units[0], e = s.units.find((x) => x.side === 'p2')!;
+    expect(ids(s, u)).not.toContain('melee');
+    Object.assign(e, { x: u.x + 1, y: u.y });
+    expect(ringItems(s, u).find((i) => i.id === 'melee')).toMatchObject({ hot: true, why: null, count: 1 });
+  });
   it('offers to revive only beside someone who is down', () => {
     const s = game(), u = of(s, 'assault'), d = of(s, 'heavy');
     expect(ids(s, u)).not.toContain('revive');
@@ -31,7 +37,9 @@ describe('what goes on the ring', () => {
     const s = game(), u = of(s, 'assault');
     u.ap = 0;
     expect(ids(s, u)).toEqual(['move', 'shoot']);
-    Object.assign(u, s.map.evac[0]);
+    // The team can leave without whoever is down, once everyone else is at the way out.
+    s.fuse = 3; s.units.filter((x) => x.side === 'p1').forEach((x, i) => Object.assign(x, s.map.evac[i]));
+    Object.assign(of(s, 'heavy'), { status: 'down', hp: 0, x: 0, y: 0 });
     expect(ids(s, u)).toEqual(['move', 'shoot', 'evac']);
   });
   it('has a letter of its own for everything', () => {

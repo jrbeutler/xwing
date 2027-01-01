@@ -38,11 +38,12 @@ const LEADER_ICON: Record<Leader, string> = {
   admiral: '<path d="M2 14h20l-4 5H6z"/><path d="M7 14v-4h7v4M10 10V6"/>', ace: '<path d="M12 2l2 7 7 6v2l-7-2v4l2 2H8l2-2v-4l-7 2v-2l7-6z"/>', general: '<path d="M4 15a8 8 0 0 1 16 0v2H4z"/><path d="M12 7v5M4 17l2 3h12l2-3"/>',
 };
 export const leaderIcon = (l: Leader, size = 22) => svg(LEADER_ICON[l], size);
-const LEADER_OF: Record<Exclude<Sheet, 'fleet'>, Leader> = { attack: 'admiral', skies: 'ace', spy: 'ace', strike: 'ace', sabotage: 'ace', rescue: 'ace', convoy: 'ace', defend: 'ace', capital: 'general', raid: 'general' };
+const LEADER_OF: Record<Exclude<Sheet, 'fleet'>, Leader> = { attack: 'admiral', breakthrough: 'admiral', skies: 'ace', spy: 'ace', strike: 'ace', sabotage: 'ace', rescue: 'ace', convoy: 'ace', defend: 'ace', capital: 'general', raid: 'general' };
 
 /** What each order is called, and what rides on it. */
 const ORDER: Record<Exclude<Sheet, 'fleet' | 'defend'>, { title: string; card: string; win: string; lose: string; pick: string }> = {
   attack: { title: 'Attack its fleet', card: 'Destroy the ships in orbit.', win: 'Your fleet holds its orbit. Ships you destroy are salvaged for supplies.', lose: 'Its alert rises, and your ships keep their damage.', pick: 'Plan the attack' },
+  breakthrough: { title: 'Breakthrough', card: 'Win its space, then its skies at once. It saves a turn, and takes the order of both the Admiral and the Ace.', win: 'The squadron goes straight for the skies. Lose no ship and the defense is a fighter short.', lose: 'The squadron never launches, and both orders are spent.', pick: 'Plan the breakthrough' },
   skies: { title: 'Win its skies', card: 'Your fighters destroy the air defenses, so soldiers can land.', win: 'Soldiers can land next turn, with an air strike. Two if nobody is lost.', lose: 'Another company digs in.', pick: 'Choose pilots' },
   capital: { title: 'Take its capital', card: 'Your soldiers storm the command center.', win: 'The world is yours, and a company stays to hold it.', lose: 'Another company digs in. You keep the skies.', pick: 'Choose soldiers' },
   spy: { title: 'Spy flight', card: 'See everything there for 4 turns. They also place their ships first.', win: 'You see every fighter and company for 4 turns, and they place their ships first.', lose: 'Its alert rises. The same if a pilot is left behind.', pick: 'Choose pilots' },
@@ -124,10 +125,12 @@ function world(s: MapState, id: SystemId) {
   const orbit = W.holdsOrbit(w, id), moveIn = incoming(w, id), step = !orbit ? 'attack' : !x.skies ? 'skies' : 'capital';
   const next = step === 'attack' && !W.needsBattle(w, id) ? (moveIn.length ? moveIn : [card({ icon: leaderIcon('admiral', 18), tag: 'Next step', title: 'Move in', text: para('Nobody guards it. A fleet next door can take its orbit.'), foot: '<span class="mp-why">No fleet that can still move is next door.</span>' })])
     : [order(step, { tag: 'Next step', why: stepProblem(w, id, step), cls: 'mp-next', extra: step === 'attack' && W.inReach(w, id).length ? `<strong>${oddsText(odds(w, id))}.</strong>` : '' })];
+  // Two orders in one: on offer while both leaders have theirs to give.
+  const both = W.breakthroughProblem(w, id) ? [] : [order('breakthrough', { tag: 'Admiral and Ace' })];
   const side = (['rescue', 'sabotage', 'spy', 'convoy', 'strike'] as const).filter((k) => W.canFlyMission(w, id, k) && !(orbit && (k === 'sabotage' || k === 'strike'))).map((k) => order(k, k === 'rescue' ? { extra: `${W.listed(W.held(w).map((p) => p.name))}, until turn ${w.prison!.until}.` } : {}));
   const raid = !x.skies && !W.groundProblem(w, id, 'raid') ? [order('raid')] : [];
   const marks = [W.ALERT_NAME[x.alert], x.struck && x.cut && 'relays down', x.dark && 'reactor gone'].filter(Boolean).join(' · ');
-  return tray(sys.name, `${sys.role}${intel ? ` · ${marks}` : ' · nobody has looked'}`, `${track(w, id)}${cards([...next, ...side, ...raid, card({ tag: intel === 2 ? 'All of it' : 'What can be seen', title: 'Who is there', text: forces(w, id), foot: '', cls: 'mp-wide' }), ...fleetCards(w, id)])}`, 'out');
+  return tray(sys.name, `${sys.role}${intel ? ` · ${marks}` : ' · nobody has looked'}`, `${track(w, id)}${cards([...next, ...both, ...side, ...raid, card({ tag: intel === 2 ? 'All of it' : 'What can be seen', title: 'Who is there', text: forces(w, id), foot: '', cls: 'mp-wide' }), ...fleetCards(w, id)])}`, 'out');
 }
 
 const stakes = (win: string, lose: string) => `<dl class="mp-stakes"><div><dt>Win</dt><dd>${win}</dd></div><div class="bad"><dt>Lose</dt><dd>${lose}</dd></div></dl>`;
@@ -138,7 +141,7 @@ const crewRow = (s: MapState, kind: MissionKind) => `<div class="mp-team"><ul>${
 function sheet(s: MapState, id: SystemId) {
   const { w, sheet: kind } = s, sys = W.SYSTEMS[id];
   if (kind === 'fleet') return arrange(w, s.fleet);
-  if (kind === 'attack') return s.plan ? attack(s, id, s.plan) : '';
+  if (kind === 'attack' || kind === 'breakthrough') return s.plan ? attack(s, id, s.plan) : '';
   if (kind === 'defend' || !kind) return '';
   const d = ORDER[kind], pay = LEADER_OF[kind] === 'ace' ? W.rewardOf(id, kind as MissionKind) : null, body = stakes(`${d.win}${pay ? ` <em>Reward: ${W.rewardText(pay)}.</em>` : ''}`, d.lose);
   if (kind === 'capital' || kind === 'raid') {
@@ -162,7 +165,8 @@ function attack(s: MapState, id: SystemId, p: Plan) {
     + (k >= 0 && able.length ? `<label class="mp-lead"><span>Led by</span><select data-lead="${k}" aria-label="Who leads the ${nameOf(t)}"><option value="">Nobody</option>${able.map((q) => `<option value="${q.id}" ${now[k]?.id === q.id ? 'selected' : ''}>${q.name} · ${q.initiative}</option>`).join('')}</select></label>` : ''); })).join('');
   const how = (Object.keys(W.APPROACHES) as W.Approach[]).map((a) => `<button class="war-pick ${p.approach === a ? 'on' : ''}" aria-pressed="${p.approach === a}" data-act="plan-how-${a}"><span>${W.APPROACHES[a].name}<small class="yd-fit">${W.APPROACHES[a].text}</small></span></button>`).join('');
   const pane = (title: string, sub: string, body: string) => `<li class="sy-card mp-wide"><b>${title} <small>${sub}</small></b><div class="mp-scroll">${body}</div></li>`;
-  return tray(`Attack ${W.SYSTEMS[id].name}`, `${oddsText(odds(w, id))} if everyone goes`, `${cards([
+  const d = ORDER.breakthrough;
+  return tray(p.chain ? `Breakthrough at ${W.SYSTEMS[id].name}` : `Attack ${W.SYSTEMS[id].name}`, `${oddsText(odds(w, id))} if everyone goes`, `${p.chain ? stakes(d.win, d.lose) : ''}${cards([
     pane('Ships', `${p.ships.length} of up to ${W.MAX_SHIPS}`, ships), pane('They have', 'wrecks are salvaged for supplies', forces(w, id, p.approach)),
     ...(sq ? [pane('Squadrons', able.length ? 'a leader adds 1 hull; initiative 4 or more adds a shot' : 'no pilots here to lead them', sq)] : []), pane('Approach', '', how)])}
     ${go('Launch the attack', 'fight', 'fight-auto', !!bad)}${bad ? `<p class="mp-note war-warn">${bad}</p>` : ''}`, 'shut');
@@ -181,6 +185,13 @@ function arrange(w: War, fleet: number) {
     ${all.length ? `<div class="mp-row">${all.join('')}</div>` : ''}${others.some((x) => x.moved !== f.moved) ? '<p class="mp-note">Joining ships that have already moved uses up a fleet\'s own move.</p>' : ''}${w.fleets.length > 1 && f.id === w.main ? '<p class="mp-note">★ The command ship is here, with your pilots, fighters and soldiers.</p>' : ''}`, 'shut');
 }
 
+/** A breakthrough half done: the fleet has won, and the squadron launches or is called off. */
+function follow(s: MapState) {
+  const { at, clean } = s.w.chain!, name = W.SYSTEMS[at].name;
+  return `<section class="sy-tray" aria-label="Breakthrough at ${name}"><header><h2>Now the skies over ${name}<small>${clean ? 'No ship was lost: they are a fighter short' : 'Their fleet is beaten, and the way is open'}</small></h2></header>
+    ${stakes(ORDER.skies.win, `${ORDER.skies.lose} You keep its orbit.`)}${crewRow(s, 'skies')}${go('Fly it', 'fly-skies', 'auto-skies', false, act('calloff', 'Call it off', 'mp-small quiet'))}</section>`;
+}
+
 /** Raiders at the door: it has to be answered. */
 function raid(s: MapState) {
   const { w } = s, id = w.attack!, name = W.SYSTEMS[id].name, r = w.raiders.find((x) => x.id === w.attacker)!, here = W.fleetsAt(w, id);
@@ -197,6 +208,6 @@ function raid(s: MapState) {
 /** The whole page over the hologram. */
 export function mapPage(s: MapState): string {
   const { w } = s, news = s.news.length ? `<div class="mp-news" role="status"><ul>${s.news.slice(-5).map((l) => `<li class="${l.good === undefined ? '' : l.good ? 'good' : 'bad'}">${l.text}</li>`).join('')}</ul><button data-act="read" aria-label="Dismiss">×</button></div>` : '';
-  const left = W.LAST_TURN - w.turn + 1, goal = s.at || w.attack ? '' : `<p class="mp-goal">Take <b>Blackreef</b> · ${left === 1 ? 'last turn' : `${left} turns left`}</p>`;
-  return `<div class="sy-ui mp-ui${w.attack || s.at ? '' : ' mp-all'}"><div class="sy-top">${news || goal}</div><div class="sy-under">${w.attack ? raid(s) : s.at && s.sheet ? sheet(s, s.at) : s.at ? world(s, s.at) : overview(s)}</div></div>`;
+  const left = W.LAST_TURN - w.turn + 1, goal = s.at || W.waitsFor(w) ? '' : `<p class="mp-goal">Take <b>Blackreef</b> · ${left === 1 ? 'last turn' : `${left} turns left`}</p>`;
+  return `<div class="sy-ui mp-ui${W.waitsFor(w) || s.at ? '' : ' mp-all'}"><div class="sy-top">${news || goal}</div><div class="sy-under">${w.attack ? raid(s) : w.chain ? follow(s) : s.at && s.sheet ? sheet(s, s.at) : s.at ? world(s, s.at) : overview(s)}</div></div>`;
 }

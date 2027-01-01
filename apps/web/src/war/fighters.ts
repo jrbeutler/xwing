@@ -63,7 +63,7 @@ export function openFighters(o: { get(): War; keep(w: War): void }) {
     const s = slotOf(b), on = fitted(x, b), free = room(w, x) + (on ? gearCost(on, x.hull) : 0);
     return choices(w, s, x.hull).map((g) => {
       const u = UPGRADES[g], mine = g === on, p = W.gearPlan(w, x.id, s, nthOf(b), g), pts = gearCost(g, x.hull), spare = w.squadron.stock[g] ?? 0;
-      const label = mine ? 'Take off' : w.result ? 'The war is over' : x.upgrades.includes(g) ? 'On this fighter' : pts > free ? `${count(pts, 'point')} · ${free} free` : p.why ? (w.attack ? 'Stores are closed' : p.why) : p.cost ? `Buy and fit · ${p.cost}` : 'Fit · free';
+      const label = mine ? 'Take off' : w.result ? 'The war is over' : x.upgrades.includes(g) ? 'On this fighter' : pts > free ? `${count(pts, 'point')} · ${free} free` : p.why ? (W.waitsFor(w) ? 'Stores are closed' : p.why) : p.cost ? `Buy and fit · ${p.cost}` : 'Fit · free';
       return `<li class="sy-card${mine ? ' on' : ''}"><div class="sy-art">${itemIcon(g, 40)}<span class="fl-pts">${count(pts, 'point')}${u.charges ? ` · ${u.charges} ${u.charges === 1 ? 'use' : 'uses'}` : ''}${spare ? ` · ${spare} spare` : ''}</span></div><b>${esc(u.name)}</b><p>${esc(u.text ?? '')}</p><button data-act="${mine ? 'off' : `fit-${g}`}" ${(mine ? !!w.result : !!p.why) ? 'disabled' : ''}>${label}</button></li>`;
     });
   }
@@ -89,7 +89,7 @@ export function openFighters(o: { get(): War; keep(w: War): void }) {
       plate = `<div class="sy-plate"><button data-act="prev" aria-label="Previous">‹</button><div>${naming ? `<input class="fl-name" maxlength="24" value="${esc(x.name)}" aria-label="Name this fighter">` : `<h1><button data-act="name" aria-label="Rename ${esc(x.name)}">${esc(x.name)}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg></button></h1>`}
         <div class="fl-stats">${stats(x.hull, x.upgrades)}</div><button class="cr-xp fl-used${used >= of ? ' done' : ''}" data-act="points" data-say="A fighter carries ${of} points of gear for now.${later}"><i style="width:${Math.min(100, (100 * used) / of)}%"></i><span>${used} of ${of} gear points</span></button></div><button data-act="next" aria-label="Next">›</button></div>`;
     } else {
-      const n = w.squadron.hangar.length, why = w.result ? 'The war is over' : n >= W.MAX_FIGHTERS ? 'The hangar is full' : w.attack ? 'Waiting until the raiders are answered' : '';
+      const n = w.squadron.hangar.length, why = w.result ? 'The war is over' : n >= W.MAX_FIGHTERS ? 'The hangar is full' : W.waitsFor(w) ? `Waiting until ${W.waitsFor(w)}` : '';
       under = tray('Buy a fighter', why || `${n} of ${W.MAX_FIGHTERS} in the hangar`, HULLS.map((h) => {
         const c = W.price(w, { kind: 'fighter', hull: h }), have = w.squadron.hangar.filter((y) => y.hull === h).length;
         return `<li class="sy-card" data-hull="${h}"><div class="sy-art">${stats(h)}</div><b>${SHIP_TYPES[h].name}</b><p>${ROLE[h]} ${count(slotsOf(w, h).length, 'slot')}, ${have} in the hangar.</p><button data-act="buy-${h}" ${c === null || c > w.supplies ? 'disabled' : ''}>${c === null ? 'Not now' : c > w.supplies ? `${c} supplies · ${c - w.supplies} short` : `Buy · ${c}`}</button></li>`;

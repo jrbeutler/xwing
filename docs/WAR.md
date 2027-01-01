@@ -41,7 +41,8 @@ What comes next is in `docs/WAR_PLAN.md`.
   (train someone, fit a new part, treat, repair, free the captured), which opens the place for it, on that person if there is one. A tap skips the walk.
   `results(before, after, fought)` compares the two wars, so it decides nothing. It is not saved: a reload goes on without it.
 - **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
-  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
+  the next; a slower drag turns them. Under each face is a bar with
+  their experience toward the next upgrade, and a green "Upgrade" once they have it (`progress.ts`). Crew opens on someone who is ready, unless a card asked for someone else, and a button jumps to the next. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.
@@ -64,6 +65,12 @@ What comes next is in `docs/WAR_PLAN.md`.
   2. Skies (`skies`): the squadron destroys the air defenses. Losing orbit loses them. Won: 1 air strike; won without a loss: 2.
   3. Capital (`groundFight`): up to four soldiers take the command center, on the map in `GROUND`. A company stays to hold the world.
   Failing step 2 or 3 adds a company to the garrison. The garrison sets how many enemies the capital has (`extra`; 4 is usual).
+- **Breakthrough** (`breakthroughProblem`, `Plan.chain`, `War.chain`): steps 1 and 2 in one turn, for the orders of both the Admiral and the Ace. Win the fleet
+  battle and the squadron goes for the skies at once: nothing else can be done until it has flown or is called off (`callOff`). Lose no ship and the air defenses are a fighter
+  short (`skyGuard`), on top of what a reactor raid takes. Lose the fleet battle and both orders are spent; lose only the skies and the orbit is kept.
+  Pilots shot down leading squadrons can't fly the second battle.
+  Auto-resolved on Normal with simple shopping, a player who used it whenever an attack was advised won 14 of 35 wars, against 7 of 32 without (margin about 22 points,
+  so not settled). `advise` doesn't suggest it yet, and the levels' win rates have not been measured again.
 - **Blockade**: every `GROWTH` turns each enemy world gains a company, unless your fleet is in its orbit. A fleet over Blackreef also stops new raiders forming.
 - **Reactor raid**: once per world, before its skies are won. Winning leaves the air defenses a fighter short (`dark`).
 - **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. 
@@ -108,4 +115,4 @@ What comes next is in `docs/WAR_PLAN.md`.
   groups return after three turns. Attacks are answered one at a time. Fleets defend where they are; the squadron can defend
   another system, then rests a turn; Haven has a home guard, which turns out if fewer than three ships are there. A drawn battle goes to the defender.
 
-Not in yet: story, chained missions.
+Not in yet: story, the other chained missions (`docs/WAR_PLAN.md`).

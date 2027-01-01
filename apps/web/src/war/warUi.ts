@@ -93,11 +93,13 @@ export function openWar(nav: WarNav, start: WarPlace) {
   let force: WarPlace = 'shipyard';
   let place: WarPlace = start, yard: { close(): void } | null = null;
   const atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
-  let picked: SystemId = war.attack ?? W.mainFleet(war).at;
+  /** The world that has to be dealt with first: raiders are there, or the second battle of a breakthrough. */
+  const held = (w: War) => w.attack ?? w.chain?.at ?? null;
+  let picked: SystemId = held(war) ?? W.mainFleet(war).at;
   /** Looking at `picked` from close by; the order being given there; the fleet being arranged; and an attack's plan. */
-  let inside = !!war.attack, sheet: Sheet | null = null, fleet = 0, plan: Plan | null = null;
+  let inside = !!held(war), sheet: Sheet | null = null, fleet = 0, plan: Plan | null = null;
   const map = warMap();
-  map.onPick = (id) => { if (war!.attack || war!.result || (!id && !inside)) return; if (id) return look(id as SystemId); back(); };
+  map.onPick = (id) => { if (held(war!) || war!.result || (!id && !inside)) return; if (id) return look(id as SystemId); back(); };
   /** What is looked at on the bridge. */
   let spot: BridgeView = 'all';
   const face = (v: BridgeView) => { spot = v; draw(); };
@@ -125,8 +127,9 @@ export function openWar(nav: WarNav, start: WarPlace) {
   /** Off to a battle. */
   const close = () => { gone = true; leave(); hideBar(); sized.disconnect(); removeEventListener('keydown', key); };
   let gone = false;
+  const planFor = (x: Sheet | null, id: SystemId): Plan | null => (x === 'attack' ? W.fullPlan(war!, id) : x === 'breakthrough' ? { ...W.fullPlan(war!, id), chain: true } : null);
   /** Fly in to a world, with an order open if given. */
-  const look = (id: SystemId, open: Sheet | null = null) => { seen = war!.log.length; picked = id; inside = true; sheet = open; plan = open === 'attack' ? W.fullPlan(war!, id) : null; draw(); };
+  const look = (id: SystemId, open: Sheet | null = null) => { seen = war!.log.length; picked = id; inside = true; sheet = open; plan = planFor(open, id); draw(); };
   /** One step back: from an order to its world, and from there to the whole map. */
   const back = () => { if (sheet) { sheet = null; plan = null; } else inside = false; draw(); };
   const keep = (next: War) => { war = next; save(next); };
@@ -136,9 +139,9 @@ export function openWar(nav: WarNav, start: WarPlace) {
     hideBar();
     const to = (next: WarPlace) => travel(() => { if (gone) return; leave(); place = next; spot = 'all'; enter(); });
     yard = openDebrief(r, {
-      on: war!.result ? 'See how it ended' : war!.attack ? 'Answer the raiders' : 'Continue',
+      on: war!.result ? 'See how it ended' : war!.attack ? 'Answer the raiders' : war!.chain ? 'On to the skies' : 'Continue',
       done: () => to(war!.result ? 'bridge' : 'map'),
-      go: (x: NonNullable<Gain['go']>) => { if (x.key) pickCrew(x.key); if (x.at) { picked = x.at; inside = true; } to(x.place); },
+      go: (x: NonNullable<Gain['go']>) => { if (x.key) pickCrew(x.key); if (x.at && !held(war!)) { picked = x.at; inside = true; } to(x.place); },
     });
   }
   function enter() {
@@ -162,8 +165,8 @@ export function openWar(nav: WarNav, start: WarPlace) {
     seen = war!.log.length;
     war = next;
     save(next);
-    plan = null; sheet = null; inside = !!next.attack;
-    if (next.attack) picked = next.attack;
+    plan = null; sheet = null; inside = !!held(next);
+    picked = held(next) ?? picked;
   };
   /** Apply a change here, or after a battle (which closes this screen and opens it again). */
   const here = (next: War) => { commit(next); draw(); };
@@ -228,11 +231,13 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const see = (x: Item) => {
     if (x.at) { picked = x.at; inside = true; sheet = null; plan = null; }
     if (x.order?.kind === 'move') fleet = x.order.fleet!;
-    else if (x.order) { sheet = x.order.kind!; plan = sheet === 'attack' ? W.fullPlan(war!, picked) : null; }
+    else if (x.order) { sheet = x.order.kind!; plan = planFor(sheet, picked); }
     goTo(x.place);
   };
 
   function draw() {
+    const must = held(war!);
+    if (must && place === 'map') { picked = must; inside = true; }
     const w = war!, onMap = place === 'map' && !w.result;
     const was = root.querySelector<HTMLElement>('.mp-ui'), key = onMap ? `${inside && picked}/${sheet}/${fleet}` : `bridge/${w.result ? 'end' : spot}`, same = was?.dataset.open === key, along = was?.querySelector('.sy-cards')?.scrollLeft ?? 0, down = Array.from(was?.querySelectorAll('.mp-scroll') ?? [], (x) => x.scrollTop);
     root.classList.toggle('on-map', onMap);
@@ -271,12 +276,12 @@ export function openWar(nav: WarNav, start: WarPlace) {
   };
   const sized = new ResizeObserver(() => measure());
   sized.observe(root);
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && root.isConnected && !document.querySelector('dialog[open], #war-level, .overlay')) { if (place === 'bridge' && spot !== 'all') face('all'); else if (place === 'map' && inside && !war!.attack) back(); } };
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && root.isConnected && !document.querySelector('dialog[open], #war-level, .overlay')) { if (place === 'bridge' && spot !== 'all') face('all'); else if (place === 'map' && inside && !held(war!)) back(); } };
   addEventListener('keydown', key);
 
   async function act(a: string) {
     if (root.classList.contains('war-busy')) return;
-    const w = war!, id = picked;
+    const w = war!, id = held(w) ?? picked;
     if (a === 'go-map') goTo('map');
     else if (a.startsWith('item-')) { const [, who, i] = a.split('-'), x = briefs(w).find((b) => b.who === who)?.items[Number(i)]; if (x) see(x); }
     else if (a.startsWith('face-')) face(a.slice(5) as BridgeView);
@@ -298,7 +303,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
       war = W.newWar(seed(), level); seen = 0; crews = {}; squad = null; plan = null; sheet = null; inside = false; picked = 'haven'; save(war); leave(); place = 'bridge'; spot = 'all'; enter();
     }
     else if (a === 'fight' || a === 'fight-auto') fight(id, a === 'fight');
-    else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(w.attack ?? id, kind as MissionKind, how === 'fly'); }
+    else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(id, kind as MissionKind, how === 'fly'); }
     else if (a.startsWith('crew-')) chooseCrew(a.slice(5) as MissionKind);
     else if (a.startsWith('plan-') && plan) {
       const [, what, v, i] = a.split('-'), ref = { fleet: Number(v), i: Number(i) };
@@ -321,6 +326,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     else if (a.startsWith('main-')) arrange(W.makeMain(w, Number(a.slice(5))));
     else if (a === 'end') here(W.endTurn(w));
     else if (a === 'abandon') here(W.abandon(w));
+    else if (a === 'calloff') here(W.callOff(w));
   }
   enter();
 }

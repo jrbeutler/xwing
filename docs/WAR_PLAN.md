@@ -1,6 +1,6 @@
 # Plan: ground battles join the war
 
-Status: step 1 is built; steps 2 and 3 are not. `docs/WAR.md` and `docs/GROUND.md` describe the game as it is now; move rules there as they are built.
+Status: steps 1 and 3 are built. Of step 2, Breakthrough is built; Reactor drop, Hot landing and Jailbreak (as a chain) are not. Neither is Blackreef's anti-air gun. `docs/WAR.md` and `docs/GROUND.md` describe the game as it is now; move rules there as they are built.
 
 **Goal:** taking a world needs all three forces. The fleet controls the space around it, the squadron controls its skies, and
 soldiers take its capital.
@@ -82,7 +82,7 @@ The first result carries into the second: a damaged freighter means less gear, a
 
 ## Build order
 1. Leaders, three stages, soldier roster with the comms specialist, hospital, air strikes.
-2. Chained missions.
+2. Chained missions. **Breakthrough built**: see `docs/WAR.md`. The others can use the same `chain` in the war's state.
 3. Promotions and gear. **Built**, with Jammer and Beacon for comms: see `docs/WAR.md` and `docs/GROUND.md`. The class abilities not picked earlier become choices (Close quarters, Hard to pin, Shredder, Unbreakable, Field medic,
    Guardian, Steady aim, Spotter), with extra grenade slots, stim packs and better guns.
 
