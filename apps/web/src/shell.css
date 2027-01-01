@@ -50,3 +50,4 @@ body.has-bar { --bar-top: calc(56px + env(safe-area-inset-top, 0px)); }
 .has-sub #command-ship .ix-head { display: none; }
 @media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) { #subbar { width: calc(100% - 24px); } }
 @media (orientation: landscape) and (max-height: 600px) and (max-width: 1000px) { #subbar { width: calc(50% - 20px); } #subbar button { font-size: 12px; padding: 0 3px; gap: 3px; } }
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 660px) { #subbar { width: auto; right: max(12px, env(safe-area-inset-right)); } #subbar button { font-size: 13.5px; gap: 6px; } }

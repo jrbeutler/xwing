@@ -5,14 +5,11 @@ import { COMMANDERS, FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS, commandersOf, slots
 import { SLOT_NAME, gearBadge, gearIcon, gearName } from '../fleet/gearIcons';
 import { dock, type Berth, type Mount } from './dock';
 import * as W from './rules';
+import { shipNames } from './names';
 import type { ShipRef, War } from './rules';
 
 export const hullPips = (n: number, of: number) => `<i class="war-pips" title="Hull ${n} of ${of}">${'<u class="f"></u>'.repeat(n)}${'<u></u>'.repeat(of - n)}</i>`;
-/** The capital ships' names, numbered where there are several of a kind. */
-export const shipNames = (w: War) => (ref: ShipRef) => {
-  const x = W.shipAt(w, ref)!, name = FLEET_SHIPS[x.typeId].name;
-  return w.fleets.flatMap((f) => f.ships).filter((y) => y.typeId === x.typeId).length > 1 ? `${name} ${x.no}` : name;
-};
+export { shipNames };
 const refOf = (key: string): ShipRef | null => { const m = /^fleet-(\d+)-(\d+)$/.exec(key); return m ? { fleet: Number(m[1]), i: Number(m[2]) } : null; };
 
 /** The slots above the ship and below it (beside it on a wide screen). */

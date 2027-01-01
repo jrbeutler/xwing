@@ -12,13 +12,14 @@ What comes next is in `docs/WAR_PLAN.md`.
 - `apps/web/src/war/shipyard.ts`, `dock.ts`: Forces, Ships. The controls, and the 3D dock behind them.
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
+- `apps/web/src/war/debrief.ts`, `debriefUi.ts`, `debrief.css`, `parade.ts`: the battle results: what to show, the page, and the 3D line-up.
 - `fightWarBattle` in `fleet/fleetUi.ts` and `showWar` in `main.ts` run the battles and hand back the results.
 
 ## Places
 - `apps/web/src/shell.ts`, `shell.css`: the command bar, the fade between places (`travel`), and the look every menu and panel shares.
   It runs along the top, or the bottom of a phone. The campaign's command ship uses it too (Missions, Hangar, Pilots, Med bay).
 - The war's places are Bridge, Map and Forces, switched by `goTo` in `warUi.ts`. Forces is everything you own, under four tabs (`showSub`):
-  Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
+  Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map, after its results.
 - **Bridge**: the room fills the screen, round the map's hologram and in the map's own scene, so bridge to map is one camera move (`WarMap.look`). Five people stand
   in it: Admiral (fleets), Ace (fighters, pilots), General (soldiers), Engineer (ships) and Medic. A tag over each head counts what they have for you. Tap one and the camera
   goes to them: what they say, a button that opens it, and the rest of their list; a flick brings the next. The first thing to do is always on a button under the room.
@@ -32,11 +33,15 @@ What comes next is in `docs/WAR_PLAN.md`.
   auto-resolved and simple shopping (repairs, a commander, squadrons, then ships), following it won 7 of 10 wars on Easy, 20 of 40 on Normal and
   6 of 10 on Difficult. Reactor raids are not suggested: they cost soldiers and won no more wars.
 - A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
-  wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
+  wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`; models: `tools/attachments`).
   A ship away from Haven can be looked at but not changed. One being built is plated
   as far as the work has reached, with bare frames beyond.
+- **Battle results** (`debriefUi.ts`): after every battle, played or auto-resolved. Who fought walks out and lines up, each over a column with their kills, experience and
+  what became of them; whoever was lost leaves a red light. A fleet shows its ships, with the pilots who led squadrons below. Then a card for each thing it leaves to do
+  (train someone, fit a new part, treat, repair, free the captured), which opens the place for it, on that person if there is one. A tap skips the walk.
+  `results(before, after, fought)` compares the two wars, so it decides nothing. It is not saved: a reload goes on without it.
 - **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
-  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`), here and in battle. A pilot's suit and skin follow
+  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.

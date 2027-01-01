@@ -1121,7 +1121,6 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   /* The map keeps the top of a phone's screen; the panel is a sheet under it, as in the hangar and the shipyard. */
   .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk, .war-tag .fl { display: block; font-size: 9px; }
 }
-.war-toll { list-style: none; margin: 0; padding: 0; text-align: center; font-size: 15px; line-height: 1.7; }
 
 .war-stores { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .war-stores .choice { width: 100%; }

@@ -1,6 +1,7 @@
 // The capital ships' 3D view: Haven's orbital dock, with a berth for each ship. The chosen ship slides out in front to be
 // turned by hand, with its upgrades as modules on the hull. No rules: it draws the berths it is given. Built on first use and kept (browsers limit WebGL contexts).
 import * as THREE from 'three';
+import { attachment, loadAttachments } from '../attachments';
 import { FLEET_SHIPS, type FleetUpgradeSlot } from '@xw/fleet';
 import { loadFleetModels } from '../fleet/fleetScene';
 import { buildShip } from '../visuals';
@@ -13,7 +14,7 @@ export interface Berth { key: string; typeId: string | null; built?: number; gea
 /** Where each slot sits on a hull: along its length (bow 0.5), across its width, and which way it faces. */
 const MOUNTS: Record<Mount, { at: [number, number]; side?: boolean; turn: number }> = {
   commander: { at: [-0.2, 0], turn: 0.5 }, officer: { at: [-0.04, 0], turn: -0.6 }, weapon: { at: [0.24, 0.3], turn: 0.35 },
-  gunnery: { at: [0.06, -0.3], turn: -0.9 }, hangar: { at: [0.02, 0.5], side: true, turn: -1.3 }, systems: { at: [-0.34, 0], turn: 2.5 },
+  gunnery: { at: [0.06, -0.3], turn: -0.9 }, hangar: { at: [0.02, 0.5], side: true, turn: 1.3 }, systems: { at: [-0.34, 0], turn: 2.5 },
 };
 const MOUNT_COLOR: Record<Mount, number> = { commander: 0xffd166, officer: 0x7cf0c5, gunnery: 0xff9a5c, weapon: 0xff6b6b, hangar: 0x57c7ff, systems: 0xb79cff };
 interface Module { id: string; g: THREE.Group; t: number }
@@ -60,7 +61,7 @@ class Dock extends Stage3D {
     this.scene.add(this.berths);
 
     this.hands({ turn: 0.009, tilt: [-0.5, 0.9] });
-    void Promise.race([loadFleetModels(), new Promise((ok) => setTimeout(ok, 10000))]).then(() => {
+    void Promise.race([Promise.allSettled([loadFleetModels(), loadAttachments('modules')]), new Promise((ok) => setTimeout(ok, 10000))]).then(() => {
       this.ready = true;
       this.loaded();
       const now = this.items.map((x) => x.b);
@@ -182,9 +183,9 @@ class Dock extends Stage3D {
     for (const [k, at] of it.mounts) {
       const id = it.b.gear?.[k], now = it.mods.get(k);
       if (now?.id === id) continue;
-      if (now) { now.g.traverse((o) => { if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); }); it.hull.remove(now.g); it.mods.delete(k); }
+      if (now) { it.hull.remove(now.g); it.mods.delete(k); }
       if (!id) continue;
-      const g = this.module(k, lengthOf(it.b.typeId) * 0.05);
+      const g = this.module(k, id, lengthOf(it.b.typeId) * 0.05);
       g.position.copy(at.p);
       if (MOUNTS[k].side) g.rotation.x = Math.PI / 2;
       it.hull.add(g);
@@ -192,17 +193,10 @@ class Dock extends Stage3D {
     }
   }
 
-  /** What a slot's upgrade looks like on the hull, standing on +y with the bow along +x. */
-  private module(k: Mount, s: number) {
-    const g = new THREE.Group(), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(MOUNT_COLOR[k]).multiplyScalar(1.15) });
-    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x * s, y * s, z * s); o.rotation.z = rz; o.userData.own = true; g.add(o); };
-    const cyl = (a: number, b: number, h: number) => new THREE.CylinderGeometry(a * s, b * s, h * s, 16);
-    add(cyl(0.6, 0.72, 0.2), this.steel, 0, 0.1);
-    if (k === 'weapon') for (const z of [-0.28, 0.28]) { add(cyl(0.13, 0.17, 2), this.steel, 0.7, 0.45, z, -Math.PI / 2); add(cyl(0.15, 0.15, 0.12), glow, 1.7, 0.45, z, -Math.PI / 2); }
-    else if (k === 'gunnery') { add(new THREE.SphereGeometry(0.5 * s, 16, 10), this.steel, 0, 0.3); for (const z of [-0.2, 0.2]) add(cyl(0.08, 0.08, 1), glow, 0.55, 0.6, z, -1.1); }
-    else if (k === 'hangar') { add(new THREE.BoxGeometry(1.5 * s, 0.35 * s, 0.7 * s), this.steel, 0, 0.2); add(new THREE.BoxGeometry(1.2 * s, 0.06 * s, 0.42 * s), glow, 0, 0.4); }
-    else if (k === 'systems') { add(cyl(0.2, 0.3, 0.8), this.steel, 0, 0.5); const t = new THREE.TorusGeometry(0.5 * s, 0.08 * s, 8, 28); t.rotateX(Math.PI / 2); add(t, glow, 0, 0.8); }
-    else { add(cyl(0.05, 0.09, k === 'commander' ? 1.7 : 1.1), this.steel, 0, 0.8); add(new THREE.SphereGeometry(0.2 * s, 12, 8), glow, 0, k === 'commander' ? 1.7 : 1.4); }
+  /** An upgrade's module, standing on +y with the bow along +x. They are modelled at half size. */
+  private module(k: Mount, id: string, s: number) {
+    const g = attachment('modules', k === 'commander' ? k : id) ?? new THREE.Group();
+    g.scale.setScalar(s * 2);
     return g;
   }
 

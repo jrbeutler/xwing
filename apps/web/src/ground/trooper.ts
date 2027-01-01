@@ -235,7 +235,7 @@ class Body {
   }
   private worn: THREE.Object3D[] = [];
   wear(gear: GearId[]) {
-    for (const o of this.worn) { o.removeFromParent(); (o as THREE.Mesh).geometry.dispose(); }
+    for (const o of this.worn) o.removeFromParent();
     this.worn = [];
     for (const { bone, mesh } of gear.flatMap(kitPieces)) {
       this.worn.push(mesh);

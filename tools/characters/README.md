@@ -1,5 +1,7 @@
 # Character tools
 
+(Gear for ships, fighters and soldiers' kit: `tools/attachments`.)
+
 Offline, headless pipelines that generate realistic pilot imagery with Blender + MPFB2 (MakeHuman).
 Nothing here runs at game build time; generated images are copied into the game by hand.
 

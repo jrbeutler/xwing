@@ -1,4 +1,4 @@
-// What the four Forces screens' 3D views share (dock.ts, quarters.ts, flightline.ts, ward.ts): a full-screen renderer with the controls over
+// What the four Forces screens' 3D views share (dock.ts, quarters.ts, flightline.ts, ward.ts) and the battle results (parade.ts): a full-screen renderer with the controls over
 // it, the camera centred on what the controls leave free, lines from the slots' buttons to the thing itself, and turning by hand.
 import '../commandShip.css';
 import * as THREE from 'three';
@@ -89,11 +89,11 @@ export abstract class Stage3D {
     el.onpointercancel = () => { from = null; this.held = false; this.speed = 0; };
   }
 
-  /** Centre the camera's picture in what the controls leave free, by `k` of the way. `free` is that height in pixels, `wide` the width: controls in a column at the right leave the rest of it. */
-  protected centre(k: number) {
+  /** Centre the camera's picture in what the controls leave free, by `k` of the way. `more`: pixels covered at the bottom besides the controls. `free` is that height in pixels, `wide` the width: controls in a column at the right leave the rest of it. */
+  protected centre(k: number, more = 0) {
     const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
     const low = this.ui.querySelector<HTMLElement>('.sy-under'), side = low && low.offsetWidth < w * 0.6 ? low.offsetWidth : 0;
-    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = side ? 0 : low?.offsetHeight ?? 0;
+    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = (side ? 0 : low?.offsetHeight ?? 0) + more;
     this.aside += (side / 2 - this.aside) * k;
     this.shift += ((under - top) / 2 - this.shift) * k;
     this.camera.aspect = w / h;
