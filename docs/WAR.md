@@ -17,7 +17,6 @@ What comes next is in `docs/WAR_PLAN.md`.
 - The war's places are Bridge, Map and Forces, switched by `goTo` in `warUi.ts`. Forces is everything you own, under four tabs (`showSub`):
   Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
 - `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
-  Hangar and Pilots are likewise one scene.
 - `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
 - A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
   wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
@@ -26,6 +25,9 @@ What comes next is in `docs/WAR_PLAN.md`.
 - **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
   the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`), here and in battle. A pilot's suit and skin follow
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
+- **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
+  "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.
+- The three 3D views share `stage3d.ts`: renderer, slot lines, turning by hand, and centring on what the controls leave free.
 - One place per job: orders and battles on the map, ships, repairs and recruiting in Ships, fighters and their gear in Fighters, training in Crew.
 
 ## Rules
@@ -69,9 +71,8 @@ What comes next is in `docs/WAR_PLAN.md`.
   always in defense). They live aboard the command ship, so only where the main fleet fights, and not while resting. A leader adds
   1 hull; a veteran (initiative 4+, `VETERAN`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
   is destroyed, its leader is picked up and sits out a turn when the battle was won, and is captured when it wasn't (`leadersHome`).
-- **Ship bay** (`openWarDeck` in `campaign.ts`): the campaign's command ship, showing the war's squadron through the `Home` interface.
-  Fit gear at the pads, spend experience in the crew quarters, and buy fighters and gear from the quartermaster (`FIGHTERS`, `GEAR`)
-  in the command center. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
+- **Fighters' gear** (`FIGHTERS`, `GEAR`): `outfit` fills or swaps a slot in one go, using a spare if there is one and buying it if not; what comes off goes
+  to the armory. While raiders attack only spares can be fitted. None of it takes a turn. The med bay is still the campaign's command ship (`openWarDeck` in `campaign.ts`). A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
   with plain Kestrels. The requisition limit rises at turn 10.
 - **Shipyard** (`shipyard.ts`, 3D view in `dock.ts`): two slips at Haven (`BUILD`). A finished ship joins a spare fleet there or starts
   one (`launch`), and waits on its slip if there is no room. Refits use the fleet game's own slots and upgrades (`refit`): a third of their points in supplies, only for ships

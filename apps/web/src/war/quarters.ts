@@ -1,16 +1,10 @@
 // Forces, Crew in 3D: one person at a time on a lit platform. They walk on, turn as you drag, wear their kit and react to
 // what you give them; a flick brings the next one. No rules: it draws who it is given. Built on first use and kept.
-import '../commandShip.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ClassId, GearId } from '@xw/ground';
-import { cleanPass } from '../cleanPass';
 import { loadCrew, spawnCrew, type CrewMember } from '../crewAsset';
 import { CLASS_COLOR, loadSoldiers, Trooper } from '../ground/trooper';
+import { Stage3D, wrap } from './stage3d';
 
 export type CrewSlot = 'initiative' | 'talent-0' | 'talent-1' | 'training' | 'pack' | 'gun';
 /** `cls`: a soldier of that role; without it, a pilot. `hurt`: in the med bay. */
@@ -24,33 +18,16 @@ const SPOT: Record<CrewSlot, { at: [number, number, number]; turn: number }> = {
   pack: { at: [0.23, 1.0, 0.04], turn: -0.75 }, gun: { at: [-0.05, 1.12, 0.3], turn: -0.5 },
 };
 const FRONT = 0.12;
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-class Quarters {
-  readonly root = document.createElement('div');
-  /** Flicked to the next person (1) or the one before (-1). */
-  onFlick: (d: number) => void = () => {};
-  private stage: HTMLElement;
-  private lines: SVGSVGElement;
-  private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(28, 1, 0.1, 60);
+class Quarters extends Stage3D {
   private actors: Actor[] = [];
   private want: { p: Person | null; dir: number } = { p: null, dir: 1 };
   private slot: CrewSlot | null = null;
   private ready = false;
-  private raf = 0;
-  private last = 0;
-  private yaw = FRONT;
-  private speed = 0;
-  private held = false;
-  private shift = 0;
   /** How far to the side is out of sight. */
   private wings = 2.6;
   private pos = new THREE.Vector3(0, 1.3, 6);
   private at = new THREE.Vector3(0, 1, 0);
-  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private glow = new THREE.Color(0x57c7ff);
   private ring = new THREE.MeshBasicMaterial();
   private halo = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -62,27 +39,10 @@ class Quarters {
   private timers: number[] = [];
 
   constructor() {
-    this.root.className = 'sy-screen cr-screen';
-    this.root.innerHTML = `<div class="ix-stage"><svg class="sy-lines" aria-hidden="true"></svg><p class="ix-hint">Calling the crew…</p></div><div class="sy-ui"></div>`;
-    this.stage = this.root.querySelector('.ix-stage')!;
-    this.lines = this.root.querySelector('.sy-lines')!;
-    const handheld = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600;
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, handheld ? 1.75 : 2));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.stage.prepend(r.domElement);
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.45;
-    pmrem.dispose();
-    this.scene.background = new THREE.Color(0x05080f);
+    super(new THREE.PerspectiveCamera(28, 1, 0.1, 60), { hint: 'Calling the crew…', cls: 'cr-screen', ratio: 1.75, background: 0x05080f, light: 0.45, bloom: [0.35, 0.5] });
+    this.yaw = FRONT;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.fog = new THREE.Fog(0x05080f, 7, 17);
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(cleanPass());
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 0.95));
-    this.composer.addPass(new OutputPass());
     this.room();
     this.hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 64, 1, true), this.halo);
     this.hoop.visible = false;
@@ -92,30 +52,10 @@ class Quarters {
     this.sparks.visible = false;
     this.scene.add(this.hoop, this.sparks);
 
-    // Drag to turn them; a quick flick is for the next person.
-    let from: { x: number; t: number; x0: number; t0: number } | null = null;
-    const el = r.domElement;
-    el.style.touchAction = 'none';
-    el.onpointerdown = (e) => { from = { x: e.clientX, t: e.timeStamp, x0: e.clientX, t0: e.timeStamp }; this.held = true; this.speed = 0; el.setPointerCapture(e.pointerId); };
-    el.onpointermove = (e) => {
-      if (!from) return;
-      const d = (e.clientX - from.x) * 0.011, dt = Math.max(1, e.timeStamp - from.t) / 1000;
-      this.yaw += d;
-      this.speed = THREE.MathUtils.clamp(this.speed * 0.6 + (d / dt) * 0.4, -8, 8);
-      from.x = e.clientX; from.t = e.timeStamp;
-    };
-    el.onpointerup = (e) => {
-      if (!from) return;
-      const dx = e.clientX - from.x0, ms = e.timeStamp - from.t0;
-      if (e.timeStamp - from.t > 80) this.speed = 0;
-      from = null; this.held = false;
-      if (!this.slot && ms < 260 && Math.abs(dx) > 50) { this.speed = 0; this.onFlick(dx < 0 ? 1 : -1); }
-      else if (ms < 260 && Math.abs(dx) < 8) this.greet();
-    };
-    el.onpointercancel = () => { from = null; this.held = false; };
+    this.hands({ turn: 0.011, flick: () => !this.slot, tap: () => this.greet() });
     void Promise.allSettled([loadCrew(), loadSoldiers()]).then(() => {
       this.ready = true;
-      this.root.querySelector('.ix-hint')?.remove();
+      this.loaded();
       this.show(this.want.p, this.slot, this.want.dir);
     });
   }
@@ -169,13 +109,11 @@ class Quarters {
     this.actors.push({ p, g, man, x: this.calm ? 0 : dir * this.wings, to: 0, turned: 0, gone: false });
   }
 
-  open() { if (!this.root.isConnected) document.body.append(this.root); cancelAnimationFrame(this.raf); this.last = performance.now(); this.raf = requestAnimationFrame(this.draw); }
-  close() {
-    cancelAnimationFrame(this.raf); this.clearTimers(); this.root.remove(); this.onFlick = () => {};
+  override close() {
+    super.close(); this.clearTimers();
     for (const a of this.actors) this.drop(a);
     this.actors = [];
   }
-  get ui() { return this.root.querySelector<HTMLElement>('.sy-ui')!; }
   private drop(a: Actor) { a.man.dispose(); a.g.removeFromParent(); }
   private clearTimers() { this.timers.forEach(clearTimeout); this.timers = []; }
   private later(ms: number, f: () => void) { this.timers.push(window.setTimeout(f, ms)); }
@@ -202,13 +140,7 @@ class Quarters {
   }
 
   private aim(k: number) {
-    const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
-    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = this.ui.querySelector<HTMLElement>('.sy-under')?.offsetHeight ?? 0;
-    const free = Math.max(120, h - top - under);
-    this.shift += ((under - top) / 2 - this.shift) * k;
-    this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, 0, this.shift, w, h);
-    this.camera.updateProjectionMatrix();
+    const { w, h, free: room } = this.centre(k), free = Math.max(120, room);
     // Head to toe where there is room, from the knees or the waist up where there is not.
     let span = free > 330 ? 2.02 : free > 250 ? 1.5 : 1.12, y = 1.86 - span / 2;
     if (this.slot) { span = Math.min(span, free > 330 ? 1.35 : 0.98); y = 1.9 - span / 2; }
@@ -220,17 +152,10 @@ class Quarters {
     this.camera.lookAt(this.at);
   }
 
-  private wires(w: number, h: number) {
-    const a = this.actors.find((x) => !x.gone), chips = this.slot || !a || Math.abs(a.x) > 0.05 ? [] : Array.from(this.ui.querySelectorAll<HTMLElement>('[data-slot]'));
-    const box = this.stage.getBoundingClientRect(), v = new THREE.Vector3();
-    this.lines.innerHTML = chips.map((c) => {
-      const k = c.dataset.slot as CrewSlot;
-      if (k === 'gun' && a!.man instanceof Trooper) v.copy(a!.man.hands()); else v.set(...SPOT[k].at).applyMatrix4(a!.g.matrixWorld);
-      v.project(this.camera);
-      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, r = c.getBoundingClientRect(), l = r.left - box.left, t = r.top - box.top;
-      const cx = x < l ? l : x > l + r.width ? l + r.width : l + r.width / 2, cy = y > t + r.height ? t + r.height : y < t ? t : t + r.height / 2;
-      return `<g class="${c.classList.contains('filled') ? 'on' : ''}"><line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"/></g>`;
-    }).join('');
+  protected spot(slot: string, v: THREE.Vector3) {
+    const a = this.actors.find((x) => !x.gone);
+    if (this.slot || !a || Math.abs(a.x) > 0.05) return null;
+    return slot === 'gun' && a.man instanceof Trooper ? v.copy(a.man.hands()) : v.set(...SPOT[slot as CrewSlot].at).applyMatrix4(a.g.matrixWorld);
   }
 
   private move(dt: number) {
@@ -265,25 +190,10 @@ class Quarters {
     }
   }
 
-  private size = '';
-  private draw = (t: number) => {
-    this.raf = requestAnimationFrame(this.draw);
-    const dt = Math.min(0.05, Math.max(0, (t - this.last) / 1000)), w = this.stage.clientWidth, h = this.stage.clientHeight;
-    this.last = t;
-    if (!w || !h) return;
-    const first = !this.size;
-    if (this.size !== `${w}x${h}`) {
-      this.size = `${w}x${h}`;
-      this.renderer.setSize(w, h);
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
-      this.composer.setSize(w, h);
-    }
+  protected frame(_t: number, dt: number, first: boolean) {
     this.move(dt);
     this.aim(first ? 1 : 1 - Math.exp(-dt * (this.calm ? 50 : 4.5)));
-    this.camera.updateMatrixWorld();
-    this.wires(w, h);
-    this.composer.render(dt);
-  };
+  }
 }
 
 let made: Quarters | null = null;

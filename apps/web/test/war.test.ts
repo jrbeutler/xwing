@@ -412,6 +412,32 @@ describe('war map', () => {
 
 describe('soldiers train and carry kit', () => {
   const start = () => { const w = W.newWar(3); w.supplies = 10; w.soldiers[0].xp = 7; return w; };
+  it('fits a fighter in one go: spares first, then bought, and what comes off is kept', () => {
+    let w = { ...W.newWar(7, 'difficult'), supplies: 10, turn: 10 }; // 16 points of gear
+    const id = w.squadron.hangar.find((h) => h.hull === 'anvil')!.id, ups = () => w.squadron.hangar.find((h) => h.id === id)!.upgrades;
+    w = W.outfit(w, id, 'modification', 0, 'hull-plating'); // there is a spare
+    expect([ups(), w.supplies, w.squadron.stock['hull-plating']]).toEqual([['hull-plating'], 10, 0]);
+    w = W.outfit(w, id, 'modification', 0, 'stealth-coating'); // bought, and swapped in
+    expect([ups(), w.supplies, w.squadron.stock['hull-plating']]).toEqual([['stealth-coating'], 8, 1]);
+    w = W.outfit(w, id, 'device', 0, 'proton-bomb');
+    expect(W.gearPlan(w, id, 'device', 1, 'proton-bomb').why).toBe('Already fitted');
+    w = W.outfit(w, id, 'device', 1, 'proximity-mine');
+    expect(ups()).toEqual(['stealth-coating', 'proton-bomb', 'proximity-mine']);
+    expect(W.gearPlan(w, id, 'droid', 0, 'repair-droid').why).toMatch(/limit/);
+    expect(W.outfit(w, id, 'droid', 0, 'repair-droid')).toBe(w);
+    w = W.outfit(w, id, 'device', 0, null);
+    expect([ups(), w.squadron.stock['proton-bomb']]).toEqual([['stealth-coating', 'proximity-mine'], 1]);
+  });
+
+  it('never fits what cannot be paid for, and only spares while the stores are closed', () => {
+    const w = { ...W.newWar(7, 'difficult'), supplies: 0 }, id = w.squadron.hangar[0].id;
+    expect(W.outfit(w, id, 'cannon', 0, 'autocannon')).toBe(w);
+    const hit = { ...w, supplies: 9, attack: 'relay' as const, attacker: 1 };
+    expect(W.gearPlan(hit, id, 'cannon', 0, 'autocannon').why).toBe('None spare');
+    expect(W.outfit(hit, id, 'modification', 0, 'shield-booster').squadron.hangar[0].upgrades).toEqual(['shield-booster']);
+    expect(W.outfit(w, id, 'missile', 0, 'concussion-missiles')).toBe(w); // a Kestrel has no missile slot
+  });
+
   it('experience buys one of their role\'s two abilities, for good', () => {
     const w = start(), x = w.soldiers[0], [one, two] = TRAINING[x.cls]!;
     expect(W.trainSoldier(w, x.id, 'jammer')).toEqual(w);

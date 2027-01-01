@@ -486,9 +486,9 @@ const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY
 
 const offDuty = (x: Soldier): DeckPerson => ({ id: x.id, female: WOMEN.includes(x.name.split(' ')[0]), soldier: true });
 
-/** The command ship during a war: the same rooms, with the war's squadron and a quartermaster in the command center. */
+/** The command ship during a war: its med bay, with the war's pilots and soldiers. */
 export interface WarDeck { room(r?: Room): void; refresh(): void; close(): void }
-export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, refresh: () => void): void; changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
+export function openWarDeck(home: () => Home, o: { changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
   let ship: typeof import('./commandShip') | null = null, gone = false;
   const view = () => squadronView(home(), { title: 'The Long Watch', sub: '', cmdName: 'Quartermaster' });
   const refresh = () => { ship?.refreshCommandShip(view()); o.changed(); };
@@ -496,11 +496,9 @@ export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, ref
     room = r;
     ship?.openCommandShip(view(), {
       moved: o.moved,
-      render: (x, hull, body) => {
-        if (x === 'cmd') return o.stores(body, refresh);
-        if (x === 'crew') return crewRoom(body, refresh, home());
-        if (x === 'med') return medBay(body, home(), refresh);
-        if (hull) shipBay(body, hull, refresh, home());
+      render: (x, _hull, body) => {
+        // The other rooms have screens of their own: `moved` goes there.
+        if (x === 'med') medBay(body, home(), refresh); else body.innerHTML = '';
       },
       overlay: (hull, el) => hullOverlay(el, hull),
     }, r);
@@ -707,12 +705,12 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void, home = ca
     <p class="lead">${t.class[0].toUpperCase()}${t.class.slice(1)} · ${t.size} base · ${ships.length} in the hangar</p>
     ${actionChips(t)}
     <h3>Your ships</h3>
-    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : `<p class="hint">No spare gear in the armory fits these ships. ${home.unit === 'turn' ? 'The quartermaster in the command center sells more.' : 'Win missions to earn more.'}</p>`}
+    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : `<p class="hint">No spare gear in the armory fits these ships. Win missions to earn more.</p>`}
     <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
     ${armoryHtml(c)}
     <details class="talents how"><summary>How gear works</summary><p class="hint">Gear is limited: each set goes on one ship. Fit spares from the armory
       to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
-      ${home.unit === 'turn' ? 'The quartermaster sells spares.' : 'Missions won bring spares.'}</p></details>`;
+      Missions won bring spares.</p></details>`;
   const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { home.save({ squadron: st }); refresh(); };
   body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c, b.dataset.fit!, b.dataset.gear!, at)); }; });
   body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c, b.dataset.unfit!, b.dataset.gear!)); }; });

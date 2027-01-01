@@ -1,16 +1,10 @@
 // The capital ships' 3D view: Haven's orbital dock, with a berth for each ship. The chosen ship slides out in front to be
 // turned by hand, with its upgrades as modules on the hull. No rules: it draws the berths it is given. Built on first use and kept (browsers limit WebGL contexts).
-import '../commandShip.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FLEET_SHIPS, type FleetUpgradeSlot } from '@xw/fleet';
 import { loadFleetModels } from '../fleet/fleetScene';
-import { cleanPass } from '../cleanPass';
 import { buildShip } from '../visuals';
+import { Stage3D, wrap } from './stage3d';
 
 export type Mount = FleetUpgradeSlot | 'commander';
 /** `built`: 0 to 1 while on the slip. `gear`: what is fitted, by slot. */
@@ -26,38 +20,21 @@ interface Module { id: string; g: THREE.Group; t: number }
 interface Item { b: Berth; x: number; ship: THREE.Group | null; hull: THREE.Group | null; out: number; mounts: Map<Mount, { p: THREE.Vector3; n: THREE.Vector3 }>; mods: Map<Mount, Module>; sparks: THREE.Object3D[] }
 /** How far the chosen ship comes out of its berth. */
 const OUT = 36;
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 const TEAM = 0x57c7ff, GAP = 24, SCALE = 0.1;
 const lengthOf = (t: string | null) => (t ? FLEET_SHIPS[t].footprint.l * SCALE : 18);
 
-class Dock {
-  readonly root = document.createElement('div');
-  private stage: HTMLElement;
-  private lines: SVGSVGElement;
-  private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 1500);
+class Dock extends Stage3D {
   private berths = new THREE.Group();
   private items: Item[] = [];
   private bursts: { o: THREE.Points; v: Float32Array; ring: THREE.Mesh; t: number }[] = [];
   private shown = '';
   private picked: string | null = null;
   private ready = false;
-  private raf = 0;
-  private last = 0;
-  /** How the chosen ship has been turned by hand, and how fast it is still turning. */
-  private yaw = 0.7;
-  private pitch = 0;
-  private speed = 0;
-  private held = false;
   private slot: Mount | null = null;
   private shake = 0;
-  private shift = 0;
   private pos = new THREE.Vector3(0, 30, 90);
   private at = new THREE.Vector3();
-  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private steel = new THREE.MeshStandardMaterial({ color: 0x4b5462, roughness: 0.5, metalness: 0.8 });
   private dark = new THREE.MeshStandardMaterial({ color: 0x1a2029, roughness: 0.65, metalness: 0.75 });
   private lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x9fd8ff).multiplyScalar(2) });
@@ -76,46 +53,16 @@ class Dock {
   })();
 
   constructor() {
-    this.root.className = 'sy-screen';
-    this.root.innerHTML = `<div class="ix-stage"><svg class="sy-lines" aria-hidden="true"></svg><p class="ix-hint">Loading the dock…</p></div><div class="sy-ui"></div>`;
-    this.stage = this.root.querySelector('.ix-stage')!;
-    this.lines = this.root.querySelector('.sy-lines')!;
-    const handheld = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600;
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, handheld ? 1.5 : 2));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.localClippingEnabled = true; // a hull on the slip is solid up to where it has been built
-    this.stage.prepend(r.domElement);
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.4;
-    pmrem.dispose();
-    this.scene.background = new THREE.Color(0x03060d);
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(cleanPass());
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.4, 0.95));
-    this.composer.addPass(new OutputPass());
+    super(new THREE.PerspectiveCamera(42, 1, 0.5, 1500), { hint: 'Loading the dock…', ratio: 1.5, background: 0x03060d, light: 0.4, bloom: [0.4, 0.4] });
+    this.yaw = 0.7;
+    this.renderer.localClippingEnabled = true; // a hull on the slip is solid up to where it has been built
     this.sky();
     this.scene.add(this.berths);
 
-    // Drag to turn the ship; let go while moving and it keeps turning for a moment.
-    let from: { x: number; y: number; t: number } | null = null;
-    const el = r.domElement;
-    el.style.touchAction = 'none';
-    el.onpointerdown = (e) => { from = { x: e.clientX, y: e.clientY, t: e.timeStamp }; this.held = true; this.speed = 0; el.setPointerCapture(e.pointerId); };
-    el.onpointermove = (e) => {
-      if (!from) return;
-      const d = (e.clientX - from.x) * 0.009, dt = Math.max(1, e.timeStamp - from.t) / 1000;
-      this.yaw += d;
-      this.pitch = THREE.MathUtils.clamp(this.pitch + (e.clientY - from.y) * 0.006, -0.5, 0.9);
-      this.speed = THREE.MathUtils.clamp(this.speed * 0.6 + (d / dt) * 0.4, -7, 7);
-      from = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-    };
-    el.onpointerup = el.onpointercancel = (e) => { if (!from || e.timeStamp - from.t > 80) this.speed = 0; from = null; this.held = false; };
+    this.hands({ turn: 0.009, tilt: [-0.5, 0.9] });
     void Promise.race([loadFleetModels(), new Promise((ok) => setTimeout(ok, 10000))]).then(() => {
       this.ready = true;
-      this.root.querySelector('.ix-hint')!.remove();
+      this.loaded();
       const now = this.items.map((x) => x.b);
       this.shown = '';
       this.show(now, this.picked, this.slot);
@@ -308,27 +255,16 @@ class Dock {
     return g;
   }
 
-  open() {
+  override open() {
     if (this.root.isConnected) return;
-    document.body.append(this.root);
-    this.last = performance.now();
-    this.raf = requestAnimationFrame(this.draw);
+    super.open();
     this.aim(1);
     if (!this.calm) this.pos.lerp(this.at, -0.3); // settles in from a few steps back
   }
-  get ui() { return this.root.querySelector<HTMLElement>('.sy-ui')!; }
-  close() { cancelAnimationFrame(this.raf); this.root.remove(); }
 
   /** Move the camera toward the chosen ship, its open slot, or a view of the dock, by `k` of the way. */
   private aim(k: number) {
-    const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
-    // The ship sits in the middle of what the controls leave free.
-    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = this.ui.querySelector<HTMLElement>('.sy-under')?.offsetHeight ?? 0;
-    const free = Math.max(0.3, (h - top - under) / h);
-    this.shift += ((under - top) / 2 - this.shift) * k;
-    this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, 0, this.shift, w, h);
-    this.camera.updateProjectionMatrix();
+    const { w, h, free: room } = this.centre(k), free = Math.max(0.3, room / h);
     const it = this.items.find((x) => x.b.key === this.picked), tv = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), th = tv * w / h;
     const at = new THREE.Vector3(it?.x ?? 0, 0, it ? (it.b.built === undefined && it.b.typeId ? OUT : 0) : -8), len = it ? lengthOf(it.b.typeId) : this.items.length * GAP;
     let d = Math.max((len * 0.47) / th, (len * 0.3) / (tv * free)) + (it ? len * 0.1 : 14), a = it ? 0.12 : 0.25, up = 0.42;
@@ -343,19 +279,9 @@ class Dock {
     this.camera.lookAt(this.at);
   }
 
-  /** A line from each slot's button to its place on the hull. */
-  private wires(w: number, h: number) {
-    const it = this.items.find((x) => x.b.key === this.picked), chips = this.slot || !it?.hull ? [] : Array.from(this.ui.querySelectorAll<HTMLElement>('[data-slot]'));
-    const box = this.stage.getBoundingClientRect(), v = new THREE.Vector3();
-    this.lines.innerHTML = chips.map((c) => {
-      const k = c.dataset.slot as Mount, m = it!.mounts.get(k);
-      if (!m) return '';
-      v.copy(m.p).applyMatrix4(it!.hull!.matrixWorld).project(this.camera);
-      const x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h, r = c.getBoundingClientRect(), l = r.left - box.left, t = r.top - box.top;
-      // From the edge of the button that faces the hull.
-      const cx = x < l ? l : x > l + r.width ? l + r.width : l + r.width / 2, cy = y > t + r.height ? t + r.height : y < t ? t : t + r.height / 2;
-      return `<g class="${c.classList.contains('filled') ? 'on' : ''}"><line x1="${cx.toFixed(1)}" y1="${cy.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"/></g>`;
-    }).join('');
+  protected spot(slot: string, v: THREE.Vector3) {
+    const it = this.items.find((x) => x.b.key === this.picked), m = it?.mounts.get(slot as Mount);
+    return this.slot || !it?.hull || !m ? null : v.copy(m.p).applyMatrix4(it.hull.matrixWorld);
   }
 
   /** The ships' own movement: out of the berth, turned by hand, modules landing, sparks dying down. */
@@ -395,24 +321,10 @@ class Dock {
     });
   }
 
-  private size = '';
-  private draw = (t: number) => {
-    this.raf = requestAnimationFrame(this.draw);
-    const dt = Math.min(0.05, (t - this.last) / 1000), w = this.stage.clientWidth, h = this.stage.clientHeight;
-    this.last = t;
-    if (!w || !h) return;
-    if (this.size !== `${w}x${h}`) {
-      this.size = `${w}x${h}`;
-      this.renderer.setSize(w, h);
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
-      this.composer.setSize(w, h);
-    }
+  protected frame(t: number, dt: number) {
     this.move(t, dt);
     this.aim(1 - Math.exp(-dt * (this.calm ? 50 : 3.5)));
-    this.camera.updateMatrixWorld();
-    this.wires(w, h);
-    this.composer.render(dt);
-  };
+  }
 }
 
 let made: Dock | null = null;

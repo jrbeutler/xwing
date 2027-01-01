@@ -1,0 +1,18 @@
+/* Forces, Fighters: on top of the Ships and Crew screens' styles (shipyard.css, crew.css). */
+.fl-screen .cr-ic .ui-ic, .fl-screen .sy-art > .ui-ic { color: #a9e1ff; } .fl-screen .filled .cr-ic, .fl-screen .sy-card.on .sy-art > * { color: #ffd166; }
+.fl-pts { font-size: 13px; line-height: 1.25; color: #b7c5d4; } .fl-screen .sy-card.try { border-color: #7cf0c5; }
+.fl-screen h1 button { min-height: 32px; padding: 0 8px; border: 0; background: none; color: inherit; font: inherit; } .fl-screen h1 svg { margin-left: 7px; color: #57c7ff; }
+.fl-name { pointer-events: auto; width: 100%; max-width: 250px; height: 40px; box-sizing: border-box; text-align: center; color: #fff; background: #0a1420; border: 1px solid #57c7ff; border-radius: 10px; font: 700 20px Oxanium, system-ui, sans-serif; user-select: text; -webkit-user-select: text; }
+.fl-stats { display: flex; justify-content: center; gap: 16px; margin-top: 2px; } .fl-stats em { font: 700 18px/1.2 Oxanium, sans-serif; } .fl-stats small { margin-left: 5px; font: 14px Barlow, sans-serif; color: #b7c5d4; } .fl-stats .up { color: #7cf0c5; }
+.sy-ui button.fl-used { display: block; width: 100%; padding: 0; color: #e9eef5; } .fl-used.done { border-color: #ffd166; color: #ffd166; } .fl-used.done i { background: #ffd16633; }
+.fl-strip small { position: absolute; bottom: 2px; left: 0; right: 0; display: flex; justify-content: center; gap: 3px; } .fl-strip small b { width: 4px; height: 4px; border-radius: 50%; background: #ffd166; }
+.fl-strip button { color: #c9d3e0; } .fl-strip [aria-current]:not(.cr-add) { color: #57c7ff; background: #57c7ff24; border-radius: 12px; }
+/* Four across: the icon stands over the name. */
+@media (orientation: portrait) and (max-width: 520px) {
+  .fl-many .sy-chip { flex: 1 1 0; flex-direction: column; justify-content: flex-start; gap: 3px; padding: 6px 3px; text-align: center; } .fl-many .sy-chip b { font-size: 12px; } .fl-many .sy-chip small { font-size: 12px; }
+}
+@media (orientation: landscape) and (max-height: 600px) { .fl-screen .fl-stats { margin-top: 0; } .fl-screen .sy-under > .sy-chips { bottom: calc(100% - 64px); } .fl-screen .sy-plate { max-width: 340px; margin: auto; } }
+.fl-screen mark { background: none; color: #7cf0c5; }
+@media (orientation: landscape) and (max-height: 600px) { .fl-screen .sy-art:has(.fl-pts) { position: static; } .fl-screen .sy-art:has(.fl-pts) + b { padding: 0; } .fl-screen .sy-art { gap: 8px; } }
+/* Short and wide: the shop's cards speak for themselves, and the fighter needs the room. */
+@media (orientation: landscape) and (max-height: 600px) { .fl-screen .sy-tray:has([data-hull]) header { min-height: 0; height: 6px; overflow: hidden; visibility: hidden; } }
