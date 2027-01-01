@@ -1,10 +1,11 @@
 // What a battle brought (debriefUi.ts shows it): who fought and what became of them, the ships, what was won, and what can be done
 // with it now. It compares the war before and after, so it decides nothing and can't disagree with the rules.
 import { FLEET_SHIPS, FLEET_UPGRADES, SQUADRONS } from '@xw/fleet';
-import { canLearnTalent, canPromote, freeTalentSlots, MAX_INITIATIVE, promoteCost, TALENT_COST, talentOptions, UPGRADES, type RosterPilot } from '@xw/engine';
+import { canLearnTalent, canPromote, UPGRADES, type RosterPilot } from '@xw/engine';
 import { MAX_DOWNS, type GroundReport } from '@xw/ground';
 import type { WarPlace } from './attention';
 import { shipNames } from './names';
+import { pilotNeed } from './progress';
 import * as W from './rules';
 import type { FleetFight, FleetReport, GroundFight, MissionKind, MissionResult, SystemId, War } from './rules';
 import { atRisk, canTrain, TRAIN_XP, type Soldier } from './soldiers';
@@ -27,8 +28,6 @@ export interface Results { won: boolean; place: string; headline: string; next: 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const first = (name: string) => name.split(' ')[0];
 
-/** What a pilot is saving for: the cheaper of a talent and the next initiative. */
-const pilotNeed = (p: RosterPilot) => { const c = [...(p.initiative < MAX_INITIATIVE ? [promoteCost(p)] : []), ...(freeTalentSlots(p) && talentOptions(p).length ? [TALENT_COST] : [])]; return c.length ? Math.min(...c) : null; };
 /** `shot`: shot down and picked up. The officer flies on without the med bay, so only the battle's report tells. */
 function pilotOf(was: RosterPilot, now: RosterPilot, turn: number, shot: boolean): Fighter {
   const hurt = (now.injuredUntil ?? 0) > turn && now.injuredUntil !== was.injuredUntil, fate: Fate = now.status === 'active' ? (hurt ? 'hurt' : shot ? 'down' : 'home') : now.status;

@@ -9,6 +9,7 @@ import { soldierFace } from '../soldierFaces';
 import { itemIcon } from '../upgradeIcons';
 import { pilotBody, soldierBody } from './bodies';
 import { quarters, type Cheer, type CrewSlot, type Person } from './quarters';
+import { nextReady, pilotProgress, readyCrew, soldierProgress, type Progress } from './progress';
 import * as W from './rules';
 import type { War } from './rules';
 import { alive, atRisk, canTrain, healthOf, MAX_SOLDIERS, roleName, TRAIN_XP, type Soldier } from './soldiers';
@@ -30,9 +31,11 @@ const has = <T extends string>(k: string, p: T) => k.startsWith(`${p}:`);
 
 /** The last person looked at, so coming back finds them again. */
 let picked = '';
+/** Someone was asked for by name, so Crew opens on them whoever else is ready. */
+let asked = false;
 
 /** Open Crew on someone: `p:` and a pilot's id, or `s:` and a soldier's. */
-export const pickCrew = (key: string) => { picked = key; };
+export const pickCrew = (key: string) => { picked = key; asked = true; };
 
 export function openCrew(o: { get(): War; keep(w: War): void }) {
   const view = quarters(), ui = view.ui;
@@ -47,7 +50,6 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
   const keysOf = (w: War) => [...pilots(w).map((p) => `p:${p.id}`), ...alive(w.soldiers).map((x) => `s:${x.id}`), 'join'];
   const pilotOf = (w: War, k: string) => (has(k, 'p') ? w.pilots.find((p) => p.id === k.slice(2)) : undefined);
   const soldierOf = (w: War, k: string) => (has(k, 's') ? w.soldiers.find((x) => x.id === k.slice(2)) : undefined);
-  const canSpend = (p: RosterPilot) => canPromote(p) || canLearnTalent(p);
 
   const chip = (k: CrewSlot, name: string | null, art: string, how: { can?: boolean; shut?: boolean; label?: string } = {}) =>
     `<button class="sy-chip${name ? ' filled' : ''}${how.can ? ' can' : ''}${how.shut ? ' shut' : ''}" data-slot="${k}">${name ? `<em class="cr-ic">${art}</em>` : `<i aria-hidden="true">${how.shut ? '·' : '+'}</i>`}<span><small>${SLOT[k]}</small><b>${name ?? how.label ?? 'Empty'}</b></span></button>`;
@@ -121,8 +123,17 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
   }
 
   const faces = (w: War) => {
-    const one = (key: string, img: string, name: string, can: boolean) => `<button data-who="${key}" aria-label="${esc(name)}${can ? ', can train' : ''}" ${key === picked ? 'aria-current="true"' : ''}>${img}${can ? '<u></u>' : ''}</button>`;
-    return `<nav class="cr-faces" aria-label="Crew">${pilots(w).map((p) => one(`p:${p.id}`, portraitImg(p, 44, canFly(p, w.turn) ? undefined : 'injured'), p.name, canSpend(p))).join('')}<s aria-hidden="true"></s>${alive(w.soldiers).map((x) => one(`s:${x.id}`, soldierFace(x, 44, x.bed !== null || atRisk(x) ? 'injured' : undefined), x.name, canTrain(x))).join('')}<button data-who="join" class="cr-add" aria-label="Recruit a soldier" ${picked === 'join' ? 'aria-current="true"' : ''}>+</button></nav>`;
+    // Under each face: how close they are to an upgrade.
+    const one = (key: string, img: string, name: string, p: Progress) => {
+      const can = p.ready && !w.result, say = can ? 'Upgrade' : p.need === null ? 'Done' : `${p.xp}/${p.need}`;
+      return `<button data-who="${key}" class="${can ? 'ready' : ''}" aria-label="${esc(name)}, ${can ? 'ready to upgrade' : p.need === null ? 'fully trained' : `${p.xp} of ${p.need} XP to an upgrade`}" ${key === picked ? 'aria-current="true"' : ''}>${img}<span class="cr-mini"><i style="width:${p.need === null ? 0 : Math.min(100, (100 * p.xp) / p.need)}%"></i></span><small>${say}</small></button>`;
+    };
+    return `<nav class="cr-faces cr-crew" aria-label="Crew">${pilots(w).map((p) => one(`p:${p.id}`, portraitImg(p, 44, canFly(p, w.turn) ? undefined : 'injured'), p.name, pilotProgress(p))).join('')}<s aria-hidden="true"></s>${alive(w.soldiers).map((x) => one(`s:${x.id}`, soldierFace(x, 44, x.bed !== null || atRisk(x) ? 'injured' : undefined), x.name, soldierProgress(x))).join('')}<button data-who="join" class="cr-add" aria-label="Recruit a soldier" ${picked === 'join' ? 'aria-current="true"' : ''}>+</button></nav>`;
+  };
+  /** Straight to the next one with an upgrade waiting, who may be off the end of the row. */
+  const jump = (w: War) => {
+    const all = readyCrew(w), to = nextReady(all, keysOf(w), picked), n = all.length, here = all.some((x) => x.key === picked);
+    return to ? `<button class="cr-next" data-act="ready" aria-label="${here ? `${n - 1} more` : n} ready to upgrade. Next: ${esc(to.name)}"><b>${here ? `${n - 1} more` : n} ready<i> to upgrade</i></b><span><em>${esc(to.name.split(' ')[0])} </em>›</span></button>` : '';
   };
   /** The role being looked at among the recruits. */
   let trying: ClassId = 'assault';
@@ -138,7 +149,7 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
     const p = pilotOf(w, picked), x = soldierOf(w, picked), v = p ? pilotView(w, p) : x ? soldierView(w, x) : joinView(w);
     const fresh = ui.dataset.open !== `${picked}/${slot}`, cards = ui.querySelector('.sy-cards')?.scrollLeft ?? 0, strip = ui.querySelector('.cr-faces')?.scrollLeft;
     const plate = slot || !v.title ? '' : `<div class="sy-plate"><button data-act="prev" aria-label="Previous">‹</button><div><h1>${v.title}</h1><p>${v.sub}</p>${v.body}</div><button data-act="next" aria-label="Next">›</button></div>`;
-    ui.innerHTML = `<div class="sy-top">${v.topRow}</div><div class="sy-under${fresh ? ' fresh' : ''}"><p class="sy-toast${slot || !v.title ? ' in' : ''}" role="status"></p>${v.under}${plate}${slot ? '' : faces(w)}</div>`;
+    ui.innerHTML = `<div class="sy-top">${v.topRow}</div><div class="sy-under${fresh ? ' fresh' : ''}"><p class="sy-toast${slot || !v.title ? ' in' : ''}" role="status"></p>${v.under}${plate}${slot ? '' : jump(w) + faces(w)}</div>`;
     ui.dataset.open = `${picked}/${slot}`;
     if (!fresh) ui.querySelector('.sy-cards')?.scrollTo({ left: cards });
     const row = ui.querySelector<HTMLElement>('.cr-faces'), on = row?.querySelector<HTMLElement>('[aria-current]');
@@ -169,6 +180,7 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
 
   function act(a: string) {
     if (a === 'prev' || a === 'next') return step(a === 'next' ? 1 : -1);
+    if (a === 'ready') { const to = nextReady(readyCrew(o.get()), keysOf(o.get()), picked); return to ? go(to.key) : undefined; }
     if (a === 'shut') { const was = slot; slot = null; draw(); ui.querySelector<HTMLElement>(`[data-slot="${was}"]`)?.focus({ preventScroll: true }); return; }
     const w = o.get(), id = picked.slice(2), arg = a.slice(a.indexOf('-') + 1);
     let n = w, text = '', cheer: Cheer = 'train';
@@ -195,6 +207,10 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
   addEventListener('keydown', key);
   view.onFlick = step;
   delete ui.dataset.open;
+  // It opens on someone with an upgrade waiting, if anyone has.
+  const waiting = readyCrew(o.get());
+  if (!asked && waiting.length && !waiting.some((x) => x.key === picked)) picked = waiting[0].key;
+  asked = false;
   draw();
   view.open();
   return { close: () => { removeEventListener('keydown', key); view.close(); } };

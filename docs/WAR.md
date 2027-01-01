@@ -41,7 +41,8 @@ What comes next is in `docs/WAR_PLAN.md`.
   (train someone, fit a new part, treat, repair, free the captured), which opens the place for it, on that person if there is one. A tap skips the walk.
   `results(before, after, fought)` compares the two wars, so it decides nothing. It is not saved: a reload goes on without it.
 - **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
-  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
+  the next; a slower drag turns them. Under each face is a bar with
+  their experience toward the next upgrade, and a green "Upgrade" once they have it (`progress.ts`). Crew opens on someone who is ready, unless a card asked for someone else, and a button jumps to the next. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.
