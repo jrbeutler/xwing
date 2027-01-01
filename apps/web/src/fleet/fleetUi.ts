@@ -1700,18 +1700,16 @@ async function startBattle(choice: FleetChoice, back: () => void, lesson?: Lesso
     el.querySelector<HTMLButtonElement>('#fo-done')?.addEventListener('click', () => { close(); back(); });
   }
 
-  /** The end of a war map battle: what it cost, then back to the map. */
+  /** The end of a war map battle. What it cost is on the results screen that follows (war/debriefUi.ts). */
   function showWarOver() {
     const r = fleetReport(state), won = r.won || (r.drew && war!.fight.kind !== 'attack');
-    const mine = state.ships.filter((x) => x.owner === 'p1');
     const el = document.createElement('div');
     el.id = 'fleet-over';
     el.className = 'menu-screen';
     el.innerHTML = `<div class="menu-inner">
       <p class="hint menu-sub">${esc(war!.fight.title)}</p><h1 class="menu-title">${won ? 'Victory' : 'Defeat'}</h1>
       <p class="hint menu-sub">${state.result!.winner ? '' : 'A draw goes to the defender. '}Points ${state.result!.score.p1} to ${state.result!.score.p2}</p>
-      <ul class="war-toll">${mine.map((x, i) => `<li>${esc(x.name)}: ${r.mine[i].lost ? '<b class="fl-warn">lost</b>' : `hull ${shipHull(x) - r.mine[i].damage}/${shipHull(x)}${x.retreated ? ' (retreated)' : ''}`}</li>`).join('')}</ul>
-      <div class="fl-row"><button class="go" id="fo-war">War map</button></div></div>`;
+      <div class="fl-row"><button class="go" id="fo-war">Continue</button></div></div>`;
     document.body.appendChild(el);
     el.querySelector<HTMLButtonElement>('#fo-war')!.onclick = () => leave();
   }

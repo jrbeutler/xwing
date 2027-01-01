@@ -37,10 +37,12 @@
 /* Wide: the slots stand either side of the ship. */
 @media (orientation: landscape) {
   .sy-ui .sy-chips { position: absolute; flex-direction: column; width: 160px; justify-content: flex-start; } .sy-chip { flex: 0 0 auto; }
-  .sy-top { position: static; } .sy-top .sy-chips { left: 14px; top: 68px; } .sy-under { padding-top: 0; } .sy-under > .sy-chips { right: 14px; bottom: 0; top: auto; }
+  .sy-top { position: static; } .sy-top .sy-chips { left: max(14px, env(safe-area-inset-left)); top: 68px; } .sy-under { padding-top: 0; } .sy-under > .sy-chips { right: max(14px, env(safe-area-inset-right)); bottom: 0; top: auto; }
 }
 @media (orientation: landscape) and (min-height: 601px) { .sy-top .sy-chips { top: 26%; gap: 26px; left: 5%; } .sy-under > .sy-chips { right: 5%; bottom: 34vh; gap: 26px; } .sy-under { padding-bottom: 20px; } }
 @media (orientation: landscape) and (max-height: 600px) {
   .sy-chips { width: 148px !important; } .sy-chip { min-height: 44px; padding: 4px 8px; } .sy-under > .sy-chips { bottom: 84px; } .sy-plate { padding-top: 0; } .sy-plate h1 { font-size: 19px; } .sy-card { flex-basis: 200px; padding: 9px; } .sy-card { position: relative; } .sy-art { min-height: 0; } .sy-art:has(.ui-ic) { position: absolute; top: 9px; right: 9px; } .sy-art:has(.ui-ic) + b { padding-right: 32px; } .sy-card p { font-size: 13px; line-height: 1.28; } .sy-tray h2 small { display: none; } .sy-art .ui-ic { width: 26px; height: 26px; } .sy-tray header { min-height: 40px; }
 }
+/* Narrower still: the slots stay above the name, which needs the whole width. */
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 660px) { .sy-under > .sy-chips { bottom: 126px; } }
 @media (prefers-reduced-motion: reduce) { .sy-ui *, .sy-toast { animation: none !important; transition: none !important; } }

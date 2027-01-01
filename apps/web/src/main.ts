@@ -1759,7 +1759,7 @@ function resultTitle() {
 /** Where the button after a mission goes: the next lesson, graduation, or the mission board. */
 function nextLabel(won: boolean) {
   if (campaignMission) return 'Mission board';
-  if (warDone) return 'War map';
+  if (warDone) return 'Continue';
   if (won && mission && nextMission(mission)) return 'Next mission';
   return won && mission?.id === TRAINING.at(-1)!.id ? 'Graduate' : 'Campaign';
 }

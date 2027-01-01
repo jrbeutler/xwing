@@ -16,3 +16,4 @@
 @media (orientation: landscape) and (max-height: 600px) { .fl-screen .sy-art:has(.fl-pts) { position: static; } .fl-screen .sy-art:has(.fl-pts) + b { padding: 0; } .fl-screen .sy-art { gap: 8px; } }
 /* Short and wide: the shop's cards speak for themselves, and the fighter needs the room. */
 @media (orientation: landscape) and (max-height: 600px) { .fl-screen .sy-tray:has([data-hull]) header { min-height: 0; height: 6px; overflow: hidden; visibility: hidden; } }
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 660px) { .fl-screen .sy-under > .sy-chips { bottom: calc(100% - 28px); } }

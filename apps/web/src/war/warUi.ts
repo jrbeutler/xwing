@@ -8,7 +8,9 @@ import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission, autoSoldiers } from './auto';
 import type { GroundReport } from '@xw/ground';
 import { suggestSquad } from './soldiers';
-import { openCrew } from './crew';
+import { openCrew, pickCrew } from './crew';
+import { results, type Fought, type Gain, type Results } from './debrief';
+import { openDebrief } from './debriefUi';
 import { openFighters } from './fighters';
 import { openMed } from './med';
 import { openShipyard } from './shipyard';
@@ -38,6 +40,8 @@ const save = (w: War) => { try { localStorage.setItem(KEY, JSON.stringify(w)); }
 let war: War | null = null;
 /** How many log lines were there before the last action: the rest are news. */
 let seen = 0;
+/** What the last battle brought, until it has been shown. */
+let fresh: Results | null = null;
 /** Crews the player chose, by mission, until one can no longer fly. */
 let crews: Partial<Record<MissionKind, Crew>> = {};
 /** The soldiers the player chose, until one can no longer go. */
@@ -126,7 +130,19 @@ export function openWar(nav: WarNav, start: WarPlace) {
   /** One step back: from an order to its world, and from there to the whole map. */
   const back = () => { if (sheet) { sheet = null; plan = null; } else inside = false; draw(); };
   const keep = (next: War) => { war = next; save(next); };
+  /** The results of a battle, over everything; then the map, or wherever one of its cards leads. */
+  function debrief(r: Results) {
+    fresh = null; place = 'map'; seen = war!.log.length;
+    hideBar();
+    const to = (next: WarPlace) => travel(() => { if (gone) return; leave(); place = next; spot = 'all'; enter(); });
+    yard = openDebrief(r, {
+      on: war!.result ? 'See how it ended' : war!.attack ? 'Answer the raiders' : 'Continue',
+      done: () => to(war!.result ? 'bridge' : 'map'),
+      go: (x: NonNullable<Gain['go']>) => { if (x.key) pickCrew(x.key); if (x.at) { picked = x.at; inside = true; } to(x.place); },
+    });
+  }
   function enter() {
+    if (fresh) return debrief(fresh);
     if (atTable(place)) { document.body.append(root); map.look(view(place), false); draw(); }
     else {
       const own = { get: () => war!, keep: (next: War) => { keep(next); bar(); } };
@@ -153,25 +169,28 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const here = (next: War) => { commit(next); draw(); };
   /** Rearranging fleets: nothing happens in the war, so the panel stays where it was. */
   const arrange = (next: War) => { seen = war!.log.length; keep(next); draw(); };
+  const fought = (next: War, x: Fought) => { fresh = results(war!, next, x); return next; };
   const after = (next: War) => { commit(next); openWar(nav, 'map'); };
   /** The AI plays both sides; the browser gets a moment to show that it's working. */
   const auto = (work: () => War) => {
     root.querySelector('.sy-under')!.innerHTML = '<p class="mp-note" role="status">Resolving the battle…</p>';
     root.classList.add('war-busy');
-    setTimeout(() => { root.classList.remove('war-busy'); here(work()); }, 60);
+    setTimeout(() => { root.classList.remove('war-busy'); commit(work()); leave(); enter(); }, 60);
   };
   const fight = (id: SystemId, play: boolean) => {
     const w = war!, f = W.fleetFight(w, id, plan ?? undefined);
-    if (play) { close(); nav.fight(f, (r) => after(W.afterFleet(w, f, r))); } else auto(() => W.afterFleet(w, f, autoFleet(f, seed())));
+    const end = (r: FleetReport) => fought(W.afterFleet(w, f, r), { kind: 'fleet', f, r });
+    if (play) { close(); nav.fight(f, (r) => after(end(r))); } else auto(() => end(autoFleet(f, seed())));
   };
   const fly = (id: SystemId, kind: MissionKind, play: boolean) => {
-    const w = war!, m = W.warMission(w, id, kind, crewOf(w, kind));
-    const done = (r: MissionResult) => (kind === 'defend' ? W.afterScramble(w, r) : W.afterMission(w, id, kind, r));
+    const w = war!, crew = crewOf(w, kind), m = W.warMission(w, id, kind, crew);
+    const done = (r: MissionResult) => fought(kind === 'defend' ? W.afterScramble(w, r) : W.afterMission(w, id, kind, r), { kind: 'mission', mission: kind, at: id, ids: crew.pilots, r });
     if (play) { close(); nav.fly(m, (r) => after(done(r))); } else auto(() => done(autoMission(m, seed())));
   };
   const assault = (id: SystemId, kind: GroundKind, play: boolean) => {
     const w = war!, f = W.groundFight(w, id, kind, squadOf(w));
-    if (play) { close(); nav.ground(f, (r) => after(W.afterGround(w, f, r))); } else auto(() => W.afterGround(w, f, autoSoldiers(f)));
+    const end = (r: GroundReport) => fought(W.afterGround(w, f, r), { kind: 'ground', f, r });
+    if (play) { close(); nav.ground(f, (r) => after(end(r))); } else auto(() => end(autoSoldiers(f)));
   };
 
   /** Choose who flies a mission, then come back to the map with it still open. */

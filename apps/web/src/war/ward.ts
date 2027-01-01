@@ -219,12 +219,12 @@ class Ward extends Stage3D {
     this.at.lerp(at, k);
     const fog = this.scene.fog as THREE.Fog; fog.near = d + 3; fog.far = d + 16;
     this.camera.position.copy(this.pos); this.camera.lookAt(this.at);
-    // The charts hang at the foot of each bed.
+    // The charts hang at the foot of each bed, never over the words below.
     this.camera.updateMatrixWorld();
-    const p = new THREE.Vector3();
+    const p = new THREE.Vector3(), tray = this.ui.querySelector<HTMLElement>('.sy-tray'), low = wide < w || !tray ? h - 6 : tray.getBoundingClientRect().top - this.stage.getBoundingClientRect().top - 6;
     this.ui.querySelectorAll<HTMLElement>('[data-bed]').forEach((el) => {
       p.copy(placeOf(Number(el.dataset.bed))).add(new THREE.Vector3(0, 0.28, 1.1)).project(this.camera);
-      el.style.transform = `translate(-50%, 0) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${(((1 - p.y) / 2) * h).toFixed(1)}px)`;
+      el.style.transform = `translate(-50%, 0) translate(${(((p.x + 1) / 2) * w).toFixed(1)}px, ${Math.min(((1 - p.y) / 2) * h, low - el.offsetHeight).toFixed(1)}px)`;
     });
   }
 

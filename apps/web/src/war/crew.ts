@@ -2,12 +2,12 @@
 // quarters.ts). The person is the menu: their slots are wired to them, and cards come up from below. Nothing here takes a turn.
 import './shipyard.css';
 import './crew.css';
-import { MAX_INITIATIVE, PORTRAITS_BY_SEX, TALENT_COST, UPGRADES, canFly, canLearnTalent, canPromote, freeTalentSlots, learnTalent, portraitOf, promote, promoteCost, talentOptions, type RosterPilot } from '@xw/engine';
-import { CLASSES, GROUND_GEAR, MAX_DOWNS, PERKS, ROLES, TRAINING, WOMEN, type ClassId, type GearId, type GearSlot, type PerkId } from '@xw/ground';
+import { MAX_INITIATIVE, TALENT_COST, UPGRADES, canFly, canLearnTalent, canPromote, freeTalentSlots, learnTalent, promote, promoteCost, talentOptions, type RosterPilot } from '@xw/engine';
+import { CLASSES, GROUND_GEAR, MAX_DOWNS, PERKS, ROLES, TRAINING, type ClassId, type GearId, type GearSlot, type PerkId } from '@xw/ground';
 import { portraitImg } from '../portraits';
 import { soldierFace } from '../soldierFaces';
 import { itemIcon } from '../upgradeIcons';
-import { skinOf, suitOf } from './pilotLooks';
+import { pilotBody, soldierBody } from './bodies';
 import { quarters, type Cheer, type CrewSlot, type Person } from './quarters';
 import * as W from './rules';
 import type { War } from './rules';
@@ -30,6 +30,9 @@ const has = <T extends string>(k: string, p: T) => k.startsWith(`${p}:`);
 
 /** The last person looked at, so coming back finds them again. */
 let picked = '';
+
+/** Open Crew on someone: `p:` and a pilot's id, or `s:` and a soldier's. */
+export const pickCrew = (key: string) => { picked = key; };
 
 export function openCrew(o: { get(): War; keep(w: War): void }) {
   const view = quarters(), ui = view.ui;
@@ -125,8 +128,8 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
   let trying: ClassId = 'assault';
   const person = (w: War): Person => {
     const p = pilotOf(w, picked), x = soldierOf(w, picked);
-    if (p) return { key: picked, female: PORTRAITS_BY_SEX.female.includes(portraitOf(p)), suit: suitOf(portraitOf(p)), skin: skinOf(portraitOf(p)), hurt: !canFly(p, w.turn) };
-    return x ? { key: picked, female: WOMEN.includes(x.name.split(' ')[0]), cls: x.cls, gear: Object.values(x.gear ?? {}), hurt: x.bed !== null } : { key: `join:${trying}`, female: ROLES.indexOf(trying) % 2 === 1, cls: trying };
+    if (p) return { key: picked, ...pilotBody(p), hurt: !canFly(p, w.turn) };
+    return x ? { key: picked, ...soldierBody(x), hurt: x.bed !== null } : { key: `join:${trying}`, female: ROLES.indexOf(trying) % 2 === 1, cls: trying };
   };
 
   function draw() {
