@@ -33,6 +33,7 @@ describe('the best order for each leader', () => {
     for (const w of [war(), over(), over((n) => { n.systems.depot.skies = 2; n.systems.depot.skiesOn = 3; })]) for (const a of advise(w)) {
       if (!a.at) continue;
       if (a.kind === 'move') expect(W.canMove(w, a.fleet!, a.at)).toBe(true);
+      else if (a.kind === 'breakthrough') expect(W.breakthroughProblem(w, a.at)).toBeNull();
       else if (a.kind === 'attack') expect(W.planProblem(w, a.at, W.fullPlan(w, a.at))).toBeNull();
       else if (a.kind === 'capital' || a.kind === 'raid') expect(W.groundProblem(w, a.at, a.kind)).toBeNull();
       else expect(W.canFlyMission(w, a.at, a.kind!)).toBe(true);

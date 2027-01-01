@@ -5,7 +5,7 @@ import * as W from './rules';
 import type { Leader, MissionKind, SystemId, War } from './rules';
 
 /** What to open at a world: an attack, a mission, a landing, or a fleet's move there. */
-export type OrderKind = 'attack' | 'move' | Exclude<MissionKind, 'defend'> | 'capital' | 'raid';
+export type OrderKind = 'attack' | 'breakthrough' | 'move' | Exclude<MissionKind, 'defend'> | 'capital' | 'raid';
 /** `at` and `kind`: the order. Without them there is nothing to do, and `text` says why. `fleet`: which one moves. */
 export interface Advice { leader: Leader; given: boolean; text: string; at?: SystemId; kind?: OrderKind; fleet?: number }
 

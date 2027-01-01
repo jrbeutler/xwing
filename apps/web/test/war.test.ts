@@ -173,6 +173,51 @@ describe('war map', () => {
     expect([n.systems.gate.owner, n.troops, n.systems.gate.skies]).toEqual(['you', w.troops - 1, 0]);
   });
 
+  describe('a breakthrough', () => {
+    const through = (w: War, x: Partial<FleetReport> = {}, id: W.SystemId = 'gate') => W.afterFleet(w, W.fleetFight(w, id, { ...W.fullPlan(w, id), chain: true }), report(w, id, x));
+
+    it('takes space and skies in one turn, with both leaders\' orders', () => {
+      const w = atRelay();
+      expect(W.breakthroughProblem(w, 'gate')).toBeNull();
+      const n = through(w);
+      expect([n.chain, n.used.admiral, n.used.ace, W.holdsOrbit(n, 'gate')]).toEqual([{ at: 'gate', clean: true }, true, true, true]);
+      // Nothing else can be done until the second battle is fought.
+      expect([W.canPlay(n), W.endTurn(n) === n, W.inReach(n, 'gate')]).toEqual([false, true, []]);
+      const won = W.afterMission(n, 'gate', 'skies', { won: true, losses: 0 });
+      expect([won.chain, won.systems.gate.skies, W.canPlay(won), W.groundProblem(won, 'gate', 'capital')]).toEqual([null, 2, true, expect.stringMatching(/next turn/)]);
+      expect(W.groundProblem(W.endTurn(won), 'gate', 'capital')).toBeNull();
+    });
+
+    it('a fleet that loses never lets the squadron launch, and both orders are spent', () => {
+      const n = through(atRelay(), { won: false, theirs: [false] });
+      expect([n.chain ?? null, n.used.ace, W.holdsOrbit(n, 'gate'), W.canPlay(n)]).toEqual([null, true, false, true]);
+    });
+
+    it('losing only the skies keeps the orbit, and so does calling it off', () => {
+      const n = through(atRelay());
+      for (const x of [W.afterMission(n, 'gate', 'skies', { won: false, losses: 0 }), W.callOff(n)]) expect([x.chain, W.holdsOrbit(x, 'gate'), x.systems.gate.skies, x.used.ace, W.canPlay(x)]).toEqual([null, true, 0, true, true]);
+    });
+
+    it('a clean fleet battle leaves the defense a fighter short; a ship lost does not', () => {
+      const w = atRelay(), lost = report(w, 'gate').mine.map((x, i) => ({ ...x, lost: i === 1 }));
+      const wasps = (n: War) => W.warMission(n, 'gate', 'skies').enemy.length - 1; // the rest: the air defense itself
+      expect([wasps(through(w)), wasps(through(w, { mine: lost }))]).toEqual([2, 3]);
+    });
+
+    it('needs both leaders, and the squadron near enough; it waits if the command ship is driven off', () => {
+      for (const who of ['admiral', 'ace'] as const) expect(W.breakthroughProblem(atRelay((n) => { n.used[who] = true; }), 'gate')).toMatch(/order/);
+      expect(W.breakthroughProblem(atRelay((n) => { n.systems.gate.ships = []; }), 'gate')).not.toBeNull();
+      const far = second('haven', (n) => { n.main = 2; });
+      expect(W.breakthroughProblem(far, 'gate')).toMatch(/too far/);
+      const w = second('haven'), n = through(w, { mine: report(w, 'gate').mine.map((x) => ({ ...x, lost: true })) });
+      expect([n.main, n.chain ?? null, W.canPlay(n)]).toEqual([2, null, true]);
+    });
+
+    it('is still waiting after the war is saved and loaded', () => {
+      expect(W.restoreWar(JSON.parse(JSON.stringify(through(atRelay()))))!.chain).toEqual({ at: 'gate', clean: true });
+    });
+  });
+
   it('leaving orbit loses the skies; a fleet there keeps more soldiers out', () => {
     const w = over('gate', (n) => { n.systems.gate.skies = 2; n.turn = W.GROWTH - 1; }), g = w.systems.gate.garrison;
     expect(W.move(w, 1, 'relay').systems.gate.skies).toBe(0);

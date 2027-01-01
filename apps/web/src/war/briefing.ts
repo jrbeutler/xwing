@@ -28,7 +28,7 @@ function idle(w: War, who: Voice, advice: Advice[]): string {
 export function briefs(w: War): Brief[] {
   const notes = attention(w), advice = advise(w), rank = { alarm: 0, todo: 1, news: 2 };
   return VOICES.map((who) => {
-    const order = w.attack ? undefined : advice.find((a) => a.leader === who && a.at);
+    const order = W.waitsFor(w) ? undefined : advice.find((a) => a.leader === who && a.at);
     // An order says the same as the notice about its world, unless that is an alarm.
     const mine: Item[] = notes.filter((n) => n.who === who && !(order && n.place === 'map' && n.at === order.at && n.kind !== 'alarm'));
     const items = [...(order ? [{ text: order.text, kind: 'todo' as const, place: 'map' as const, at: order.at, order }] : []), ...mine].sort((a, b) => rank[a.kind] - rank[b.kind]);

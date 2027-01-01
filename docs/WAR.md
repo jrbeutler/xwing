@@ -64,6 +64,12 @@ What comes next is in `docs/WAR_PLAN.md`.
   2. Skies (`skies`): the squadron destroys the air defenses. Losing orbit loses them. Won: 1 air strike; won without a loss: 2.
   3. Capital (`groundFight`): up to four soldiers take the command center, on the map in `GROUND`. A company stays to hold the world.
   Failing step 2 or 3 adds a company to the garrison. The garrison sets how many enemies the capital has (`extra`; 4 is usual).
+- **Breakthrough** (`breakthroughProblem`, `Plan.chain`, `War.chain`): steps 1 and 2 in one turn, for the orders of both the Admiral and the Ace. Win the fleet
+  battle and the squadron goes for the skies at once: nothing else can be done until it has flown or is called off (`callOff`). Lose no ship and the air defenses are a fighter
+  short (`skyGuard`), on top of what a reactor raid takes. Lose the fleet battle and both orders are spent; lose only the skies and the orbit is kept.
+  Pilots shot down leading squadrons can't fly the second battle.
+  Auto-resolved on Normal with simple shopping, a player who used it whenever an attack was advised won 14 of 35 wars, against 7 of 32 without (margin about 22 points,
+  so not settled). `advise` doesn't suggest it yet, and the levels' win rates have not been measured again.
 - **Blockade**: every `GROWTH` turns each enemy world gains a company, unless your fleet is in its orbit. A fleet over Blackreef also stops new raiders forming.
 - **Reactor raid**: once per world, before its skies are won. Winning leaves the air defenses a fighter short (`dark`).
 - **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. 
@@ -108,4 +114,4 @@ What comes next is in `docs/WAR_PLAN.md`.
   groups return after three turns. Attacks are answered one at a time. Fleets defend where they are; the squadron can defend
   another system, then rests a turn; Haven has a home guard, which turns out if fewer than three ships are there. A drawn battle goes to the defender.
 
-Not in yet: story, chained missions.
+Not in yet: story, the other chained missions (`docs/WAR_PLAN.md`).

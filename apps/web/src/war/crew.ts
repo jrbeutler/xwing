@@ -66,7 +66,7 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
     const p = pilotOf(w, picked);
     if (p && k === 'talent-0' && !p.talents[0] && p.initiative < 3) return 'Opens at initiative 3.';
     if (p && k === 'talent-1' && !p.talents[1] && p.initiative < 5) return 'Opens at initiative 5.';
-    return (k === 'pack' || k === 'gun') && w.attack ? 'The stores are closed until the raiders are answered.' : null;
+    return (k === 'pack' || k === 'gun') && W.waitsFor(w) ? `The stores are closed until ${W.waitsFor(w)}.` : null;
   };
 
   function pilotView(w: War, p: RosterPilot) {
@@ -115,7 +115,7 @@ export function openCrew(o: { get(): War; keep(w: War): void }) {
 
   function joinView(w: War) {
     const n = alive(w.soldiers).length, cost = W.price(w, { kind: 'soldier', cls: 'assault' });
-    const why = cost !== null ? '' : w.attack ? 'Waiting until the raiders are answered' : n >= MAX_SOLDIERS ? 'The quarters are full' : w.result ? 'The war is over' : 'Bring your main fleet home to Haven to recruit';
+    const why = cost !== null ? '' : W.waitsFor(w) ? `Waiting until ${W.waitsFor(w)}` : n >= MAX_SOLDIERS ? 'The quarters are full' : w.result ? 'The war is over' : 'Bring your main fleet home to Haven to recruit';
     return { topRow: '', body: '', title: '', sub: '',
       under: `<section class="sy-tray" aria-label="Recruit a soldier"><header><h2>Recruit a soldier <small>${why || `${n} of ${MAX_SOLDIERS} soldiers aboard`}</small></h2></header><ul class="sy-cards">${ROLES.map((c) => { const d = CLASSES[c]; return card(`<em data-role="${c}">${d.hp}<small>health</small></em><em>${d.aim}<small>aim</small></em><em>${d.move}<small>stride</small></em>`, d.name, d.blurb, `hire-${c}`, cost === null ? 'Not now' : cost > w.supplies ? `${cost} supplies · ${cost - w.supplies} short` : `Recruit · ${cost}`, cost === null || cost > w.supplies); }).join('')}</ul></section>` };
   }

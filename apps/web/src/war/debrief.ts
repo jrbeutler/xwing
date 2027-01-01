@@ -55,7 +55,7 @@ function outcome(b: War, a: War, x: Fought): { won: boolean; headline: string; n
     if (x.f.kind === 'raid') return { won: x.r.won, headline: x.r.won ? `${n}'s reactor is gone` : 'The reactor raid failed', next: x.r.won ? 'Fewer fighters will defend its skies.' : '' };
     return { won: x.r.won, headline: x.r.won ? `${n} is yours` : `${n}'s capital held`, next: x.r.won ? '' : 'You still hold its skies. Try again next turn.' };
   }
-  if (x.f.kind === 'attack') return { won: x.r.won, headline: x.r.won ? `You hold ${n}'s orbit` : x.r.withdrew ? `You withdrew from ${n}` : `The attack on ${n} failed`, next: x.r.won ? 'Win its skies next turn.' : '' };
+  if (x.f.kind === 'attack') return { won: x.r.won, headline: x.r.won ? `You hold ${n}'s orbit` : x.r.withdrew ? `You withdrew from ${n}` : `The attack on ${n} failed`, next: !x.r.won ? (x.f.plan.chain ? 'The squadron never got to launch.' : '') : a.chain ? `Now its skies, before they recover.${a.chain.clean ? ' No ship was lost, so they are a fighter short.' : ''}` : 'Win its skies next turn.' };
   const safe = a.result !== 'lost' && a.systems[at].owner === b.systems[at].owner && (x.r.won || x.r.drew || a.systems[at].owner === 'you' || W.holdsOrbit(a, at));
   return { won: safe, headline: safe ? `${n} is safe` : b.systems[at].owner === 'you' ? `${n} has fallen` : `You lost ${n}'s orbit`, next: '' };
 }

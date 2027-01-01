@@ -39,7 +39,7 @@ export function openShipyard(o: { get(): War; keep(w: War): void }) {
   /** Why a slot can't be changed now, or null. */
   const shut = (w: War, ref: ShipRef, k: Mount) => {
     if (w.result) return 'The war is over.';
-    if (w.attack) return 'The dock is closed until the raiders are answered.';
+    if (W.waitsFor(w)) return `The dock is closed until ${W.waitsFor(w)}.`;
     if (!W.inDock(w, ref)) return `This ship is at ${W.SYSTEMS[W.fleetOf(w, ref.fleet)!.at].name}. Bring it home to Haven to refit it.`;
     return k === 'commander' && W.leaderAway(w) ? `${COMMANDERS[W.leader(w)!].name} is away with another fleet.` : null;
   };
@@ -82,7 +82,7 @@ export function openShipyard(o: { get(): War; keep(w: War): void }) {
       under = tray('Build a ship', Object.entries(W.BUILD).map(([t, b]) => { const d = FLEET_SHIPS[t], c = W.price(w, { kind: 'build', typeId: t }); return card(`<em>${d.hull}<small>hull</small></em><em>${slotsOf(t).length}<small>slots</small></em><em>${b.turns}<small>turns</small></em>`, d.name, `${d.role}.`, `build-${t}`, priced(w, c, 'Build'), c === null || c > w.supplies); }).join(''));
     } else if (picked === 'recruit') {
       const to = W.recruits(w), home = W.fleetsAt(w, 'haven').length > 0;
-      title = 'Recruits'; sub = w.attack ? 'Waiting until the raiders are answered' : to ? `New squadrons join ${W.fleetName(to.id)}` : home ? 'The fleets here have all they can carry' : 'Bring a fleet home to Haven to take anyone aboard';
+      title = 'Recruits'; sub = W.waitsFor(w) ? `Waiting until ${W.waitsFor(w)}` : to ? `New squadrons join ${W.fleetName(to.id)}` : home ? 'The fleets here have all they can carry' : 'Bring a fleet home to Haven to take anyone aboard';
       const item = (p: W.Purchase, act: string, name: string, text: string, art: string) => { const c = W.price(w, p); return card(art, name, text, act, priced(w, c, 'Recruit'), c === null || c > w.supplies); };
       under = tray('Recruit', Object.values(SQUADRONS).filter((q) => q.faction === 'coalition').map((q) => item({ kind: 'squadron', typeId: q.id }, `squadron-${q.id}`, q.name, `${w.fleets.flatMap((f) => f.squadrons).filter((y) => y === q.id).length} in your fleets.`, `<em>${q.hull}<small>hull</small></em><em>${q.speed}<small>speed</small></em>`)).join('')
         + item({ kind: 'troops' }, 'troops', 'Company', 'Stays to hold a world you take.', `<em>${w.troops}<small>ready</small></em>`));

@@ -17,9 +17,10 @@ export function attention(w: War): Notice[] {
   if (w.result) return [];
   const out: Notice[] = [], name = (id: W.SystemId) => W.SYSTEMS[id].name;
   if (w.attack) out.push({ who: 'admiral', place: 'map', kind: 'alarm', at: w.attack, text: `Raiders are attacking ${name(w.attack)}. Answer them to end the turn.` });
+  if (w.chain) out.push({ who: 'ace', place: 'map', kind: 'alarm', at: w.chain.at, text: `The way to ${name(w.chain.at)}'s skies is open. The squadron is waiting to launch.` });
   if (w.prison) out.push({ who: 'ace', place: 'map', kind: 'alarm', at: w.prison.at, text: `${W.listed(W.held(w).map((p) => p.name))} held at ${name(w.prison.at)}. Free them by turn ${w.prison.until}.` });
   if (!w.attack && w.systems.relay.owner === 'you') for (const at of new Set(w.raiders.flatMap((x) => x.next ?? []))) out.push({ who: 'admiral', place: 'map', kind: 'news', at, text: `Raiders are heading for ${name(at)}.` });
-  if (w.attack) return out; // everything else waits until the raiders are answered
+  if (W.waitsFor(w)) return out; // everything else waits
 
   for (const at of W.SYSTEM_IDS.filter((x) => W.holdsOrbit(w, x))) {
     if (!W.groundProblem(w, at, 'capital')) out.push({ who: 'general', place: 'map', kind: 'todo', at, text: `The way to ${name(at)}'s capital is open. Send the soldiers in.` });
