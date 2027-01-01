@@ -6,7 +6,7 @@
 /* name plates and marks on the field */
 .xtag { pointer-events: none; display: flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px; background: rgba(8, 13, 24, .78); border: 1px solid transparent; font-size: 11px; white-space: nowrap; }
 .xtag.p1 b { color: var(--p1); } .xtag.p2 b { color: var(--p2); } .xtag.sel { border-color: var(--accent); } .xtag em { font-style: normal; font-weight: 700; color: var(--accent); } .xtag em.bad { color: #ff7a5a; }
-.xhp { display: inline-flex; gap: 1px; } .xhp i { width: 4px; height: 8px; border-radius: 1px; background: #ffd166; } .xhp i.x { background: #37435c; }
+.xhp { display: inline-flex; gap: 1px; } .xhp i { width: 4px; height: 8px; border-radius: 1px; background: #ffd166; } .xhp i.x { background: #37435c; } .xhp.many i { width: 3px; }
 .xgoal { pointer-events: none; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; color: #04120d; background: #6fffd2; } .xgoal.evac { background: #4fd0ff; opacity: .55; } .xgoal.evac.on { opacity: 1; }
 .xshield { width: 15px; height: 17px; background: #57c7ff; clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); } .xshield.half { background: linear-gradient(rgba(40, 60, 90, .9) 50%, #57c7ff 50%); }
 .xfloat span { font-weight: 800; font-size: 17px; text-shadow: 0 1px 4px #000, 0 0 2px #000; color: #fff; } .xfloat.hit span { color: #ff8a5a; } .xfloat.crit span { color: #ffd166; font-size: 21px; } .xfloat.miss span { color: #b8c4da; } .xfloat.good span { color: var(--accent); font-size: 13px; }
@@ -38,7 +38,7 @@
 .xover { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 14px; background: rgba(4, 7, 14, .6); } .xover > div { box-sizing: border-box; width: min(520px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #0b1220; }
 .xover h2 { margin: 0 0 6px; } .xover ul { margin: 8px 0; padding-left: 18px; } .xover li { margin: 5px 0; } .xover .xroll { list-style: none; padding: 0; } .xroll li { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; } .xroll li > span:last-child { margin-left: auto; text-align: right; color: var(--accent); } .xroll .dead > span:last-child { color: #ff7a5a; } .xroll small { color: var(--muted); }
 @media (max-width: 720px) {
-  .xbar { width: calc(100% - 12px); max-width: none; } .xteam { width: 100%; gap: 4px; } .xteam button { flex: 1; min-width: 0; padding: 4px 5px; overflow: hidden; } #ground .xteam .xend { min-width: 0; } .xteam b { font-size: 12px; } .xteam small { font-size: 9px; } .xteam kbd { display: none; } .xteam .xap { top: 5px; bottom: auto; right: 5px; } .xteam .xhp i { width: 3px; height: 6px; }
+  .xbar { width: calc(100% - 12px); max-width: none; } .xteam { width: 100%; gap: 4px; } .xteam button { flex: 1; min-width: 0; padding: 4px 5px; overflow: hidden; } #ground .xteam .xend { min-width: 0; } .xteam b { font-size: 12px; } .xteam small { font-size: 9px; } .xteam kbd { display: none; } .xteam .xap { top: 5px; bottom: auto; right: 5px; } .xteam .xhp i { width: 3px; height: 6px; } .xteam .xhp.many i { width: 2px; }
   .xtag { font-size: 10px; padding: 1px 4px; } .xtag .xhp i { width: 3px; height: 6px; }
   #ground .fl-hud { gap: 5px; font-size: 12px; } #ground .fl-hud > * { padding: 5px 8px; }
 }

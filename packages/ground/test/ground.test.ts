@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
+import { LOW, GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -153,10 +153,20 @@ describe('ground mission', () => {
     put(s, 'a1', 2, 10); expect(at(applyGround(s, { type: 'shoot', unit: 'e1', target: 'a1' }))).toEqual(['e1 shot']);
     expect(unitOf(applyGround(applyGround(one, { type: 'endTurn' }), { type: 'endTurn' }), 'a2').spent).toEqual([]);
   });
-  it('back in the fight: only a soldier the medic revives can act at once', () => {
+  it('someone just revived is harder to hit until their next turn', () => {
+    const s = field(); put(s, 'a4', 5, 4); Object.assign(put(s, 'a2', 6, 4), { status: 'down', hp: 0, bleed: 1 });
+    let r = applyGround(s, { type: 'revive', unit: 'a4', target: 'a2' });
+    const odds = (x: typeof r) => shotAt(x, unitOf(x, 'e1'), unitOf(x, 'a2'))!, plain = structuredClone(r); unitOf(plain, 'a2').low = false;
+    expect(odds(r).why).toContainEqual(['Just revived', LOW]);
+    expect(odds(r).chance).toBe(Math.max(1, plain && odds(plain).why.reduce((n, x) => n + x[1], 0) + LOW));
+    expect(odds(r).crit).toBeLessThan(odds(plain).crit);
+    r = applyGround(r, { type: 'endTurn' }); expect(unitOf(r, 'a2').low).toBe(true);
+    r = applyGround(r, { type: 'endTurn' }); if (unitOf(r, 'a2').status === 'up') expect(unitOf(r, 'a2').low).toBe(false);
+  });
+  it('anyone revived has one action at once, and two when the medic does it', () => {
     const s = field(); put(s, 'a3', 6, 5); put(s, 'a4', 5, 4); Object.assign(put(s, 'a2', 6, 4), { status: 'down', hp: 0, bleed: 1 });
-    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a4', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 1 });
-    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a3', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 0 });
+    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a4', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 2 });
+    expect(unitOf(applyGround(s, { type: 'revive', unit: 'a3', target: 'a2' }), 'a2')).toMatchObject({ status: 'up', ap: 1 });
   });
   it('overwatch fires once at an enemy who moves in sight', () => {
     let s = field(); put(s, 'a2', 5, 4);
@@ -192,6 +202,21 @@ describe('ground mission', () => {
     s = applyGround(applyGround(s, { type: 'endTurn' }), { type: 'move', unit: 'e1', to: { x: 7, y: 11 } });
     expect(s.log[0]).toMatchObject({ type: 'shot', how: 'suppress' });
   });
+  it('strikes hand to hand at someone right beside them, whatever cover they have', () => {
+    const s = field([[5, 5, true]]); put(s, 'a3', 4, 4); put(s, 'e1', 5, 4); unitOf(s, 'a3').perks = []; unitOf(s, 'e1').hp = unitOf(s, 'e1').maxHp = 20;
+    const o = shotAt(s, unitOf(s, 'a3'), unitOf(s, 'e1'), { how: 'melee' })!;
+    expect(o).toMatchObject({ chance: 100, crit: 0, min: 5, max: 7 });
+    const r = applyGround(s, { type: 'melee', unit: 'a3', target: 'e1' });
+    expect(r.log[0]).toMatchObject({ type: 'shot', how: 'melee', hit: true }); expect(unitOf(r, 'a3').ap).toBe(2); expect(unitOf(r, 'e1').hp).toBeLessThanOrEqual(15);
+    put(s, 'e1', 6, 4); expect(targetsOf(s, unitOf(s, 'a3'), 'melee')).toEqual([]);
+    put(s, 'e1', 5, 4); s.turn = 'p2'; expect(blocked(s, unitOf(s, 'e1'), 'melee')).toBe('Not theirs');
+  });
+  it('the long rifle and the repeater are clumsy up close, and lighter guns are not', () => {
+    const s = field(); const at = (id: string, d: number) => { put(s, 'e1', 5, 1 + d); put(s, id, 5, 1); const c = shotAt(s, unitOf(s, id), unitOf(s, 'e1'))!.chance; put(s, id, 9, 1); return c; };
+    put(s, 'a1', 1, 1);
+    for (const id of ['a2', 'a3']) { expect(at(id, 2)).toBeLessThan(at(id, 7) - 20); expect(at(id, 1)).toBeLessThan(at(id, 2)); }
+    expect(at('a4', 2)).toBeGreaterThan(at('a4', 7));
+  });
   it('explosives never miss and take soft cover with them', () => {
     let s = field([[5, 10, false]]); unitOf(s, 'a3').perks = [];
     s = applyGround(s, { type: 'grenade', unit: 'a1', at: { x: 5, y: 11 } });
@@ -205,7 +230,7 @@ describe('ground mission', () => {
     expect(unitOf(applyGround(s, { type: 'endTurn' }), 'a2').status).toBe('dead');
     put(s, 'a1', 3, 2);
     s = applyGround(s, { type: 'revive', unit: 'a1', target: 'a2' });
-    expect(unitOf(s, 'a2')).toMatchObject({ status: 'up', hp: Math.ceil(CLASSES.heavy.hp / 2), ap: 0 });
+    expect(unitOf(s, 'a2')).toMatchObject({ status: 'up', hp: Math.ceil(CLASSES.heavy.hp / 2), ap: 1, low: true });
     expect(unitOf(s, 'a1').ap).toBe(2);
     s = applyGround(applyGround(s, { type: 'endTurn' }), { type: 'endTurn' });
     expect(unitOf(s, 'a2')).toMatchObject({ status: 'up', ap: 3 });

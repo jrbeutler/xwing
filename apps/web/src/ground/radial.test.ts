@@ -13,6 +13,12 @@ describe('what goes on the ring', () => {
     expect(list.slice(0, 2).map((i) => i.name)).toEqual(['Move', CLASSES.assault.weapon.name]);
     expect(list[1]).toMatchObject({ left: '1 action', count: 0, why: 'No enemy in sight' });
   });
+  it('offers melee only beside an enemy', () => {
+    const s = game(), u = s.units[0], e = s.units.find((x) => x.side === 'p2')!;
+    expect(ids(s, u)).not.toContain('melee');
+    Object.assign(e, { x: u.x + 1, y: u.y });
+    expect(ringItems(s, u).find((i) => i.id === 'melee')).toMatchObject({ hot: true, why: null, count: 1 });
+  });
   it('offers to revive only beside someone who is down', () => {
     const s = game(), u = of(s, 'assault'), d = of(s, 'heavy');
     expect(ids(s, u)).not.toContain('revive');

@@ -2,9 +2,9 @@
 import { abilitiesOf, blocked, CLASSES, costOf, targetsOf, type AbilityId, type GroundState, type Unit } from '@xw/ground';
 import type { IconId } from './radialIcons';
 
-export type Aimed = 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry';
+export type Aimed = 'shoot' | 'sidearm' | 'melee' | 'suppress' | 'heal' | 'revive' | 'carry';
 export type Thrown = 'grenade' | 'rocket' | 'strike';
-export const AIMED: AbilityId[] = ['shoot', 'sidearm', 'suppress', 'heal', 'revive', 'carry'];
+export const AIMED: AbilityId[] = ['shoot', 'sidearm', 'melee', 'suppress', 'heal', 'revive', 'carry'];
 /** Aimed at comrades. */
 export const FRIENDLY: AbilityId[] = ['heal', 'revive', 'carry'];
 export const THROWN: AbilityId[] = ['grenade', 'rocket', 'strike'];
@@ -14,8 +14,9 @@ export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; abo
   move: { name: 'Move', icon: 'move', key: 'm', about: 'Shows where they can go. Blue takes one action, yellow two, violet three.' },
   shoot: { name: 'Fire', icon: 'rifle', key: 'f', about: 'Aim at an enemy in sight. Fire as often as there are actions for.' },
   sidearm: { name: 'Sidearm', icon: 'pistol', key: 'p', about: 'A pistol shot at an enemy close by. Fire as often as there are actions for.' },
+  melee: { name: 'Melee', icon: 'melee', key: 'k', about: 'Strike an enemy right beside them. One action. Cover is no help against it.' },
   overwatch: { name: 'Overwatch', icon: 'overwatch', key: 'o', about: 'Needs one action and ends the turn. Fires at the first enemy who moves in sight.' },
-  revive: { name: 'Revive', icon: 'revive', key: 'r', about: 'Get the downed soldier beside them up again, with half their health. One action.' },
+  revive: { name: 'Revive', icon: 'revive', key: 'r', about: 'Get the downed soldier beside them up again, with half their health and one action.' },
   hunker: { name: 'Hunker', icon: 'hunker', key: 'h', about: 'Ends the turn. Much harder to hit in cover.' },
   rungun: { name: 'Run & gun', icon: 'rungun', key: 'n', about: 'One extra action this turn. Then it needs a few rounds.' },
   suppress: { name: 'Suppress', icon: 'suppress', key: 'u', about: 'Ends the turn. The target aims worse (−30), and is shot at if it moves.' },
@@ -28,7 +29,7 @@ export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; abo
   evac: { name: 'Leave now', icon: 'evac', key: 'x', about: 'Everyone standing is at the way out. Leave without whoever is down.' },
 };
 /** The things that only the right moment offers: they stand out. */
-const SITUATIONAL: AbilityId[] = ['revive', 'plant', 'carry', 'evac'];
+const SITUATIONAL: AbilityId[] = ['melee', 'revive', 'plant', 'carry', 'evac'];
 export const MOST = 8;
 
 export interface Item {
@@ -57,7 +58,7 @@ export function ringItems(s: GroundState, u: Unit): Item[] {
   const rest = abilitiesOf(u)
     .filter((a) => a !== 'shoot' && !(a in u.uses && !u.uses[a]))
     .map(item);
-  for (const a of SITUATIONAL) if (!blocked(s, u, a) && (!FRIENDLY.includes(a) || targetsOf(s, u, a as Aimed).length)) rest.push(item(a));
+  for (const a of SITUATIONAL) if (!blocked(s, u, a) && (!AIMED.includes(a) || targetsOf(s, u, a as Aimed).length)) rest.push(item(a));
   // Spent soldiers are offered little but what still works; a crowded ring loses the least useful first.
   let out = [move, item('shoot'), ...rest.filter((i) => u.ap > 0 || !i.why)];
   const spare = [...out.slice(2).filter((i) => i.why).reverse(), ...['hunker', 'carry', 'overwatch'].flatMap((id) => out.slice(2).filter((i) => i.id === id && !i.why))];

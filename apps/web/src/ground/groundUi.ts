@@ -1,7 +1,7 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
 import { soldierFace } from '../soldierFaces';
 import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
-  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, MAX_DOWNS, atExit, leaving } from '@xw/ground';
+  type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, LOW, MAX_DOWNS, atExit, leaving } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
@@ -71,7 +71,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   const log = (h: string, strong = false) => { const d = document.createElement('div'); d.innerHTML = h; if (strong) d.className = 'hl'; logEl.append(d); logEl.scrollTop = logEl.scrollHeight; };
   let bannerT = 0;
   const banner = (t: string, k = '', ms = 1500) => { bannerEl.textContent = t; bannerEl.className = `fl-banner show ${k}`; clearTimeout(bannerT); bannerT = window.setTimeout(() => { bannerEl.className = 'fl-banner'; }, ms / speed); };
-  const pips = (u: Unit) => `<span class="xhp">${'<i></i>'.repeat(u.hp)}${'<i class="x"></i>'.repeat(Math.max(0, u.maxHp - u.hp))}</span>`;
+  const pips = (u: Unit) => `<span class="xhp${u.maxHp > 12 ? ' many' : ''}">${'<i></i>'.repeat(u.hp)}${'<i class="x"></i>'.repeat(Math.max(0, u.maxHp - u.hp))}</span>`;
 
   /** Bring the view in line with these units, as they stood at some moment. */
   function draw(units: Unit[]) {
@@ -79,8 +79,8 @@ export function openGround(back: () => void, war?: GroundBattle) {
     shown = new Set(units.filter((u) => u.side === 'p2' && mine.some((m) => sees(now, m, u))).map((u) => u.id));
     scene!.sync(units, (u) => {
       const cover = Math.max(...faces(now, u)), on = u.side === 'p1' || shown.has(u.id) || (u.status === 'dead' && fallen.has(u.id));
-      const marks = `${u.overwatch ? '<em>◉</em>' : ''}${u.hunkered ? '<em>⛊</em>' : ''}${u.suppressedBy ? '<em class="bad">≋</em>' : ''}${u.side === 'p2' && !u.awake ? '<em>?</em>' : ''}`;
-      return { shown: on, cover: faces(now, u), pose: u.hunkered || u.suppressedBy || cover === 1 ? 'kneel' : 'ready', cls: `${u.id === sel ? 'sel' : ''} ${u.status}`,
+      const marks = `${u.overwatch ? '<em>◉</em>' : ''}${u.hunkered || u.low ? '<em>⛊</em>' : ''}${u.suppressedBy ? '<em class="bad">≋</em>' : ''}${u.side === 'p2' && !u.awake ? '<em>?</em>' : ''}`;
+      return { shown: on, cover: faces(now, u), pose: u.hunkered || u.low || u.suppressedBy || cover === 1 ? 'kneel' : 'ready', cls: `${u.id === sel ? 'sel' : ''} ${u.status}`,
         html: u.status === 'down' ? `<b>${last(u)}</b><em class="bad">${u.bleed > 1 ? 'down' : 'down: last turn'}</em>` : `<b>${u.side === 'p1' ? last(u) : u.name}</b>${pips(u)}${marks}` };
     });
     scene!.setFog(vision(now, 'p1'));
@@ -114,10 +114,10 @@ export function openGround(back: () => void, war?: GroundBattle) {
         if (e.how === 'overwatch') { banner('OVERWATCH', 'round', 900); await v.tween(200); }
         if (e.how === 'cover') { banner('COVERING FIRE', 'round', 1100); await v.tween(250); }
         if (e.how === 'finish') { banner('FINISHING SHOT', 'round', 1100); await v.tween(250); }
-        await v.fire(e.id, e.target, e.hit, e.crit, e.how === 'sidearm' ? 'pistol' : CLASSES[a.cls].weapon.kind, e);
+        if (e.how === 'melee') await v.strikeAt(e.id, e.target, e.hit); else await v.fire(e.id, e.target, e.hit, e.crit, e.how === 'sidearm' ? 'pistol' : CLASSES[a.cls].weapon.kind, e);
         v.float(e.target, e.hit ? `${e.crit ? 'CRIT ' : ''}−${e.damage}` : 'MISS', e.hit ? (e.crit ? 'crit' : 'hit') : 'miss');
         if (e.hit) draw(hurt(e.units, [{ id: e.target, damage: e.damage }]));
-        log(`${at(e.id) ? who(a) : 'Someone unseen'} ${e.how === 'overwatch' ? 'reacts at' : e.how === 'cover' ? 'gives covering fire at' : e.how === 'finish' ? 'finishes off' : 'fires at'} ${who(b)} (${e.chance}%): ${e.hit ? `<b>${e.crit ? 'critical, ' : ''}${e.damage} damage</b>` : 'miss'}.`);
+        log(`${at(e.id) ? who(a) : 'Someone unseen'} ${e.how === 'overwatch' ? 'reacts at' : e.how === 'cover' ? 'gives covering fire at' : e.how === 'finish' ? 'finishes off' : e.how === 'melee' ? 'strikes at' : 'fires at'} ${who(b)} (${e.chance}%): ${e.hit ? `<b>${e.crit ? 'critical, ' : ''}${e.damage} damage</b>` : 'miss'}.`);
         await v.tween(650);
         break;
       }
@@ -177,7 +177,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     if (s.over) { busy = false; return finish(); }
     // Stay with the soldier the player chose, even when they are done: only the player moves on to another.
     busy = false;
-    if (actor && ['shoot', 'sidearm', 'grenade', 'rocket', 'strike'].includes(c.type)) await scene.back();
+    if (actor && ['shoot', 'sidearm', 'melee', 'grenade', 'rocket', 'strike'].includes(c.type)) await scene.back();
     if (!live || mine !== run || busy) return;
     if (!actor) { pick(sel, true, false); return; }
     if (unitOf(s, actor).status !== 'up') { sel = null; scene.picked = null; draw(s.units); return render(); }
@@ -227,7 +227,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   }
   /** Come back from over the soldier's shoulder, if the view went there. */
   const leaveAim = () => { if (mode.kind === 'target') void scene!.back(); };
-  const odds = (u: Unit, t: Unit, what: Aimed) => shotAt(s, u, t, { how: what === 'sidearm' ? 'sidearm' : 'shot' });
+  const odds = (u: Unit, t: Unit, what: Aimed) => shotAt(s, u, t, { how: what === 'sidearm' || what === 'melee' ? what : 'shot' });
   const best = (u: Unit, what: Aimed, list: Unit[]) => (what === 'heal' || what === 'revive' ? list.slice().sort((a, b) => a.hp - b.hp)[0] : what === 'carry' ? list[0] : list.slice().sort((a, b) => odds(u, b, what)!.chance - odds(u, a, what)!.chance)[0]);
   function target(what: Aimed, id: string) { mode = { kind: 'target', what, id }; render(); if (!FRIENDLY.includes(what)) { const way = line(s, me()!, unitOf(s, id))?.from; void scene!.shoulder(sel!, id, undefined, way); void scene!.face(sel!, id, way); } }
   /** Back a step: from aiming or choosing a tile to the ring, and from the ring to nothing. */
@@ -331,18 +331,18 @@ export function openGround(back: () => void, war?: GroundBattle) {
       const many = FRIENDLY.includes(what) ? 'patient' : 'target', nth = all.length > 1 ? `${all.findIndex((x) => x.id === id) + 1} of ${all.length}` : '', of = nth && ` <small>${nth}</small>`;
       if (nth) steps = `<button class="opt xstep" data-prev aria-label="Previous ${many}">${icon('prev')}</button><button class="opt xstep" data-next aria-label="Next ${many}">${icon('next')}</button>`;
       if (what === 'heal') { html = `<p>${who(t)} gets <b>${Math.min(healOf(u), t.maxHp - t.hp)} health</b> back (${t.hp} of ${t.maxHp} now).${of}</p>`; go = 'Use'; }
-      else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. ${u.perks.includes('rally') ? 'They can act right away, with one action.' : 'They can act next turn.'}${of}</p>`; go = 'Revive'; }
+      else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. ${u.perks.includes('rally') ? 'They get two actions right away.' : 'They get one action right away.'} Until your next turn they are ${-LOW}% harder to hit.${of}</p>`; go = 'Revive'; }
       else if (what === 'carry') { html = `<p>Carry ${who(t)}: moves slower, and can't fire.${of}</p>`; go = 'Pick up'; }
       else {
         const o = odds(u, t, what)!, n = costOf(u, what);
         if (what === 'suppress') { html = `<p>Pin ${who(t)}: −30 aim, and a shot at them if they move.${of}</p>`; scene!.showChances([{ id, text: '', grade: '', on: true }]); }
         else {
           scene!.showChances(all.map((x) => { const c = odds(u, x, what)!.chance; return { id: x.id, text: `${c}%`, grade: grade(c), on: x.id === id }; }));
-          html = `<p><b>${who(t)}</b> ${pips(t)}</p><p><small>${o.cover ? `${o.cover === 2 ? 'Full' : 'Half'} cover` : t.awake ? '<b class="xgood">Flanked</b>' : '<b class="xgood">Unaware</b>'}${nth && ` · ${nth}`}</small></p>`;
+          html = `<p><b>${who(t)}</b> ${pips(t)}</p><p><small>${what === 'melee' ? 'Cover is no help' : o.cover ? `${o.cover === 2 ? 'Full' : 'Half'} cover` : t.awake ? '<b class="xgood">Flanked</b>' : '<b class="xgood">Unaware</b>'}${nth && ` · ${nth}`}</small></p>`;
           why = o.why.map(([k, n]) => `<span>${k} <b>${n > 0 ? '+' : '−'}${Math.abs(n)}</b></span>`).join('');
           shot = `<button class="xodds" data-why aria-expanded="${whyOpen}" aria-controls="xwhy" title="What makes up the chance to hit"><span><b>${o.chance}%</b>to hit</span><span><b>${o.min}–${o.max}</b>damage</span><span><b>${o.crit}%</b>critical</span></button>`;
         }
-        go = `${what === 'suppress' ? 'Suppress' : 'Fire'} <small>${n} ${n > 1 ? 'actions' : 'action'}</small>`;
+        go = `${what === 'suppress' ? 'Suppress' : what === 'melee' ? 'Strike' : 'Fire'} <small>${n} ${n > 1 ? 'actions' : 'action'}</small>`;
       }
     }
     card.hidden = !html;
@@ -365,8 +365,9 @@ export function openGround(back: () => void, war?: GroundBattle) {
     <ul><li><b>Tap a soldier</b> for their ring of choices; tap again to close it. Press and slide to a choice, or just tap it.</li>
     <li><b>Three actions each,</b> in any order. Moving into the blue area costs one, yellow two and violet three. Most guns cost one action and can fire again and again. The long rifle and the repeater cost two, but hit far more often.</li>
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
+    <li><b>Up close,</b> the long rifle and the repeater are clumsy and often miss. Right beside an enemy, anyone can strike hand to hand: one action, and cover is no help against it.</li>
     <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
-    <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>
+    <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health and one action, enough to reach cover. Until your next turn they are ${-LOW}% harder to hit. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>
     <li><b>Air strikes</b> need a comms specialist, and fighters who hold the skies. They mark a 3 by 3 area, and it is hit when your turn ends. Nobody is hit inside a station.</li>
     <li><b>Stim packs</b> give health back. The medic carries three, the assault one. Everyone has one grenade.</li>
     <li><b>Special abilities</b> work by themselves:<ul>${SQUAD.flatMap((t) => CLASSES[t.cls].perks.map((p) => `<li><b>${PERKS[p].name}</b> (${CLASSES[t.cls].name.toLowerCase()}): ${PERKS[p].about}</li>`)).join('')}</ul></li></ul>`;

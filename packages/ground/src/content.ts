@@ -12,22 +12,28 @@ const W: Record<string, Weapon> = {
 /** Actions each turn. */
 export const ACTIONS = 3;
 export const PISTOL: Weapon = { name: 'Sidearm', min: 2, max: 3, crit: 10, cost: 1, aim: 0, range: 11, kind: 'pistol' };
+/** Hand to hand: against someone right beside them, whatever cover they have. */
+export const BLADE: Weapon = { name: 'Melee', min: 5, max: 7, crit: 0, cost: 1, aim: 20, range: 1.5, kind: 'pistol' };
+/** The long rifle and the repeater are clumsy at less than `near` tiles: this much less likely to hit for each tile closer. */
+export const CLUMSY: Partial<Record<Weapon['kind'], { near: number; each: number }>> = { sniper: { near: 6, each: 14 }, cannon: { near: 5, each: 12 } };
 export const CLASSES: Record<ClassId, UnitClass> = {
-  assault: { id: 'assault', name: 'Assault', blurb: 'Deadly up close, with a burst of speed when it counts.', hp: 8, aim: 72, move: 7, weapon: W.shotgun, abilities: ['shoot', 'overwatch', 'rungun', 'grenade', 'heal', 'hunker'], perks: ['momentum'], uses: { grenade: 1, heal: 1 } },
-  heavy: { id: 'heavy', name: 'Heavy', blurb: 'Pins enemies down, and blows their cover away.', hp: 9, aim: 68, move: 5, weapon: W.cannon, abilities: ['shoot', 'overwatch', 'suppress', 'rocket', 'grenade', 'hunker'], perks: ['covering'], uses: { rocket: 1, grenade: 1 } },
-  sharpshooter: { id: 'sharpshooter', name: 'Sharpshooter', blurb: 'Rarely misses, and finishes off anyone in sight who is badly hurt.', hp: 6, aim: 80, move: 6, weapon: W.sniper, abilities: ['shoot', 'sidearm', 'overwatch', 'grenade', 'hunker'], perks: ['finisher'], uses: { grenade: 1 } },
-  medic: { id: 'medic', name: 'Medic', blurb: 'Carries stim packs to heal the team.', hp: 7, aim: 68, move: 6, weapon: W.carbine, abilities: ['shoot', 'overwatch', 'heal', 'grenade', 'hunker'], perks: ['rally'], uses: { heal: 3, grenade: 1 } },
-  comms: { id: 'comms', name: 'Comms specialist', blurb: 'A steady rifle, and the one who can call the fighters down.', hp: 7, aim: 70, move: 6, weapon: W.rifle, abilities: ['shoot', 'overwatch', 'strike', 'grenade', 'hunker'], perks: [], uses: { grenade: 1 } },
-  trooper: { id: 'trooper', name: 'Trooper', blurb: 'Syndicate line soldier.', hp: 4, aim: 51, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'hunker'], perks: [], uses: {} },
-  raider: { id: 'raider', name: 'Raider', blurb: 'Rushes your flanks with a scatter blaster.', hp: 5, aim: 53, move: 8, weapon: W.scatter, abilities: ['shoot', 'overwatch'], perks: [], uses: {} },
-  gunner: { id: 'gunner', name: 'Gunner', blurb: 'Pins your soldiers down.', hp: 6, aim: 49, move: 5, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'suppress'], perks: [], uses: {} },
-  captain: { id: 'captain', name: 'Captain', blurb: 'A better shot, with a grenade.', hp: 7, aim: 59, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'grenade'], perks: [], uses: { grenade: 1 } },
+  assault: { id: 'assault', name: 'Assault', blurb: 'Deadly up close, with a burst of speed when it counts.', hp: 11, aim: 72, move: 7, weapon: W.shotgun, abilities: ['shoot', 'overwatch', 'rungun', 'grenade', 'heal', 'hunker'], perks: ['momentum'], uses: { grenade: 1, heal: 1 } },
+  heavy: { id: 'heavy', name: 'Heavy', blurb: 'Pins enemies down, and blows their cover away.', hp: 12, aim: 68, move: 5, weapon: W.cannon, abilities: ['shoot', 'overwatch', 'suppress', 'rocket', 'grenade', 'hunker'], perks: ['covering'], uses: { rocket: 1, grenade: 1 } },
+  sharpshooter: { id: 'sharpshooter', name: 'Sharpshooter', blurb: 'Rarely misses, and finishes off anyone in sight who is badly hurt.', hp: 9, aim: 80, move: 6, weapon: W.sniper, abilities: ['shoot', 'sidearm', 'overwatch', 'grenade', 'hunker'], perks: ['finisher'], uses: { grenade: 1 } },
+  medic: { id: 'medic', name: 'Medic', blurb: 'Carries stim packs to heal the team.', hp: 10, aim: 68, move: 6, weapon: W.carbine, abilities: ['shoot', 'overwatch', 'heal', 'grenade', 'hunker'], perks: ['rally'], uses: { heal: 3, grenade: 1 } },
+  comms: { id: 'comms', name: 'Comms specialist', blurb: 'A steady rifle, and the one who can call the fighters down.', hp: 10, aim: 70, move: 6, weapon: W.rifle, abilities: ['shoot', 'overwatch', 'strike', 'grenade', 'hunker'], perks: [], uses: { grenade: 1 } },
+  trooper: { id: 'trooper', name: 'Trooper', blurb: 'Syndicate line soldier.', hp: 6, aim: 56, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'hunker'], perks: [], uses: {} },
+  raider: { id: 'raider', name: 'Raider', blurb: 'Rushes your flanks with a scatter blaster.', hp: 7, aim: 58, move: 8, weapon: W.scatter, abilities: ['shoot', 'overwatch'], perks: [], uses: {} },
+  gunner: { id: 'gunner', name: 'Gunner', blurb: 'Pins your soldiers down.', hp: 8, aim: 54, move: 5, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'suppress'], perks: [], uses: {} },
+  captain: { id: 'captain', name: 'Captain', blurb: 'A better shot, with a grenade.', hp: 9, aim: 64, move: 6, weapon: W.blaster, abilities: ['shoot', 'overwatch', 'grenade'], perks: [], uses: { grenade: 1 } },
 };
 export const SIGHT = 15;
 export const THROW = 8;
 export const BLAST = { grenade: { radius: 1.5, damage: 3 }, rocket: { radius: 2.3, damage: 6 } } as const;
 /** An air strike hits this many tiles each way from the one marked: 3 by 3. */
 export const STRIKE = { reach: 1, damage: 4 } as const;
+/** Someone just revived keeps low until their next turn: this much harder to hit, and rarely hit critically. */
+export const LOW = -15;
 /** Going down this often without treatment is death. */
 export const MAX_DOWNS = 3;
 /** Rounds to hold the command center, and how near to it counts. */
@@ -38,7 +44,7 @@ export const HEAL_RANGE = 1.5;
 export const PERKS: Record<PerkId, { name: string; about: string }> = {
   momentum: { name: 'Momentum', about: 'A kill on their own turn gives back one action, once a turn.' },
   covering: { name: 'Covering fire', about: 'When an enemy in sight shoots at a teammate, they fire back for free, once a round.' },
-  rally: { name: 'Back in the fight', about: 'Anyone they revive can act right away, with one action.' },
+  rally: { name: 'Back in the fight', about: 'Anyone they revive gets two actions right away, not one.' },
   finisher: { name: 'Finishing shot', about: 'Any enemy in sight who drops to a third of their health is killed, for free.' },
   close: { name: 'Close quarters', about: 'Hits on enemies within 4 tiles do 2 more damage.' },
   elusive: { name: 'Hard to pin', about: 'Reaction shots at them are 30% less likely to hit, and suppression never spoils their aim.' },
@@ -105,7 +111,7 @@ export const REACTOR: GroundMap = (() => {
     starts: [{ x: 4, y: 2 }, { x: 6, y: 1 }, { x: 2, y: 1 }, { x: 4, y: 0 }],
     evac: zone(18, 1, 4, 3),
     drops: [{ x: 1, y: 18 }, { x: 22, y: 18 }, { x: 1, y: 30 }, { x: 22, y: 30 }],
-    pods: [{ cls: ['trooper', 'trooper', 'trooper'], at: { x: 10, y: 18 }, walk: { x: 17, y: 17 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 18, y: 19 }, walk: { x: 8, y: 19 } }, { cls: ['captain', 'trooper', 'raider'], at: { x: 12, y: 24 }, walk: { x: 9, y: 28 } }],
+    pods: [{ cls: ['trooper', 'trooper', 'trooper', 'trooper'], at: { x: 10, y: 18 }, walk: { x: 17, y: 17 } }, { cls: ['trooper', 'raider', 'gunner'], at: { x: 18, y: 19 }, walk: { x: 8, y: 19 } }, { cls: ['captain', 'trooper', 'raider'], at: { x: 12, y: 24 }, walk: { x: 9, y: 28 } }],
     pieces: [
       // Landing ground
       p('rock', 3, 4, 2), p('crates', 7, 3), p('barrier', 1, 5, 2), p('rock', 9, 5, 2), p('stack', 6, 6, 1, 2), p('crates', 12, 3, 2), p('barrier', 15, 5, 2), p('crates', 20, 5, 2),
@@ -129,7 +135,7 @@ export const ICE: GroundMap = (() => {
     starts: [{ x: 20, y: 2 }, { x: 22, y: 1 }, { x: 18, y: 1 }, { x: 20, y: 0 }],
     evac: zone(2, 1, 4, 3),
     drops: [{ x: 1, y: 18 }, { x: 24, y: 18 }, { x: 1, y: 29 }, { x: 24, y: 29 }],
-    pods: [{ cls: ['trooper', 'trooper'], at: { x: 8, y: 18 }, walk: { x: 3, y: 18 } }, { cls: ['trooper', 'trooper', 'gunner'], at: { x: 19, y: 20 }, walk: { x: 6, y: 19 } }, { cls: ['captain', 'trooper', 'trooper'], at: { x: 13, y: 23 }, walk: { x: 10, y: 27 } }],
+    pods: [{ cls: ['trooper', 'trooper', 'trooper'], at: { x: 8, y: 18 }, walk: { x: 3, y: 18 } }, { cls: ['trooper', 'trooper', 'gunner'], at: { x: 19, y: 20 }, walk: { x: 6, y: 19 } }, { cls: ['captain', 'trooper', 'trooper'], at: { x: 13, y: 23 }, walk: { x: 10, y: 27 } }],
     pieces: [
       // Landing shelf
       p('ice', 17, 6, 2), p('drift', 17, 4, 2), p('crates', 23, 4), p('drift', 14, 2), p('ice', 15, 5, 2), p('drift', 8, 4, 2), p('drift', 2, 6, 2), p('crates', 22, 7),

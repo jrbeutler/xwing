@@ -78,6 +78,8 @@ export class Trooper extends THREE.Group {
   ease() { this.body?.add('relief'); }
   /** Throws with the left hand. Returns how many ms (at speed 1) until it lets go. */
   toss() { this.once('throw'); return RELEASE; }
+  /** An overhand blow with a blade in the left hand. Returns how many ms (at speed 1) until it lands. */
+  slash() { this.once('throw'); this.body?.blade(1.15); return RELEASE; }
   /** Does one thing. `to` is where the left hand has to get to, in the world. Returns the ms (at speed 1) at which each part of it
    *  happens, and `end`. */
   act(deed: Deed, to?: THREE.Vector3): Record<string, number> {
@@ -219,6 +221,16 @@ class Body {
     t.add(root);
     this.update(0, 'idle', 0);
   }
+  private knife: THREE.Group | null = null;
+  private knifeFor = 0;
+  /** A glowing blade in the left hand, for so many seconds. */
+  blade(s: number) {
+    if (!this.knife) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.05, 0.42), new THREE.MeshStandardMaterial({ color: 0xbfefff, emissive: 0x57c7ff, emissiveIntensity: 1.6 })), grip = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.14), new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 0.6 }));
+      edge.position.z = 0.27; this.knife = new THREE.Group().add(edge, grip); this.knife.applyMatrix4(this.palm.matrix); this.bones.get('hand_l')!.add(this.knife);
+    }
+    this.knife.visible = true; this.knifeFor = s;
+  }
   private fill(g: THREE.Group, kind: GunKind | Prop) {
     g.clear();
     for (const { finish, geo } of gunParts(this.l, kind, this.t.type, this.t.side)) { const m = new THREE.Mesh(geo, this.l.finish[finish]); m.castShadow = finish !== 'lamp'; m.renderOrder = 2; g.add(m); }
@@ -308,6 +320,7 @@ class Body {
   add(name: string) { const clip = this.l.clips.get(name)!, a = this.mixer.clipAction(clip); a.setLoop(THREE.LoopOnce, 1); a.reset().play(); }
 
   update(dt: number, clip: string, speed: number) {
+    if (this.knife?.visible && (this.knifeFor -= dt) <= 0) this.knife.visible = false;
     const now = this.act(clip);
     if (!now) return;
     for (const g of this.ghosts) g.visible = clip !== 'dead';
@@ -440,7 +453,7 @@ class Body {
   at(bone: string, off: THREE.Vector3) { const b = this.bones.get(bone)!; b.updateWorldMatrix(true, false); return b.localToWorld(off); }
   /** A point given where it is on the standing model, moved with a bone. */
   rest(bone: string, p: THREE.Vector3) { return this.at(bone, p.applyMatrix4(this.l.inverses[this.l.bones.indexOf(bone)])); }
-  dispose() { this.wear([]); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); this.skeleton.dispose(); }
+  dispose() { this.knife?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.wear([]); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); this.skeleton.dispose(); }
 }
 const ease = (w: number) => w * w * (3 - 2 * w);
 /** Turn a bone so that what pointed along `from` points along `to` (world). */

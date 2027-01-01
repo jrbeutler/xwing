@@ -5,6 +5,7 @@ const ICONS = {
   shotgun: '<path d="M2 9h20v3H2zM11 14h7M2 12v5l6-3 1-2"/>',
   cannon: '<path d="M3 8h9v8H3zM12 9h10M12 12h10M12 15h10M6 16l-2 5"/>',
   sniper: '<path d="M2 12h20M7 12l-2 6H2v-5M10 12l-1 5M9 6h8v3H9zM11 9v3M15 9v3"/>',
+  melee: '<path d="M20 3 9.5 13.5l1.5 1.5L21 5z"/><path d="m7 12 5 5M8.5 15.5 4 20"/>',
   pistol: '<path d="M4 6h17v5h-9l-1 2H9l-1 7H4l2-9-2-2z"/>',
   revive: '<path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11zM5 12h4l2-3 2 5 1-2h5"/>',
   overwatch: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',

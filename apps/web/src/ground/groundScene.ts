@@ -439,6 +439,15 @@ export class GroundScene {
     v.aimFor = 0.9; if (out) t.aimFor = 0.4;
     if (crit) void this.shots.impactAt(mark().setY(1.1), 0xffd166, 2.4);
   }
+  /** Hand to hand: steps in, and brings the blade down. */
+  async strikeAt(a: string, b: string, hit: boolean) {
+    const t = this.views.get(b)!, spot = t.at.clone().add(t.off).setY(1.1), v = await this.ready(a, spot, 0.95);
+    if (!v) return;
+    const ms = v.man.slash();
+    this.after(v, ms + 650);
+    await this.tween(ms);
+    if (hit) { t.man.flinch(); void this.shots.impactAt(t.man.chest(), 0x8fe4ff, 1.4); }
+  }
   async blast(a: string, at: Tile, how: 'grenade' | 'rocket', radius: number, broken: string[]) {
     const v = this.views.get(a)!, end = place(this.map, at, 0.2);
     this.raise(v, end);

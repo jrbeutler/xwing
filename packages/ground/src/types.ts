@@ -2,7 +2,7 @@
 export type Side = 'p1' | 'p2';
 export interface Tile { x: number; y: number }
 export type ClassId = 'assault' | 'heavy' | 'sharpshooter' | 'medic' | 'comms' | 'trooper' | 'raider' | 'gunner' | 'captain';
-export type AbilityId = 'shoot' | 'sidearm' | 'overwatch' | 'hunker' | 'rungun' | 'suppress' | 'grenade' | 'rocket' | 'strike' | 'heal' | 'revive' | 'carry' | 'plant' | 'evac';
+export type AbilityId = 'shoot' | 'sidearm' | 'melee' | 'overwatch' | 'hunker' | 'rungun' | 'suppress' | 'grenade' | 'rocket' | 'strike' | 'heal' | 'revive' | 'carry' | 'plant' | 'evac';
 /** What a soldier can do without being told to. `PERKS` says what each does. */
 export type PerkId = 'momentum' | 'covering' | 'rally' | 'finisher'
   | 'close' | 'elusive' | 'shredder' | 'tough' | 'field' | 'guardian' | 'steady' | 'spotter' | 'jammer' | 'beacon';
@@ -23,7 +23,7 @@ export interface GroundMap { id: string; name: string; blurb: string; theme: The
 export interface Unit {
   id: string; side: Side; cls: ClassId; name: string; x: number; y: number; hp: number; maxHp: number; ap: number;
   uses: Partial<Record<AbilityId, number>>; cooldown: number; perks: PerkId[]; /** Those already used this round. */ spent: PerkId[];
-  overwatch: boolean; hunkered: boolean; /** Pinned by this unit's suppressing fire. */ suppressedBy: string | null;
+  overwatch: boolean; hunkered: boolean; /** Just revived, and keeping low until their next turn. */ low: boolean; /** Pinned by this unit's suppressing fire. */ suppressedBy: string | null;
   /** out: got away. carried: over a comrade's shoulder. */
   status: 'up' | 'down' | 'dead' | 'carried' | 'out'; /** Turns of yours left to revive them, once down. */ bleed: number; carrying: string | null;
   /** Enemies start in groups that don't know you're there. */
@@ -34,7 +34,7 @@ export interface Unit {
 }
 export type GroundCommand =
   | { type: 'move'; unit: string; to: Tile }
-  | { type: 'shoot' | 'sidearm' | 'suppress' | 'heal' | 'revive' | 'carry'; unit: string; target: string }
+  | { type: 'shoot' | 'sidearm' | 'melee' | 'suppress' | 'heal' | 'revive' | 'carry'; unit: string; target: string }
   | { type: 'grenade' | 'rocket' | 'strike'; unit: string; at: Tile }
   | { type: 'overwatch' | 'hunker' | 'rungun' | 'plant' | 'evac'; unit: string }
   | { type: 'endTurn' };
@@ -42,7 +42,7 @@ export type GroundEvent = (
   | { type: 'turn'; side: Side; round: number }
   | { type: 'move'; id: string; path: Tile[]; scamper?: boolean }
   | { type: 'spotted'; ids: string[]; by: string }
-  | { type: 'shot'; id: string; target: string; how: 'shot' | 'sidearm' | 'overwatch' | 'suppress' | 'finish' | 'cover'; chance: number; hit: boolean; crit: boolean; damage: number; /** The line it takes: where each stands or leans out to. */ from: Tile; to: Tile }
+  | { type: 'shot'; id: string; target: string; how: 'shot' | 'sidearm' | 'melee' | 'overwatch' | 'suppress' | 'finish' | 'cover'; chance: number; hit: boolean; crit: boolean; damage: number; /** The line it takes: where each stands or leans out to. */ from: Tile; to: Tile }
   | { type: 'blast'; id: string; at: Tile; how: 'grenade' | 'rocket' | 'strike'; hits: { id: string; damage: number }[]; broken: string[] }
   | { type: 'fell'; id: string; dead: boolean }
   | { type: 'healed'; id: string; target: string; hp: number; revived: boolean }
