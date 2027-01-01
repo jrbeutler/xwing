@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { ClassId, GearId } from '@xw/ground';
 import { loadCrew, spawnCrew, type CrewMember } from '../crewAsset';
 import { CLASS_COLOR, loadSoldiers, Trooper } from '../ground/trooper';
+import { neatPilot } from './crewTrim';
 import { Stage3D, wrap } from './stage3d';
 
 export type CrewSlot = 'initiative' | 'talent-0' | 'talent-1' | 'training' | 'pack' | 'gun';
@@ -99,7 +100,7 @@ class Quarters extends Stage3D {
     let man: Trooper | CrewMember | null;
     if (p.cls) { man = Trooper.make(p.cls, 'p1', p.female); man.wear(p.gear ?? []); }
     else man = spawnCrew(p.female ? 'pilot_f' : 'pilot_m', { tint: p.suit });
-    if (man && !(man instanceof Trooper) && p.skin !== undefined) man.setSkin(p.skin);
+    if (man && !(man instanceof Trooper)) { neatPilot(man); if (p.skin !== undefined) man.setSkin(p.skin); }
     if (!man) return;
     man.traverse((o) => { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; });
     const g = new THREE.Group();

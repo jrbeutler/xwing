@@ -12,7 +12,8 @@ import { TableControls } from '../tableControls';
 import { loadFleetModels } from '../fleet/fleetScene';
 import { shipModelsReady } from '../shipAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
-import { Bridge } from './bridge';
+import type { Voice } from './attention';
+import { Bridge, type BridgeView, type Tag } from './bridge';
 
 export interface MapGroup { side: 'you' | 'enemy' | 'raiders'; /** Capital ships; null when nobody has looked. */ ships: string[] | null; squadrons: string[] }
 export interface MapSystem { id: string; x: number; y: number; owner: 'you' | 'enemy'; known: boolean; picked: boolean; near: boolean; hit: boolean; label: string; groups: MapGroup[] }
@@ -84,8 +85,10 @@ export class WarMap {
   readonly el = document.createElement('div');
   /** A world was pressed; '' for empty space. */
   onPick: (id: string) => void = () => {};
-  /** A press on the bridge's table. */
-  onTable: () => void = () => {};
+  /** Something on the bridge was pressed: a person, the window, or the table ('map'). */
+  onBridge: (what: Voice | 'window' | 'map') => void = () => {};
+  /** A flick sideways on the bridge: 1 for the next one along, -1 for the last. */
+  onFlick: (way: 1 | -1) => void = () => {};
   private renderer = new THREE.WebGLRenderer({ antialias: true });
   private labels = new CSS2DRenderer();
   private scene = new THREE.Scene();
@@ -113,6 +116,8 @@ export class WarMap {
 
   private bridge = new Bridge(this.calm);
   private at: 'bridge' | 'map' = 'map';
+  private spot: BridgeView = 'all';
+  private press: { x: number; y: number } | null = null;
   /** The camera on its way between the bridge and the map: where it left from, and how far it has come (0 to 1). */
   private trip: { from: { pos: THREE.Vector3; at: THREE.Vector3; fov: number }; k: number } | null = null;
   private lean = new THREE.Vector2();
@@ -136,12 +141,20 @@ export class WarMap {
     this.controls.onMove = () => { this.touched = true; };
     this.renderer.domElement.addEventListener('click', (e) => {
       if (this.trip) { this.trip.k = 1; return; } // a press ends the camera's move
-      if (this.at === 'bridge') { this.onTable(); return; }
+      if (this.at === 'bridge') {
+        const was = this.press, r = this.el.getBoundingClientRect();
+        if (was && Math.hypot(e.clientX - was.x, e.clientY - was.y) > 12) return;
+        this.onBridge(this.bridge.under(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, this.camera) ?? 'map');
+        return;
+      }
       if (this.controls.moved) return;
       const p = this.controls.ground(e.clientX, e.clientY);
       const hit = this.targets.map((t) => ({ t, d: t.at.distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
       this.onPick(hit && hit.d < 105 ? hit.t.id : '');
     });
+    this.renderer.domElement.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY }; });
+    this.renderer.domElement.addEventListener('pointerup', (e) => { const dx = this.press ? e.clientX - this.press.x : 0; if (this.at === 'bridge' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - this.press!.y) * 1.3) this.onFlick(dx < 0 ? 1 : -1); });
+    this.bridge.onPerson = (who) => this.onBridge(who);
     this.el.addEventListener('pointermove', (e) => { const r = this.el.getBoundingClientRect(); this.lean.set((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5); });
     this.scene.add(this.table(), this.content, this.bridge.group);
     void Promise.all([loadFleetModels(), shipModelsReady]).then(() => { this.ready = true; this.drawn = ''; if (this.view) this.show(this.view); });
@@ -188,6 +201,13 @@ export class WarMap {
     this.trip = glide && !this.calm ? { from, k: 0 } : { from, k: 1 };
     this.controls.enabled = false;
     this.el.classList.toggle('on-bridge', at === 'bridge');
+  }
+
+  /** What to look at on the bridge, and what is over each head. */
+  stand(v: BridgeView, tags: Tag[], alert: boolean) {
+    this.spot = v;
+    this.el.classList.toggle('on-spot', v !== 'all');
+    this.bridge.tag(tags); this.bridge.alert(alert); this.bridge.look(v);
   }
 
   /** What covers the view, so the rest of it can be used. */
@@ -339,9 +359,10 @@ export class WarMap {
   private goal() {
     const { h, fw, fh } = this.free;
     if (this.at === 'bridge') {
-      // Eye height, behind the table: back far enough to see all of it.
-      const fov = fw / h < 1 ? 56 : 44, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), d = Math.max(2500, 1150 / (half * (fw / h)));
-      return { pos: new THREE.Vector3(this.leaned.x * 260, 470 - this.leaned.y * 120, d), at: new THREE.Vector3(0, 90, -500), fov };
+      this.bridge.gather(fw / h);
+      const fov = (this.spot === 'all' || this.spot === 'window') && fw / h < 1 ? 56 : 44, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), g = this.bridge.stand(this.spot, (half * fw) / h, (half * fh) / h), room = this.spot === 'all';
+      g.pos.x += this.leaned.x * (room ? 260 : 40); if (room) g.pos.y -= this.leaned.y * 120;
+      return { ...g, fov };
     }
     const fov = 38, half = Math.tan(THREE.MathUtils.degToRad(fov / 2)), s = this.near ? this.view?.systems.find((x) => x.id === this.near) : undefined;
     /** Far enough back for this much either side, and this much above and below. */
@@ -364,6 +385,7 @@ export class WarMap {
     if (this.calm) this.leaned.set(0, 0);
     const g = this.goal();
     let k = 1;
+    const arrived = !!this.trip;
     if (this.trip) {
       this.trip.k = Math.min(1, this.trip.k + dt / 1.1);
       k = this.trip.k * this.trip.k * (3 - 2 * this.trip.k);
@@ -371,8 +393,11 @@ export class WarMap {
       g.fov = THREE.MathUtils.lerp(this.trip.from.fov, g.fov, k);
       if (this.trip.k === 1) { this.trip = null; this.controls.enabled = this.at === 'map'; }
     }
-    this.camera.position.copy(g.pos); this.controls.target.copy(g.at);
-    if (this.camera.fov !== g.fov) { this.camera.fov = g.fov; this.camera.updateProjectionMatrix(); }
+    // Within the room it eases from one thing to the next.
+    const ease = this.at === 'map' || this.trip || arrived || cut || this.calm ? 1 : 1 - Math.exp(-dt * 4.5);
+    this.camera.position.lerp(g.pos, ease); this.controls.target.lerp(g.at, ease);
+    const fov = THREE.MathUtils.lerp(this.camera.fov, g.fov, ease);
+    if (this.camera.fov !== fov) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     this.bridge.dim(this.at === 'bridge' ? k : 1 - k);
   }
 
@@ -395,7 +420,7 @@ export class WarMap {
     }
     this.centre(cut || this.calm ? 1 : 1 - Math.exp(-dt * 5));
     this.steer(dt, cut);
-    this.bridge.update(dt, clock.value);
+    this.bridge.update(dt, this.last / 1000, this.camera.position);
     this.controls.update(dt);
     this.composer.render();
     this.labels.render(this.scene, this.camera);

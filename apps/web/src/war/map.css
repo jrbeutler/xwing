@@ -1,5 +1,5 @@
 /* The star map fills the screen; its controls float over it, in the same style as Forces (shipyard.css). */
-.war-screen.on-map .war-side, .war-screen.on-map .ix-head { display: none; } .mp-ui { z-index: 2; } .mp-ui .sy-top { padding-top: 10px; } .mp-ui .sy-under { box-sizing: border-box; }
+.mp-ui { z-index: 2; } .mp-ui .sy-top { padding-top: 10px; } .mp-ui .sy-under { box-sizing: border-box; }
 .on-world .war-tag, .on-world .war-unknown { visibility: hidden; }
 .mp-goal { width: max-content; max-width: 100%; margin: 0 auto; padding: 6px 14px; border-radius: 16px; background: #0a1420c9; border: 1px solid #35506a; font-size: 14px; } .mp-goal b { font-family: Oxanium, sans-serif; color: #ffb36b; }
 .mp-news { display: flex; gap: 6px; max-width: 560px; margin: 0 auto; padding: 8px 6px 8px 14px; border-radius: 14px; background: #0a1420ee; border: 1px solid #57c7ff; pointer-events: auto; animation: sy-in .3s; } .mp-news ul { flex: 1; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 24vh; overflow-y: auto; font-size: 14px; line-height: 1.35; } .mp-news button { flex: none; width: 44px; height: 44px; border: 0; background: none; color: #fff; font-size: 22px; }
