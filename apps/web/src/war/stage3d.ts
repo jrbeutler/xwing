@@ -1,4 +1,4 @@
-// What the three Forces screens' 3D views share (dock.ts, quarters.ts, flightline.ts): a full-screen renderer with the controls over
+// What the four Forces screens' 3D views share (dock.ts, quarters.ts, flightline.ts, ward.ts): a full-screen renderer with the controls over
 // it, the camera centred on what the controls leave free, lines from the slots' buttons to the thing itself, and turning by hand.
 import '../commandShip.css';
 import * as THREE from 'three';
@@ -27,6 +27,7 @@ export abstract class Stage3D {
   private lines: SVGSVGElement;
   private composer: EffectComposer;
   private shift = 0;
+  private aside = 0;
   private raf = 0;
   private last = 0;
   private size = '';
@@ -65,7 +66,7 @@ export abstract class Stage3D {
   protected loaded() { this.root.querySelector('.ix-hint')?.remove(); }
 
   /** Drag to turn it; let go while moving and it keeps turning for a moment. `flick`: a quick one is for the next instead. */
-  protected hands(o: { turn: number; tilt?: [number, number]; flick?: () => boolean; tap?: () => void }) {
+  protected hands(o: { turn: number; tilt?: [number, number]; flick?: () => boolean; tap?: (e: PointerEvent) => void }) {
     let from: { x: number; y: number; t: number; x0: number; t0: number } | null = null;
     const el = this.renderer.domElement;
     el.style.touchAction = 'none';
@@ -83,20 +84,22 @@ export abstract class Stage3D {
       const dx = e.clientX - from.x0, quick = e.timeStamp - from.t0 < 260;
       if (e.timeStamp - from.t > 80) this.speed = 0;
       from = null; this.held = false;
-      if (quick && Math.abs(dx) > 50 && o.flick?.()) { this.speed = 0; this.onFlick(dx < 0 ? 1 : -1); } else if (quick && Math.abs(dx) < 8) o.tap?.();
+      if (quick && Math.abs(dx) > 50 && o.flick?.()) { this.speed = 0; this.onFlick(dx < 0 ? 1 : -1); } else if (quick && Math.abs(dx) < 8) o.tap?.(e);
     };
     el.onpointercancel = () => { from = null; this.held = false; this.speed = 0; };
   }
 
-  /** Centre the camera's picture in what the controls leave free, by `k` of the way. `free` is that height in pixels. */
+  /** Centre the camera's picture in what the controls leave free, by `k` of the way. `free` is that height in pixels, `wide` the width: controls in a column at the right leave the rest of it. */
   protected centre(k: number) {
     const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1;
-    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = this.ui.querySelector<HTMLElement>('.sy-under')?.offsetHeight ?? 0;
+    const low = this.ui.querySelector<HTMLElement>('.sy-under'), side = low && low.offsetWidth < w * 0.6 ? low.offsetWidth : 0;
+    const top = this.ui.querySelector<HTMLElement>('.sy-top')?.offsetHeight ?? 0, under = side ? 0 : low?.offsetHeight ?? 0;
+    this.aside += (side / 2 - this.aside) * k;
     this.shift += ((under - top) / 2 - this.shift) * k;
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, 0, this.shift, w, h);
+    this.camera.setViewOffset(w, h, this.aside, this.shift, w, h);
     this.camera.updateProjectionMatrix();
-    return { w, h, free: h - top - under };
+    return { w, h, free: h - top - under, wide: w - side };
   }
 
   /** A line from each slot's button to its place. */

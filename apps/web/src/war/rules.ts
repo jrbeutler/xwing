@@ -711,6 +711,9 @@ export const freeBeds = (w: War) => { const b = inBed(w); return Math.max(0, BED
 export const canTreat = (w: War, id: string) => canPlay(w) && freeBeds(w) > 0 && w.soldiers.some((x) => x.id === id && canFight(x) && x.downs > 0);
 /** A turn for each time they went down, and they are as good as new. */
 export const treat = (w: War, id: string): War => (canTreat(w, id) ? edit(w, (n) => { const x = n.soldiers.find((y) => y.id === id)!; x.bed = n.turn + x.downs; }) : w);
+/** Someone put to bed this turn can still be called back, as hurt as they were. */
+export const canDischarge = (w: War, id: string) => canPlay(w) && w.soldiers.some((x) => x.id === id && !x.dead && x.bed === w.turn + x.downs);
+export const discharge = (w: War, id: string): War => (canDischarge(w, id) ? edit(w, (n) => { n.soldiers.find((y) => y.id === id)!.bed = null; }) : w);
 
 // ---- moving and arranging the fleets, supplies ----
 /** Each fleet can move one system a turn: to those you hold, or into an orbit nobody defends. */

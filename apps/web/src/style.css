@@ -1123,7 +1123,6 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
 .war-end { font-size: 26px !important; } .war-end.won { color: var(--accent); } .war-end.lost { color: #ff7a7a; }
 @media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) {
   /* The map keeps the top of a phone's screen; the panel is a sheet under it, as in the hangar and the shipyard. */
-  .war-stage { inset: 0 0 52% !important; }
   .war-side.ix-panel { top: 48%; left: 0; max-height: none; }
   .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } .war-tag b { font-size: 11px; } .war-tag small { display: none; } .war-tag .mk, .war-tag .fl { display: block; font-size: 9px; }
 }
@@ -1150,7 +1149,6 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   html .cb-side { gap: 4px; } html .cb-side ul { gap: 9px; font-size: 12px; } html .cb-menu summary { width: 40px; height: 42px; }
   html .ix-panel { width: min(420px, 50%); flex: none; padding: 12px max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 14px; }
   html .ix-panel h2 { font-size: 20px; } html .ix-panel .lead { margin-bottom: 8px; }
-  html .war-stage { inset: 0 min(420px, 50%) 0 0 !important; }
   html .war-side.ix-panel { gap: 8px; padding-bottom: 0; }
   html .ix-head { padding-top: 8px; padding-left: max(14px, env(safe-area-inset-left)); padding-bottom: 18px; } html .ix-head h1 { font-size: 18px; } html .ix-head p, html .ix-hint { display: none; }
   html .war-tag { max-width: 104px; padding: 2px 5px; font-size: 10px; } html .war-tag b { font-size: 11px; } html .war-tag small { display: none; } html .war-tag .fl, html .war-tag .mk { display: block; font-size: 9px; }
@@ -1164,7 +1162,7 @@ html:not(.compact) #fleet .fl-menu [data-m="ring"] { display: none; }
   html body.has-bar { --bar-top: calc(36px + env(safe-area-inset-top, 0px)); --bar-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
   html .cb-menu summary { height: 36px; } html #cmdbar nav button { gap: 1px; }
   html .ix-panel { max-height: 62%; padding-top: 12px; padding-bottom: 14px; } html .ix-panel h2 { font-size: 20px; } html .ix-panel .lead { margin-bottom: 8px; }
-  html .war-stage { inset: 0 0 61% !important; } html .war-side.ix-panel { top: 38%; max-height: none; gap: 8px; padding-bottom: 0; }
+  html .war-side.ix-panel { top: 38%; max-height: none; gap: 8px; padding-bottom: 0; }
   html .ix-head { padding-top: 8px; padding-bottom: 18px; } html .ix-head h1 { font-size: 18px; } html .ix-head p { display: none; }
   html .war-endturn { padding: 7px 0; } html .war-endturn .go { min-height: 40px; padding: 6px 16px; }
   html .fl-panel { max-height: 56%; padding: 8px 10px; } html .fl-hud { gap: 5px; font-size: 11px; } html .fl-hud > * { padding: 5px 7px; }

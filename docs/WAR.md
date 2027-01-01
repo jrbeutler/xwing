@@ -5,7 +5,9 @@ What comes next is in `docs/WAR_PLAN.md`.
 
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
 - `apps/web/src/war/soldiers.ts`: the soldiers, who goes by default, and what a mission does to them.
-- `apps/web/src/war/warUi.ts`: the panels (system, attack plan, pilots).
+- `apps/web/src/war/warUi.ts`: runs the war's places and gives the orders; also the bridge's panel and the end of the war.
+- `apps/web/src/war/mapUi.ts`, `map.css`: the map's controls.
+- `apps/web/src/war/advice.ts`: the best order for each leader this turn.
 - `apps/web/src/war/shipyard.ts`, `dock.ts`: Forces, Ships. The controls, and the 3D dock behind them.
 - `apps/web/src/war/warMap.ts`: the hologram map. It draws a `MapView` and knows no rules.
 - `apps/web/src/war/auto.ts`: auto-resolve, where the AI plays both sides of the real battle.
@@ -18,6 +20,13 @@ What comes next is in `docs/WAR_PLAN.md`.
   Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
 - `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
 - `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
+- **Map**: the hologram fills the screen, upright on a tall one (home at the bottom, the front at the top). `WarMap.clear` tells it what the controls cover,
+  and it centres on the rest. Three levels, each one tap in and × (or empty space) out: every world, with a button for each leader's best order; one world
+  (`focus`), with its three steps and a card for each thing to do; one order, with what winning and losing bring, who goes, and a start button.
+  A raid on one of your worlds opens its order straight away.
+- **Best orders** (`advise`): marked on the leaders' buttons, the worlds and the cards. It uses only what the player can see. With every battle
+  auto-resolved and simple shopping (repairs, a commander, squadrons, then ships), following it won 7 of 10 wars on Easy, 20 of 40 on Normal and
+  6 of 10 on Difficult. Reactor raids are not suggested: they cost soldiers and won no more wars.
 - A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
   wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
   A ship away from Haven can be looked at but not changed. One being built is plated
@@ -27,7 +36,10 @@ What comes next is in `docs/WAR_PLAN.md`.
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.
-- The three 3D views share `stage3d.ts`: renderer, slot lines, turning by hand, and centring on what the controls leave free.
+- **Med bay** (`med.ts`, 3D view in `ward.ts`): three healing beds, with whoever is in them. Those who need treatment are cards below, the worst first; treated, they
+  walk in and lie down. A bed can be looked at from close by. The wall names the lost, and a captured pilot's card leads to where they are held.
+  More beds appear when more than three are hurt at once. The campaign keeps its own med bay (`medBay` in `campaign.ts`).
+- The four 3D views share `stage3d.ts`: renderer, slot lines, turning by hand, and centring on what the controls leave free.
 - One place per job: orders and battles on the map, ships, repairs and recruiting in Ships, fighters and their gear in Fighters, training in Crew.
 
 ## Rules
@@ -48,9 +60,9 @@ What comes next is in `docs/WAR_PLAN.md`.
 - **Soldiers**: six to start (one of each role, a second assault), up to eight. Lost ones are replaced up to four. 
   6 XP (`TRAIN_XP`) buys one of their role's two abilities for good (`TRAINING`), and supplies buy kit: one thing in the pack, one on the gun (`GROUND_GEAR`, `equip`).
   Kit taken off goes to the stores; it is lost with a soldier who dies.
-  They share the pilots' Crew screen and the med bay (`Troops` on `Home` in `campaign.ts`). Portraits: `soldierFaces.ts`.
+  They share the pilots' Crew screen and the med bay. Portraits: `soldierFaces.ts`.
 - **Hospital**: three beds, shared with injured pilots. The third time a soldier goes down without treatment kills them; treatment takes a turn
-  for each time down and resets the count.
+  for each time down and resets the count. Someone put to bed can be called back the same turn (`discharge`), as hurt as they were.
 - **Fleets** (`Fleet`): up to three, of up to five ships and four squadrons. They split, swap and merge where they meet (`transfer`, `merge`);
   joining ships that have moved uses up the fleet's move. Fleets next to the same target can attack together, up to five ships in all.
   The command ship is with the main fleet (`main`): pilots, fighters and soldiers travel with it, so missions, raids and assaults start
@@ -72,7 +84,7 @@ What comes next is in `docs/WAR_PLAN.md`.
   1 hull; a veteran (initiative 4+, `VETERAN`) also a shot in each attack. They earn 2 XP, +1 for a win and +1 per kill. If the squadron
   is destroyed, its leader is picked up and sits out a turn when the battle was won, and is captured when it wasn't (`leadersHome`).
 - **Fighters' gear** (`FIGHTERS`, `GEAR`): `outfit` fills or swaps a slot in one go, using a spare if there is one and buying it if not; what comes off goes
-  to the armory. While raiders attack only spares can be fitted. None of it takes a turn. The med bay is still the campaign's command ship (`openWarDeck` in `campaign.ts`). A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
+  to the armory. While raiders attack only spares can be fitted. None of it takes a turn. A fighter shot down is lost with its gear; Haven keeps the hangar at four or more
   with plain Kestrels. The requisition limit rises at turn 10.
 - **Shipyard** (`shipyard.ts`, 3D view in `dock.ts`): two slips at Haven (`BUILD`). A finished ship joins a spare fleet there or starts
   one (`launch`), and waits on its slip if there is no room. Refits use the fleet game's own slots and upgrades (`refit`): a third of their points in supplies, only for ships
