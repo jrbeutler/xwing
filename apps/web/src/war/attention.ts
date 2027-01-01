@@ -2,7 +2,7 @@
 import { commandersOf } from '@xw/fleet';
 import { canLearnTalent, canPromote, fitProblem } from '@xw/engine';
 import * as W from './rules';
-import { atRisk } from './soldiers';
+import { canTrain, atRisk } from './soldiers';
 import type { War } from './rules';
 
 export type WarPlace = 'bridge' | 'map' | 'hangar' | 'crew' | 'med' | 'shipyard';
@@ -29,6 +29,8 @@ export function attention(w: War): Notice[] {
   if (convoy) out.push({ place: 'map', kind: 'news', at: convoy, text: `A supply convoy is passing ${name(convoy)}. Raid it for supplies.` });
   const train = w.pilots.filter((p) => p.status === 'active' && (canPromote(p) || canLearnTalent(p))).length;
   if (train) out.push({ place: 'crew', kind: 'todo', text: `${plural(train, 'pilot')} can train.` });
+  const able = w.soldiers.filter((x) => canTrain(x)).length;
+  if (able) out.push({ place: 'crew', kind: 'todo', text: `${plural(able, 'soldier')} can learn an ability.` });
   const { hangar, stock } = w.squadron;
   const spare = Object.keys(stock).filter((id) => stock[id] && hangar.some((h) => !fitProblem(h, id, stock, w.turn))).reduce((n, id) => n + stock[id], 0);
   if (spare) out.push({ place: 'hangar', kind: 'todo', text: `${plural(spare, 'spare part')} in the armory, ready to fit.` });

@@ -1,6 +1,6 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
 import { soldierFace } from '../soldierFaces';
-import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, HEAL, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
+import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
   type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, MAX_DOWNS } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
@@ -315,7 +315,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
       const many = FRIENDLY.includes(what) ? 'Patient' : 'Target';
       const next = all.length > 1 ? `<div class="xstep"><button class="opt" data-prev aria-label="Previous ${many.toLowerCase()}">${icon('prev')}</button><b>${many} ${all.findIndex((x) => x.id === id) + 1} of ${all.length}</b><button class="opt" data-next aria-label="Next ${many.toLowerCase()}">${icon('next')}</button></div>`
         : FRIENDLY.includes(what) ? '' : '<p class="xwhy">The only enemy you can hit.</p>';
-      if (what === 'heal') { html = `<p>Stim pack: ${who(t)} gets ${Math.min(HEAL, t.maxHp - t.hp)} health back (${t.hp} of ${t.maxHp} now).</p>${next}`; go = 'Use'; }
+      if (what === 'heal') { html = `<p>Stim pack: ${who(t)} gets ${Math.min(healOf(u), t.maxHp - t.hp)} health back (${t.hp} of ${t.maxHp} now).</p>${next}`; go = 'Use'; }
       else if (what === 'revive') { html = `<p>Get ${who(t)} up again with ${Math.ceil(t.maxHp / 2)} health. ${u.perks.includes('rally') ? 'They can act right away, with one action.' : 'They can act next turn.'}</p>${next}`; go = 'Revive'; }
       else if (what === 'carry') { html = `<p>Carry ${who(t)}: moves slower, and can't fire.</p>${next}`; go = 'Pick up'; }
       else {

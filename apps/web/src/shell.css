@@ -42,3 +42,13 @@ body.has-bar { --bar-top: calc(56px + env(safe-area-inset-top, 0px)); }
 .war-side .war-pick, .war-side .war-units { font-family: inherit; font-size: 14px; } .war-side .war-pick.on { background: #57c7ff1f; }
 .menu-back { align-self: center; min-height: 40px; }
 #start { background: linear-gradient(#020308cc, #020308f2); }
+
+/* Tabs within a place, floating over the top of its view. */
+#subbar { position: fixed; z-index: 23; top: calc(var(--bar-top) + 8px); left: max(12px, env(safe-area-inset-left)); display: flex; gap: 2px; padding: 3px; box-sizing: border-box; width: min(460px, calc(100% - 24px));
+  border-radius: 14px; background: #0a121ccc; border: 1px solid #2a3c50; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+#subbar button { flex: 1; min-width: 0; min-height: 38px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 11px; background: none; color: #9fb0c3; font: 700 13.5px Oxanium, system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+#subbar .on { background: #57c7ff; color: #04131d; } #subbar button:focus-visible { outline: 2px solid #a9e1ff; outline-offset: 1px; }
+#subbar i { min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; display: grid; place-items: center; border-radius: 9px; background: #57c7ff; color: #04131d; font: 700 11px Barlow, sans-serif; } #subbar .on i { background: #04131d; color: #fff; }
+.has-sub #command-ship .ix-head { display: none; }
+@media (max-width: 900px) and (orientation: portrait), (max-width: 900px) and (min-height: 601px) { #subbar { width: calc(100% - 24px); } }
+@media (orientation: landscape) and (max-height: 600px) and (max-width: 1000px) { #subbar { width: calc(50% - 20px); } #subbar button { font-size: 12px; padding: 0 3px; gap: 3px; } }

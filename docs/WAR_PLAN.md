@@ -83,7 +83,7 @@ The first result carries into the second: a damaged freighter means less gear, a
 ## Build order
 1. Leaders, three stages, soldier roster with the comms specialist, hospital, air strikes.
 2. Chained missions.
-3. Promotions and gear. The class abilities not picked earlier become choices (Close quarters, Hard to pin, Shredder, Unbreakable, Field medic,
+3. Promotions and gear. **Built**, with Jammer and Beacon for comms: see `docs/WAR.md` and `docs/GROUND.md`. The class abilities not picked earlier become choices (Close quarters, Hard to pin, Shredder, Unbreakable, Field medic,
    Guardian, Steady aim, Spotter), with extra grenade slots, stim packs and better guns.
 
 ## Testing

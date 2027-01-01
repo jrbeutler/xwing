@@ -6,11 +6,13 @@ import { SHIP_TYPES, UPGRADES, type CampaignMission } from '@xw/engine';
 import { soldierFace } from '../soldierFaces';
 import { crewPicker, openWarDeck, type WarDeck } from '../campaign';
 import { portraitImg } from '../portraits';
-import { hideBar, showBar, travel } from '../shell';
+import { hideBar, showBar, showSub, travel } from '../shell';
 import { attention, badgeFor, type WarPlace } from './attention';
 import { autoFleet, autoMission, autoSoldiers } from './auto';
 import { CLASSES, MAX_DOWNS, SQUAD_SIZE, type ClassId, type GroundReport } from '@xw/ground';
 import { alive, atRisk, BEDS, canFight, MAX_SOLDIERS, roleName, suggestSquad, type Soldier } from './soldiers';
+import { openCrew } from './crew';
+import { openFighters } from './fighters';
 import { hullPips as pips, openShipyard, shipNames } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import * as W from './rules';
@@ -43,7 +45,9 @@ let crews: Partial<Record<MissionKind, Crew>> = {};
 let squad: string[] | null = null;
 const squadOf = (w: War) => (squad && W.squadStands(w, squad) ? squad : suggestSquad(w.soldiers));
 const crewOf = (w: War, kind: MissionKind): Crew => { const c = crews[kind]; return c && W.crewStands(w, kind, c) ? c : W.suggestCrew(w, kind); };
-const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Hangar', crew: 'Crew', med: 'Med bay', shipyard: 'Shipyard' };
+const PLACE_NAME: Record<WarPlace, string> = { bridge: 'Bridge', map: 'Map', hangar: 'Fighters', crew: 'Crew', med: 'Med bay', shipyard: 'Ships' };
+/** The parts of Forces: everything you own. They share one place on the bar. */
+const FORCES: WarPlace[] = ['shipyard', 'hangar', 'crew', 'med'];
 const MISSION_NAME: Record<MissionKind, string> = { skies: 'Battle for the skies', spy: 'Spy flight', strike: 'Relay strike', sabotage: 'Sabotage', rescue: 'Jailbreak', convoy: 'Convoy raid', defend: 'Defense' };
 
 /** Where the war in progress stands, for the main menu; null if there is none. */
@@ -83,8 +87,9 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const root = document.createElement('div');
   root.id = 'war';
   root.className = 'war-screen';
+  let force: WarPlace = 'shipyard';
   let place: WarPlace = start, deck: WarDeck | null = null, yard: { close(): void } | null = null;
-  const onDeck = (p: WarPlace) => p === 'hangar' || p === 'crew' || p === 'med', roomOf = (p: WarPlace) => (p === 'crew' || p === 'med' ? p : undefined), atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
+  const atTable = (p: WarPlace) => p === 'bridge' || p === 'map', view = (p: WarPlace) => (p === 'map' ? 'map' : 'bridge');
   let picked: SystemId = war.attack ?? W.mainFleet(war).at;
   /** The attack being planned at `picked`. */
   let plan: Plan | null = null;
@@ -94,16 +99,18 @@ export function openWar(nav: WarNav, start: WarPlace) {
 
   /** The bar, brought up to date with the war. */
   const bar = () => {
-    const w = war!, todo = attention(w), on = (id: WarPlace) => badgeFor(todo, id);
+    const w = war!, todo = attention(w), on = (id: WarPlace) => badgeFor(todo, id), inForces = FORCES.includes(place);
+    if (inForces) force = place;
+    const mine = todo.map((n) => (FORCES.includes(n.place) ? { ...n, place: 'shipyard' as const } : n));
+    showSub(inForces ? { on: place, label: 'Forces', tabs: FORCES.map((id) => ({ id, label: PLACE_NAME[id], ...on(id) })), go: (id) => goTo(id as WarPlace) } : null);
     showBar({
-      on: place,
+      on: inForces ? 'forces' : place,
       places: [
-        { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'hangar', label: 'Hangar', icon: 'hangar', ...on('hangar') },
-        { id: 'crew', label: 'Crew', icon: 'pilots', ...on('crew') }, { id: 'med', label: 'Med bay', icon: 'med', ...on('med') }, { id: 'shipyard', label: 'Shipyard', icon: 'shipyard', ...on('shipyard') },
+        { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'forces', label: 'Forces', icon: 'hangar', ...badgeFor(mine, 'shipyard') },
       ],
       stats: [{ label: 'Turn', value: `${w.turn}/${W.LAST_TURN}` }, { label: 'Supplies', value: `${w.supplies} <small>+${W.income(w)}</small>` }, { label: 'Companies', value: String(w.troops) }],
       menu: [{ label: 'New war', act: () => void act('new-ask') }, { label: 'Main menu', act: () => { close(); nav.back(); } }],
-      go: (id) => goTo(id as WarPlace),
+      go: (id) => goTo(id === 'forces' ? force : id as WarPlace),
     });
   };
   /** Take the current place off the screen. */
@@ -116,8 +123,8 @@ export function openWar(nav: WarNav, start: WarPlace) {
   const keep = (next: War) => { war = next; save(next); };
   function enter() {
     if (atTable(place)) { document.body.append(root); map.look(view(place), false); draw(); }
-    else if (onDeck(place)) openBay();
-    else yard = openShipyard({ get: () => war!, keep: (next) => { keep(next); bar(); } });
+    else if (place === 'med') openBay();
+    else yard = (place === 'crew' ? openCrew : place === 'hangar' ? openFighters : openShipyard)({ get: () => war!, keep: (next) => { keep(next); bar(); } });
     bar();
   }
   /** To another place: one camera move where the two share a view, otherwise a short fade. */
@@ -126,7 +133,6 @@ export function openWar(nav: WarNav, start: WarPlace) {
     const from = place;
     place = to;
     if (atTable(from) && atTable(to)) { if (to !== 'map') plan = null; map.look(view(to), true); draw(); }
-    else if (onDeck(from) && onDeck(to)) { deck?.room(roomOf(to)); bar(); }
     else { bar(); travel(() => { if (!gone) { leave(); enter(); } }); }
   }
   const commit = (next: War) => {
@@ -171,34 +177,21 @@ export function openWar(nav: WarNav, start: WarPlace) {
       back: () => {}, done: (pilots, ships) => { crews[kind] = { pilots, ships }; draw(); },
     });
   };
-  /** The ship bay: fit fighters, train pilots, buy gear. Everything there is saved into the war as it happens. */
+  /** The med bay, aboard the command ship. Everything there is saved into the war as it happens. */
   const openBay = () => {
     deck = openWarDeck(() => {
       const w = war!;
       return { roster: w.pilots, squadron: w.squadron, at: w.turn, unit: 'turn', captured: w.prison ? `Held at ${W.SYSTEMS[w.prison.at].name} until turn ${w.prison.until}. Break them out, or take the system.` : '',
         save: (x) => keep({ ...w, ...(x.roster ? { pilots: x.roster } : {}), ...(x.squadron ? { squadron: { ...w.squadron, hangar: x.squadron.hangar, stock: x.squadron.stock } } : {}) }),
         troops: {
-          soldiers: w.soldiers, free: W.freeBeds(w), supplies: w.supplies,
+          soldiers: w.soldiers, free: W.freeBeds(w),
           canTreat: (id) => W.canTreat(w, id), treat: (id) => keep(W.treat(war!, id)),
-          recruit: W.price(w, { kind: 'soldier', cls: 'assault' }) ?? (alive(w.soldiers).length >= MAX_SOLDIERS ? 'The quarters are full.' : 'Only with your main fleet at Haven.'),
-          hire: (cls) => keep(W.buy(war!, { kind: 'soldier', cls })),
         } };
     }, {
-      stores: (body, refresh) => {
-        const w = war!;
-        const item = (p: Purchase, name: string, text: string, key: string) => { const c = W.price(w, p); return `<li><button class="choice" data-buy="${key}" ${c === null || c > w.supplies ? 'disabled' : ''}><b>${name} · ${c ?? '–'} supplies</b><span>${text}</span></button></li>`; };
-        body.innerHTML = `<h2>Quartermaster</h2><p class="lead">${w.supplies} supplies · +${W.income(w)} a turn</p>
-          <p class="hint">Gear goes to the armory: fit it at a ship's pad. Buying and fitting take no time.${W.canPlay(w) ? '' : ' The stores are closed until the raiders are answered.'}</p>
-          <h3>Fighters · ${w.squadron.hangar.length} of ${W.MAX_FIGHTERS}</h3><ul class="war-stores">${Object.keys(W.FIGHTERS).map((h) => item({ kind: 'fighter', hull: h }, SHIP_TYPES[h].name, `${w.squadron.hangar.filter((x) => x.hull === h).length} in the hangar`, `fighter:${h}`)).join('')}</ul>
-          <h3>Gear</h3><ul class="war-stores">${W.GEAR.map((g) => item({ kind: 'gear', id: g }, UPGRADES[g].name, `<em>${UPGRADES[g].slot} slot${w.squadron.stock[g] ? ` · ${w.squadron.stock[g]} spare` : ''}.</em> ${UPGRADES[g].text ?? ''}`, `gear:${g}`)).join('')}</ul>`;
-        body.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((b) => {
-          b.onclick = () => { const [kind, id] = b.dataset.buy!.split(':'); keep(W.buy(w, kind === 'gear' ? { kind, id } : { kind: 'fighter', hull: id })); refresh(); };
-        });
-      },
       changed: bar,
-      moved: (r) => { place = r === 'crew' || r === 'med' ? r : 'hangar'; bar(); },
+      moved: (r) => { if (r !== 'med') goTo(r === 'crew' ? r : 'hangar'); },
       failed: () => goTo('bridge'),
-    }, roomOf(place));
+    }, 'med');
   };
 
   /** A fleet's name; a star marks the main one where there are several. */

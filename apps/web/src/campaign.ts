@@ -9,8 +9,8 @@ import {
   withHangar, gearFor, fitProblem, fitGear, removeGear, renameShip, loadoutCost, requisitionLimit, gearCost, emptySlots, trainedFor,
   type CampaignMission, type CampaignProgress, type Grant, type MissionDef, type PilotReport, type RosterPilot, type HangarShip, type Squadron, type Stock, type ShipType, type Maneuver, type Bearing, type Difficulty,
 } from '@xw/engine';
-import { CLASSES, MAX_DOWNS, SQUAD_SIZE, WOMEN, type ClassId } from '@xw/ground';
-import { atRisk, BEDS, canFight, MAX_SOLDIERS, roleName, type Soldier } from './war/soldiers';
+import { MAX_DOWNS, WOMEN } from '@xw/ground';
+import { atRisk, BEDS, canFight, roleName, type Soldier } from './war/soldiers';
 import { soldierFace } from './soldierFaces';
 import { ask } from './dialog';
 import { hideBar, showBar } from './shell';
@@ -443,8 +443,6 @@ export interface Troops {
   /** Med bay beds with nobody in them, pilots counted. */
   free: number;
   canTreat(id: string): boolean; treat(id: string): void;
-  /** What a recruit costs in supplies, or why there can't be one now. */
-  recruit: number | string; supplies: number; hire(cls: ClassId): void;
 }
 const campaignHome = (): Home => {
   const { p, c, at } = deckState();
@@ -488,9 +486,9 @@ const aboard = (x: RosterPilot): DeckPerson => ({ id: x.id, female: PORTRAITS_BY
 
 const offDuty = (x: Soldier): DeckPerson => ({ id: x.id, female: WOMEN.includes(x.name.split(' ')[0]), soldier: true });
 
-/** The command ship during a war: the same rooms, with the war's squadron and a quartermaster in the command center. */
+/** The command ship during a war: its med bay, with the war's pilots and soldiers. */
 export interface WarDeck { room(r?: Room): void; refresh(): void; close(): void }
-export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, refresh: () => void): void; changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
+export function openWarDeck(home: () => Home, o: { changed(): void; moved(r: Room | null): void; failed(): void }, room?: Room): WarDeck {
   let ship: typeof import('./commandShip') | null = null, gone = false;
   const view = () => squadronView(home(), { title: 'The Long Watch', sub: '', cmdName: 'Quartermaster' });
   const refresh = () => { ship?.refreshCommandShip(view()); o.changed(); };
@@ -498,11 +496,9 @@ export function openWarDeck(home: () => Home, o: { stores(body: HTMLElement, ref
     room = r;
     ship?.openCommandShip(view(), {
       moved: o.moved,
-      render: (x, hull, body) => {
-        if (x === 'cmd') return o.stores(body, refresh);
-        if (x === 'crew') return crewRoom(body, refresh, home());
-        if (x === 'med') return medBay(body, home(), refresh);
-        if (hull) shipBay(body, hull, refresh, home());
+      render: (x, _hull, body) => {
+        // The other rooms have screens of their own: `moved` goes there.
+        if (x === 'med') medBay(body, home(), refresh); else body.innerHTML = '';
       },
       overlay: (hull, el) => hullOverlay(el, hull),
     }, r);
@@ -603,8 +599,6 @@ function commandRoom(body: HTMLElement, go: CampaignNav, leave: () => void) {
   body.querySelector<HTMLButtonElement>('[data-school]')!.onclick = () => { leave(); openTraining(go, true); };
 }
 
-/** Which half of the crew quarters is showing, where soldiers share them. */
-let bunks: 'pilots' | 'soldiers' = 'pilots';
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const downsText = (x: Soldier) => (x.downs ? `Down ${x.downs} of ${MAX_DOWNS}${atRisk(x) ? ': once more kills them' : ''}` : '');
 /** A soldier's row, the same as a pilot's: face, name, how they are, their record. */
@@ -621,25 +615,10 @@ function soldierRow(x: Soldier, h: Home, how: { note?: string; under?: string; a
 }
 const treatBtn = (x: Soldier, t: Troops) => (x.downs ? `<button class="${atRisk(x) ? 'go' : 'opt'} mini" data-treat="${x.id}" ${t.canTreat(x.id) ? '' : 'disabled'}>${t.free ? `Treat · ${count(x.downs, 'turn')} in the med bay` : 'Every bed is taken'}</button>` : '');
 const bindTreat = (body: HTMLElement, t: Troops, refresh: () => void) => body.querySelectorAll<HTMLButtonElement>('[data-treat]').forEach((b) => { b.onclick = () => { t.treat(b.dataset.treat!); refresh(); }; });
-const bunkTabs = () => `<div class="crew-tabs" role="group" aria-label="Who to show">${(['pilots', 'soldiers'] as const).map((x) => `<button aria-pressed="${bunks === x}" data-bunks="${x}">${x === 'pilots' ? 'Pilots' : 'Soldiers'}</button>`).join('')}</div>`;
-
-/** The soldiers' half of the crew quarters: their records, and new recruits. */
-function soldierBunks(body: HTMLElement, refresh: () => void, home: Home, t: Troops) {
-  const here = t.soldiers.filter((x) => !x.dead), roles = [...new Set(t.soldiers.map((x) => x.cls))];
-  body.innerHTML = `
-    <h2>Crew quarters</h2>${bunkTabs()}
-    <p class="lead">${here.length} of ${MAX_SOLDIERS} soldiers. Up to ${SQUAD_SIZE} go on a mission. Going down ${MAX_DOWNS} times without treatment is death.</p>
-    <ul class="pilot-list">${here.map((x) => soldierRow(x, home, x.bed !== null ? { note: `In the med bay: ${count(x.bed - home.at, 'more turn')}` } : { actions: treatBtn(x, t) })).join('')}</ul>
-    <h3>Recruit</h3>${typeof t.recruit === 'string' ? `<p class="hint">${t.recruit}</p>` : `<p class="hint">${t.recruit} supplies each. You have ${t.supplies}.</p><div class="pilot-actions">${roles.map((c) => `<button class="opt mini" data-hire="${c}" ${(t.recruit as number) > t.supplies ? 'disabled' : ''}>${esc(CLASSES[c].name)}</button>`).join('')}</div>`}`;
-  bindTreat(body, t, refresh);
-  body.querySelectorAll<HTMLButtonElement>('[data-hire]').forEach((b) => { b.onclick = () => { t.hire(b.dataset.hire as ClassId); refresh(); }; });
-}
 
 /** Crew quarters: each pilot's record, and experience to spend on initiative or talents. */
 function crewRoom(body: HTMLElement, refresh: () => void, home = campaignHome()) {
   const { at } = home, c = home;
-  const tabs = () => body.querySelectorAll<HTMLButtonElement>('[data-bunks]').forEach((b) => { b.onclick = () => { bunks = b.dataset.bunks as typeof bunks; body.scrollTop = 0; crewRoom(body, refresh, home); }; });
-  if (home.troops && bunks === 'soldiers') { soldierBunks(body, refresh, home, home.troops); tabs(); return; }
   const row = (x: RosterPilot) => {
     const why = unfitReason(x, at);
     const promo = x.initiative >= MAX_INITIATIVE ? '' : `<button class="${canPromote(x) ? 'go' : 'opt'} mini" data-promote="${x.id}" ${canPromote(x) ? '' : 'disabled'}>Initiative ${x.initiative + 1} · ${promoteCost(x)} XP</button>`;
@@ -659,12 +638,11 @@ function crewRoom(body: HTMLElement, refresh: () => void, home = campaignHome())
   };
   const active = c.roster.filter((x) => x.status === 'active');
   body.innerHTML = `
-    <h2>Crew quarters</h2>${home.troops ? bunkTabs() : ''}
+    <h2>Crew quarters</h2>
     <p class="lead">Pilots earn experience for coming home: 2 XP, +1 for a win, +1 per kill (you +1 for leading). Spend it on initiative (twice the new value)
       or on talents (${TALENT_COST} XP; one slot at initiative 3, a second at 5).</p>
     <ul class="pilot-list">${active.map(row).join('')}</ul>`;
   const save = (roster: RosterPilot[]) => { home.save({ roster }); refresh(); };
-  tabs();
   body.querySelectorAll<HTMLButtonElement>('[data-promote]').forEach((b) => { b.onclick = () => save(promote(c.roster, b.dataset.promote!)); });
   body.querySelectorAll<HTMLButtonElement>('[data-learn]').forEach((b) => { b.onclick = () => save(learnTalent(c.roster, b.dataset.learn!, b.dataset.talent!)); });
 }
@@ -727,12 +705,12 @@ function shipBay(body: HTMLElement, hull: string, refresh: () => void, home = ca
     <p class="lead">${t.class[0].toUpperCase()}${t.class.slice(1)} · ${t.size} base · ${ships.length} in the hangar</p>
     ${actionChips(t)}
     <h3>Your ships</h3>
-    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : `<p class="hint">No spare gear in the armory fits these ships. ${home.unit === 'turn' ? 'The quartermaster in the command center sells more.' : 'Win missions to earn more.'}</p>`}
+    ${ships.some((h) => gearFor(h, c.armory).some((u) => !h.upgrades.includes(u))) ? '' : `<p class="hint">No spare gear in the armory fits these ships. Win missions to earn more.</p>`}
     <ul class="pilot-list">${ships.map((h) => shipRow(h, c.armory, c.stock, at)).join('')}</ul>
     ${armoryHtml(c)}
     <details class="talents how"><summary>How gear works</summary><p class="hint">Gear is limited: each set goes on one ship. Fit spares from the armory
       to a free slot, up to the ship's requisition limit, or take gear off one ship to fit it to another. A ship shot down is lost with its gear.
-      ${home.unit === 'turn' ? 'The quartermaster sells spares.' : 'Missions won bring spares.'}</p></details>`;
+      Missions won bring spares.</p></details>`;
   const save = (st: Pick<Squadron, 'hangar' | 'stock'>) => { home.save({ squadron: st }); refresh(); };
   body.querySelectorAll<HTMLButtonElement>('[data-fit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.fit; save(fitGear(c, b.dataset.fit!, b.dataset.gear!, at)); }; });
   body.querySelectorAll<HTMLButtonElement>('[data-unfit]').forEach((b) => { b.onclick = () => { openShip = b.dataset.unfit; save(removeGear(c, b.dataset.unfit!, b.dataset.gear!)); }; });

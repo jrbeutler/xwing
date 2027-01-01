@@ -1,4 +1,4 @@
-import type { ClassId, GroundMap, Look, Piece, UnitClass, Weapon, PerkId } from './types';
+import type { GearId, GroundGear, ClassId, GroundMap, Look, Piece, UnitClass, Weapon, PerkId } from './types';
 
 const W: Record<string, Weapon> = {
   rifle: { name: 'Rifle', min: 3, max: 5, crit: 10, cost: 1, aim: 0, range: 16, kind: 'rifle' },
@@ -40,6 +40,30 @@ export const PERKS: Record<PerkId, { name: string; about: string }> = {
   covering: { name: 'Covering fire', about: 'When an enemy in sight shoots at a teammate, they fire back for free, once a round.' },
   rally: { name: 'Back in the fight', about: 'Anyone they revive can act right away, with one action.' },
   finisher: { name: 'Finishing shot', about: 'Any enemy in sight who drops to a third of their health is killed, for free.' },
+  close: { name: 'Close quarters', about: 'Hits on enemies within 4 tiles do 2 more damage.' },
+  elusive: { name: 'Hard to pin', about: 'Reaction shots at them are 30% less likely to hit, and suppression never spoils their aim.' },
+  shredder: { name: 'Shredder', about: 'Half cover is no help against their shots.' },
+  tough: { name: 'Unbreakable', about: '3 more health.' },
+  field: { name: 'Field medic', about: 'Their stim packs heal 3 more.' },
+  guardian: { name: 'Guardian', about: 'On overwatch, they can fire twice before the enemy\'s turn is over.' },
+  steady: { name: 'Steady aim', about: '20% more likely to hit with a shot taken before doing anything else that turn.' },
+  spotter: { name: 'Spotter', about: 'Teammates are 10% more likely to hit enemies they can see.' },
+  jammer: { name: 'Jammer', about: 'Enemies within 8 tiles of them are 10% less likely to hit anyone.' },
+  beacon: { name: 'Beacon', about: 'One more air strike to call when the skies are yours.' },
+};
+/** What each role can be trained in, for experience: one of the two, for good. */
+export const TRAINING: Partial<Record<ClassId, [PerkId, PerkId]>> = {
+  assault: ['close', 'elusive'], heavy: ['shredder', 'tough'], sharpshooter: ['steady', 'spotter'], medic: ['field', 'guardian'], comms: ['jammer', 'beacon'],
+};
+/** Numbers for the trained abilities above. */
+export const TRAINED = { closeRange: 4, closeDamage: 2, elusive: -30, tough: 3, field: 3, steady: 20, spotter: 10, jamRange: 8, jammer: -10 } as const;
+export const GROUND_GEAR: Record<GearId, GroundGear> = {
+  pouch: { id: 'pouch', slot: 'pack', name: 'Grenade pouch', about: '1 more grenade.', cost: 2, uses: { grenade: 1 } },
+  stims: { id: 'stims', slot: 'pack', name: 'Stim kit', about: '2 more stim packs. Any role can use them.', cost: 2, uses: { heal: 2 } },
+  plates: { id: 'plates', slot: 'pack', name: 'Armour plates', about: '2 more health.', cost: 3, hp: 2 },
+  scope: { id: 'scope', slot: 'gun', name: 'Smart scope', about: '8% more likely to hit with their main gun.', cost: 3, aim: 8 },
+  rounds: { id: 'rounds', slot: 'gun', name: 'Heavy rounds', about: 'Hits with their main gun do 1 more damage.', cost: 4, damage: 1 },
+  trigger: { id: 'trigger', slot: 'gun', name: 'Hair trigger', about: '15% more likely to be a critical hit with their main gun.', cost: 3, crit: 15 },
 };
 /** A finisher shoots an enemy brought down to this share of their health. */
 export const FINISH = 1 / 3;

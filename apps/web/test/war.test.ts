@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fitGear } from '@xw/engine';
 import { createFleetGame, refitProblem } from '@xw/fleet';
+import { GROUND_GEAR, TRAINING } from '@xw/ground';
 import { WAR_PLAYERS, autoFleet, autoMission, autoSoldiers } from '../src/war/auto';
 import * as W from '../src/war/rules';
 import type { GroundReport } from '@xw/ground';
@@ -407,4 +408,59 @@ describe('war map', () => {
     expect(autoSoldiers(W.groundFight(w, 'gate', 'raid')).soldiers).toHaveLength(4);
     for (const k of ['skies', 'spy', 'sabotage', 'rescue', 'convoy', 'defend'] as const) expect(autoMission(W.warMission(w, 'gate', k), 5)).toHaveProperty('won');
   }, 30000);
+});
+
+describe('soldiers train and carry kit', () => {
+  const start = () => { const w = W.newWar(3); w.supplies = 10; w.soldiers[0].xp = 7; return w; };
+  it('fits a fighter in one go: spares first, then bought, and what comes off is kept', () => {
+    let w = { ...W.newWar(7, 'difficult'), supplies: 10, turn: 10 }; // 16 points of gear
+    const id = w.squadron.hangar.find((h) => h.hull === 'anvil')!.id, ups = () => w.squadron.hangar.find((h) => h.id === id)!.upgrades;
+    w = W.outfit(w, id, 'modification', 0, 'hull-plating'); // there is a spare
+    expect([ups(), w.supplies, w.squadron.stock['hull-plating']]).toEqual([['hull-plating'], 10, 0]);
+    w = W.outfit(w, id, 'modification', 0, 'stealth-coating'); // bought, and swapped in
+    expect([ups(), w.supplies, w.squadron.stock['hull-plating']]).toEqual([['stealth-coating'], 8, 1]);
+    w = W.outfit(w, id, 'device', 0, 'proton-bomb');
+    expect(W.gearPlan(w, id, 'device', 1, 'proton-bomb').why).toBe('Already fitted');
+    w = W.outfit(w, id, 'device', 1, 'proximity-mine');
+    expect(ups()).toEqual(['stealth-coating', 'proton-bomb', 'proximity-mine']);
+    expect(W.gearPlan(w, id, 'droid', 0, 'repair-droid').why).toMatch(/limit/);
+    expect(W.outfit(w, id, 'droid', 0, 'repair-droid')).toBe(w);
+    w = W.outfit(w, id, 'device', 0, null);
+    expect([ups(), w.squadron.stock['proton-bomb']]).toEqual([['stealth-coating', 'proximity-mine'], 1]);
+  });
+
+  it('never fits what cannot be paid for, and only spares while the stores are closed', () => {
+    const w = { ...W.newWar(7, 'difficult'), supplies: 0 }, id = w.squadron.hangar[0].id;
+    expect(W.outfit(w, id, 'cannon', 0, 'autocannon')).toBe(w);
+    const hit = { ...w, supplies: 9, attack: 'relay' as const, attacker: 1 };
+    expect(W.gearPlan(hit, id, 'cannon', 0, 'autocannon').why).toBe('None spare');
+    expect(W.outfit(hit, id, 'modification', 0, 'shield-booster').squadron.hangar[0].upgrades).toEqual(['shield-booster']);
+    expect(W.outfit(w, id, 'missile', 0, 'concussion-missiles')).toBe(w); // a Kestrel has no missile slot
+  });
+
+  it('experience buys one of their role\'s two abilities, for good', () => {
+    const w = start(), x = w.soldiers[0], [one, two] = TRAINING[x.cls]!;
+    expect(W.trainSoldier(w, x.id, 'jammer')).toEqual(w);
+    expect(W.trainSoldier(w, w.soldiers[1].id, TRAINING[w.soldiers[1].cls]![0])).toEqual(w);
+    const n = W.trainSoldier(w, x.id, one);
+    expect(n.soldiers[0]).toMatchObject({ xp: 1, trained: one });
+    n.soldiers[0].xp = 20;
+    expect(W.trainSoldier(n, x.id, two).soldiers[0].trained).toBe(one);
+  });
+  it('kit costs supplies once: what comes off goes to the stores, for anyone', () => {
+    let w = start(); const [a, b] = w.soldiers.map((x) => x.id);
+    w = W.equip(w, a, 'pack', 'plates'); expect(w.supplies).toBe(10 - GROUND_GEAR.plates.cost);
+    expect(W.equip(w, a, 'gun', 'plates')).toBe(w);
+    w = W.equip(w, a, 'pack', null); expect(w.stores.plates).toBe(1);
+    const had = w.supplies; w = W.equip(w, b, 'pack', 'plates');
+    expect(w.supplies).toBe(had); expect(w.stores.plates).toBeUndefined(); expect(w.soldiers[1].gear).toEqual({ pack: 'plates' });
+    w.supplies = 0; expect(W.equip(w, a, 'gun', 'scope')).toBe(w);
+  });
+  it('both go into battle with them, and a beacon brings another strike', () => {
+    let w = start(); const c = w.soldiers.find((x) => x.cls === 'comms')!; c.xp = 6;
+    const ids = [w.soldiers[0].id, c.id];
+    w = W.equip(W.trainSoldier(w, c.id, 'beacon'), w.soldiers[0].id, 'gun', 'rounds'); w.systems.depot.skies = 1;
+    const f = W.groundFight(w, 'depot', 'capital', ids);
+    expect(f.strikes).toBe(2); expect(f.team[0].gear).toEqual(['rounds']); expect(f.team[1].perks).toContain('beacon');
+  });
 });

@@ -234,6 +234,7 @@ export class GroundScene {
         this.scene.add(man, tag);
       }
       v.u = u;
+      if (u.gear) v.man.wear(u.gear);
       const l = look(u), el = v.tag.element;
       v.shown = l.shown && u.status !== 'out';
       if (el.innerHTML !== l.html) el.innerHTML = l.html;

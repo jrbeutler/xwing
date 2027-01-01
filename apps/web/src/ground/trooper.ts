@@ -2,7 +2,8 @@
 // feet kept where they were put down.
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { CLASSES, type ClassId } from '@xw/ground';
+import { CLASSES, type ClassId, type GearId } from '@xw/ground';
+import { kitPieces } from './kit';
 import { gunParts, holder, loadSoldiers, outfit, soldiers, type GunKind, type Prop } from './soldierAsset';
 
 export { CLASS_COLOR, loadSoldiers } from './soldierAsset';
@@ -51,6 +52,10 @@ export class Trooper extends THREE.Group {
   static make(type: ClassId, side: string, female = false) { return new Trooper(type, side, female); }
   /** False until the models have loaded. */
   get ready() { return !!this.body; }
+
+  /** Kit on show, on the body and the gun. */
+  gear: GearId[] = [];
+  wear(gear: GearId[]) { if (gear.join() === this.gear.join()) return; this.gear = [...gear]; this.body?.wear(gear); }
 
   /** Metres a second over the ground; 0 stops. The feet keep up. */
   walk(speed: number) { this.speed = speed; if (speed > 0) this.shot = ''; }
@@ -156,6 +161,8 @@ class Body {
   private mixer: THREE.AnimationMixer;
   private acts = new Map<string, { a: THREE.AnimationAction; w: number }>();
   private gun = new THREE.Group();
+  /** What is fixed to their own gun; it goes with it. */
+  private gunKit = new THREE.Group();
   /** The long gun when it is on the back, and whatever the left hand holds for a moment. */
   private back = new THREE.Group();
   private palm = new THREE.Group();
@@ -207,6 +214,7 @@ class Body {
     this.bones.get('hand_l')!.add(this.palm);
     this.arm(CLASSES[t.type].weapon.kind);
     this.wants = this.kind;
+    this.wear(t.gear);
     this.mixer = new THREE.AnimationMixer(model);
     t.add(root);
     this.update(0, 'idle', 0);
@@ -223,6 +231,18 @@ class Body {
     this.fill(this.gun, kind);
     this.back.clear();
     if (kind !== own) this.fill(this.back, own);
+    (kind === own ? this.gun : this.back).add(this.gunKit);
+  }
+  private worn: THREE.Object3D[] = [];
+  wear(gear: GearId[]) {
+    for (const o of this.worn) { o.removeFromParent(); (o as THREE.Mesh).geometry.dispose(); }
+    this.worn = [];
+    for (const { bone, mesh } of gear.flatMap(kitPieces)) {
+      this.worn.push(mesh);
+      if (bone === 'gun') { this.gunKit.add(mesh); continue; }
+      mesh.applyMatrix4(this.l.inverses[this.l.bones.indexOf(bone)]);
+      this.bones.get(bone)!.add(mesh);
+    }
   }
   swap(kind: GunKind, act: boolean) {
     if (kind === this.wants) return 0;
@@ -420,7 +440,7 @@ class Body {
   at(bone: string, off: THREE.Vector3) { const b = this.bones.get(bone)!; b.updateWorldMatrix(true, false); return b.localToWorld(off); }
   /** A point given where it is on the standing model, moved with a bone. */
   rest(bone: string, p: THREE.Vector3) { return this.at(bone, p.applyMatrix4(this.l.inverses[this.l.bones.indexOf(bone)])); }
-  dispose() { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); this.skeleton.dispose(); }
+  dispose() { this.wear([]); this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); this.skeleton.dispose(); }
 }
 const ease = (w: number) => w * w * (3 - 2 * w);
 /** Turn a bone so that what pointed along `from` points along `to` (world). */

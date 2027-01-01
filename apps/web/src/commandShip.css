@@ -1,5 +1,5 @@
 /* The command ship: the campaign's home screen (commandShip.ts). Its menus reuse the game's own rows and buttons. */
-#command-ship, #shipyard { position: fixed; inset: var(--bar-top) 0 var(--bar-bottom); z-index: 21; display: flex; background: #020308; color: #e9eef5; font: 15px/1.5 Barlow, system-ui, sans-serif; }
+#command-ship, .sy-screen { position: fixed; inset: var(--bar-top) 0 var(--bar-bottom); z-index: 21; display: flex; background: #020308; color: #e9eef5; font: 15px/1.5 Barlow, system-ui, sans-serif; }
 .ix-stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
 .ix-stage canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .ix-head { position: absolute; top: 0; left: 0; right: 0; padding: max(18px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 40px max(24px, env(safe-area-inset-left));
@@ -8,7 +8,7 @@
 .ix-head p { margin: 2px 0 0; color: #c9d3e0; font-weight: 600; text-shadow: 0 1px 2px #000, 0 0 10px #000; }
 .ix-head { flex-wrap: nowrap; align-items: flex-start; }
 .ix-hint { position: absolute; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); margin: 0; color: #8c98aa; font-size: 14px; pointer-events: none; transition: opacity .4s; }
-#command-ship.open .ix-hint, #shipyard.open .ix-hint { opacity: 0; }
+#command-ship.open .ix-hint, .sy-screen.open .ix-hint { opacity: 0; }
 .ix-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .ix-tag { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer;
   font: 600 14px Barlow, sans-serif; color: #e9eef5; background: rgba(6, 12, 20, .72); border: 1px solid rgba(120, 170, 200, .35); border-radius: 6px;

@@ -3,12 +3,12 @@
 // fleet, squadron and ground games; this module says what each is fought with, and what its result changes.
 import { FLEET_SHIPS, SQUADRONS, type FleetSetup, type FleetState, COMMANDERS, FLEET_UPGRADES, refitProblem, shipHull, type FleetUpgradeSlot } from '@xw/fleet';
 import {
-  applyGrant, applyReport, canFly, crewShips, defaultCrew, defaultShips, defend, gearCost, missionReport, newShip, nextFloat, recon, rescue, startingRoster, strike,
+  applyGrant, applyReport, canFly, crewShips, defaultCrew, defaultShips, defend, fitProblem, gearCost, missionReport, newShip, nextFloat, recon, rescue, startingRoster, strike,
   withMedic, withReplacements, withReplacementShips, UPGRADES,
-  type CampaignMission, type GameState, type PilotReport, type RosterPilot, type Squadron,
+  type CampaignMission, type GameState, type HangarShip, type PilotReport, type RosterPilot, type SlotType, type Squadron,
 } from '@xw/engine';
-import { canStrikeHere, CLASSES, MAPS, SQUAD_SIZE, type ClassId, type Goal, type GroundReport, type Recruit } from '@xw/ground';
-import { alive, applyGroundReport, BEDS, canFight, MAX_SOLDIERS, recruitSoldier, startingSoldiers, suggestSquad, type Soldier } from './soldiers';
+import { canStrikeHere, CLASSES, GROUND_GEAR, MAPS, SQUAD_SIZE, type ClassId, type GearId, type GearSlot, type Goal, type GroundReport, type PerkId, type Recruit } from '@xw/ground';
+import { alive, applyGroundReport, BEDS, canFight, gearOf, MAX_SOLDIERS, perksOf, train, recruitSoldier, startingSoldiers, suggestSquad, type Soldier } from './soldiers';
 
 export type SystemId = 'haven' | 'relay' | 'depot' | 'gate' | 'blackreef';
 export type Side = 'you' | 'enemy';
@@ -131,7 +131,7 @@ const levelOf = (w: War) => LEVELS[w.level];
 export const BUILD: Record<string, { cost: number; turns: number }> = { lancer: { cost: 5, turns: 2 }, warden: { cost: 8, turns: 3 }, bastion: { cost: 13, turns: 4 } };
 export const SLIPS = 2;
 export const COST = { squadron: 2, troops: 2, soldier: 3, repairHome: 1, repairAway: 2 };
-/** What the quartermaster sells: fighters (supplies each), and gear at half its points. */
+/** What the Fighters screen sells: fighters (supplies each), and gear at half its points. */
 export const FIGHTERS: Record<string, number> = { kestrel: 2, javelin: 2, anvil: 3 };
 export const MAX_FIGHTERS = 10;
 export const GEAR: string[] = ['hull-plating', 'shield-booster', 'stealth-coating', 'concussion-missiles', 'rocket-pods', 'proton-torpedoes', 'ion-torpedoes',
@@ -675,7 +675,7 @@ export function groundFight(w: War, id: SystemId, kind: GroundKind, ids: string[
   const flyers = w.pilots.filter((p) => canFly(p, w.turn)).sort((a, b) => b.initiative - a.initiative).slice(0, 2).map((p) => ({ hull: 'kestrel', name: p.name }));
   return {
     kind, at: id, title: kind === 'capital' ? `The capital of ${SYSTEMS[id].name}` : `Raid on ${SYSTEMS[id].name}`, map: map.id, goal: kind === 'capital' ? 'capital' : 'sabotage', ids, seed: (w.rng % 99991) + w.turn * 7,
-    team: team.map((x) => ({ cls: x.cls, name: x.name, downs: x.downs })), strikes: kind === 'capital' && canStrikeHere(map) ? s.skies : 0,
+    team: team.map((x) => ({ cls: x.cls, name: x.name, downs: x.downs, perks: perksOf(x), gear: gearOf(x) })), strikes: kind === 'capital' && canStrikeHere(map) && s.skies ? s.skies + (team.some((x) => x.trained === 'beacon') ? 1 : 0) : 0,
     // A raid comes in where they are thinnest.
     extra: s.garrison - USUAL - (kind === 'raid' ? 1 : 0), flyers,
   };
@@ -762,7 +762,7 @@ export const recruits = (w: War) => fleetsAt(w, 'haven').find((f) => f.squadrons
 /** What it costs now, or null if it can't be had here. */
 export function price(w: War, p: Purchase): number | null {
   if (!canPlay(w)) return null;
-  // The fighters travel with the command ship, and so does its quartermaster.
+  // The fighters travel with the command ship, and so do its stores.
   if (p.kind === 'gear') return GEAR.includes(p.id) ? Math.ceil(gearCost(p.id, 'kestrel') / 2) : null;
   if (p.kind === 'fighter') return w.squadron.hangar.length < MAX_FIGHTERS ? FIGHTERS[p.hull] ?? null : null;
   if (p.kind === 'repair') { const at = fleetOf(w, p.ship.fleet)?.at; return at && shipAt(w, p.ship)?.damage && w.systems[at].owner === 'you' ? (at === 'haven' ? COST.repairHome : COST.repairAway) : null; }
@@ -835,6 +835,49 @@ export function assign(w: War, ref: ShipRef, id: string | null): War {
     if (!id) return;
     if (!n.commanders.includes(id)) n.commanders.push(id);
     shipAt(n, ref)!.commander = id;
+  });
+}
+
+// ---- the fighters' gear ----
+/** What putting `id` in a fighter's slot takes, in place of what is there (`nth`: which slot of its kind). `cost`: supplies, when one has to be bought. `why`: it can't be done. */
+export function gearPlan(w: War, ship: string, slot: SlotType, nth: number, id: string): { cost: number; why?: string } {
+  const x = w.squadron.hangar.find((h) => h.id === ship);
+  if (!x || w.result) return { cost: 0, why: 'Not now' };
+  const old = inSlot(x, slot)[nth], why = fitProblem({ ...x, upgrades: x.upgrades.filter((u) => u !== old) }, id, { [id]: 1 }, w.turn);
+  if (x.upgrades.includes(id) || why) return { cost: 0, why: x.upgrades.includes(id) ? 'Already fitted' : why };
+  if (w.squadron.stock[id]) return { cost: 0 };
+  const cost = price(w, { kind: 'gear', id });
+  return cost === null ? { cost: 0, why: 'None spare' } : cost > w.supplies ? { cost, why: `${cost} supplies · ${cost - w.supplies} short` } : { cost };
+}
+/** What a fighter has in its slots of one kind, in order. */
+export const inSlot = (x: Pick<HangarShip, 'upgrades'>, slot: SlotType) => x.upgrades.filter((u) => UPGRADES[u]?.slot === slot);
+/** Put gear in a fighter's slot, buying it if there is none spare, or empty the slot (`id` null). What was there goes to the armory. Takes no time. */
+export function outfit(w: War, ship: string, slot: SlotType, nth: number, id: string | null): War {
+  const x = w.squadron.hangar.find((h) => h.id === ship), old = x && inSlot(x, slot)[nth], plan = id ? gearPlan(w, ship, slot, nth, id) : { cost: 0 };
+  if (!x || w.result || (!id && !old) || plan.why) return w;
+  const stock = { ...w.squadron.stock };
+  if (id && stock[id]) stock[id]--;
+  if (old) stock[old] = (stock[old] ?? 0) + 1;
+  const upgrades = old ? x.upgrades.flatMap((u) => (u === old ? (id ? [id] : []) : [u])) : [...x.upgrades, id!];
+  const armory = id && !w.squadron.armory.includes(id) ? [...w.squadron.armory, id] : w.squadron.armory;
+  return { ...w, supplies: w.supplies - plan.cost, squadron: { ...w.squadron, stock, armory, hangar: w.squadron.hangar.map((h) => (h.id === ship ? { ...h, upgrades } : h)) } };
+}
+
+// ---- the soldiers' training and kit ----
+/** Spend a soldier's experience on one of their role's two abilities. */
+export const trainSoldier = (w: War, id: string, perk: PerkId): War => (w.result ? w : { ...w, soldiers: train(w.soldiers, id, perk) });
+export const kitCost = (w: War, id: GearId) => (w.stores[id] ? 0 : GROUND_GEAR[id].cost);
+/** Give a soldier a piece of kit, or take what is in the slot (`id` null) back to the stores. Takes no time. */
+export function equip(w: War, soldier: string, slot: GearSlot, id: GearId | null): War {
+  const x = w.soldiers.find((y) => y.id === soldier), old = x?.gear?.[slot], cost = id ? kitCost(w, id) : 0;
+  if (!x || x.dead || !canPlay(w) || old === (id ?? undefined) || (id && GROUND_GEAR[id].slot !== slot) || cost > w.supplies) return w;
+  return edit(w, (n) => {
+    const y = n.soldiers.find((z) => z.id === soldier)!;
+    if (id && n.stores[id]) store(n, id, -1);
+    n.supplies -= cost;
+    if (old) store(n, old, 1);
+    y.gear = { ...y.gear };
+    if (id) y.gear[slot] = id; else delete y.gear[slot];
   });
 }
 

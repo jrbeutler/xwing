@@ -1,44 +1,40 @@
-// The shipyard's 3D view: Haven's orbital dock, with a berth for each capital ship. No rules: it draws the berths it
-// is given and reports which one was chosen. Built on first use and kept (browsers limit WebGL contexts).
-import '../commandShip.css';
-import { SHEET, SQUAT } from '../layout';
+// The capital ships' 3D view: Haven's orbital dock, with a berth for each ship. The chosen ship slides out in front to be
+// turned by hand, with its upgrades as modules on the hull. No rules: it draws the berths it is given. Built on first use and kept (browsers limit WebGL contexts).
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { FLEET_SHIPS } from '@xw/fleet';
+import { FLEET_SHIPS, type FleetUpgradeSlot } from '@xw/fleet';
 import { loadFleetModels } from '../fleet/fleetScene';
-import { cleanPass } from '../cleanPass';
 import { buildShip } from '../visuals';
+import { Stage3D, wrap } from './stage3d';
 
-/** `built`: 0 to 1 while on the slip. `away`: with the fleet, so its berth is empty. `note`: its state, under the name. */
-export interface Berth { key: string; typeId: string | null; name: string; note: string; built?: number; away?: boolean }
+export type Mount = FleetUpgradeSlot | 'commander';
+/** `built`: 0 to 1 while on the slip. `gear`: what is fitted, by slot. */
+export interface Berth { key: string; typeId: string | null; built?: number; gear?: Partial<Record<Mount, string>> }
+
+/** Where each slot sits on a hull: along its length (bow 0.5), across its width, and which way it faces. */
+const MOUNTS: Record<Mount, { at: [number, number]; side?: boolean; turn: number }> = {
+  commander: { at: [-0.2, 0], turn: 0.5 }, officer: { at: [-0.04, 0], turn: -0.6 }, weapon: { at: [0.24, 0.3], turn: 0.35 },
+  gunnery: { at: [0.06, -0.3], turn: -0.9 }, hangar: { at: [0.02, 0.5], side: true, turn: -1.3 }, systems: { at: [-0.34, 0], turn: 2.5 },
+};
+const MOUNT_COLOR: Record<Mount, number> = { commander: 0xffd166, officer: 0x7cf0c5, gunnery: 0xff9a5c, weapon: 0xff6b6b, hangar: 0x57c7ff, systems: 0xb79cff };
+interface Module { id: string; g: THREE.Group; t: number }
+interface Item { b: Berth; x: number; ship: THREE.Group | null; hull: THREE.Group | null; out: number; mounts: Map<Mount, { p: THREE.Vector3; n: THREE.Vector3 }>; mods: Map<Mount, Module>; sparks: THREE.Object3D[] }
+/** How far the chosen ship comes out of its berth. */
+const OUT = 36;
 
 const TEAM = 0x57c7ff, GAP = 24, SCALE = 0.1;
 const lengthOf = (t: string | null) => (t ? FLEET_SHIPS[t].footprint.l * SCALE : 18);
 
-class Dock {
-  readonly root = document.createElement('div');
-  onPick: (key: string) => void = () => {};
-  private stage: HTMLElement;
-  private tags: HTMLElement;
-  private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(42, 1, 0.5, 1500);
+class Dock extends Stage3D {
   private berths = new THREE.Group();
-  private items: { b: Berth; x: number; tag: HTMLButtonElement; ship: THREE.Object3D | null; sparks: THREE.Object3D[] }[] = [];
+  private items: Item[] = [];
+  private bursts: { o: THREE.Points; v: Float32Array; ring: THREE.Mesh; t: number }[] = [];
   private shown = '';
   private picked: string | null = null;
   private ready = false;
-  private raf = 0;
-  private last = 0;
-  private yaw = 0;
+  private slot: Mount | null = null;
+  private shake = 0;
   private pos = new THREE.Vector3(0, 30, 90);
   private at = new THREE.Vector3();
-  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   private steel = new THREE.MeshStandardMaterial({ color: 0x4b5462, roughness: 0.5, metalness: 0.8 });
   private dark = new THREE.MeshStandardMaterial({ color: 0x1a2029, roughness: 0.65, metalness: 0.75 });
   private lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x9fd8ff).multiplyScalar(2) });
@@ -57,44 +53,19 @@ class Dock {
   })();
 
   constructor() {
-    this.root.id = 'shipyard';
-    this.root.innerHTML = `<div class="ix-stage"><div class="ix-tags"></div>
-        <header class="ix-head"><div><h1>Haven Shipyard</h1><p></p></div></header><p class="ix-hint">Loading the dock…</p></div>
-      <aside class="ix-panel"><div class="ix-body"></div></aside>`;
-    this.stage = this.root.querySelector('.ix-stage')!;
-    this.tags = this.root.querySelector('.ix-tags')!;
-    const handheld = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 600;
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, handheld ? 1.5 : 2));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.localClippingEnabled = true; // a hull on the slip is solid up to where it has been built
-    this.stage.prepend(r.domElement);
-    const pmrem = new THREE.PMREMGenerator(r);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.4;
-    pmrem.dispose();
-    this.scene.background = new THREE.Color(0x03060d);
-    this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(cleanPass());
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.4, 0.4, 0.95));
-    this.composer.addPass(new OutputPass());
+    super(new THREE.PerspectiveCamera(42, 1, 0.5, 1500), { hint: 'Loading the dock…', ratio: 1.5, background: 0x03060d, light: 0.4, bloom: [0.4, 0.4] });
+    this.yaw = 0.7;
+    this.renderer.localClippingEnabled = true; // a hull on the slip is solid up to where it has been built
     this.sky();
     this.scene.add(this.berths);
 
-    // Drag to look round the ship; a press that doesn't move is left to the tags.
-    let from: number | null = null;
-    const el = r.domElement;
-    el.style.touchAction = 'none';
-    el.onpointerdown = (e) => { from = e.clientX; el.setPointerCapture(e.pointerId); };
-    el.onpointermove = (e) => { if (from === null) return; this.yaw = THREE.MathUtils.clamp(this.yaw - (e.clientX - from) * 0.005, -1.5, 0.6); from = e.clientX; };
-    el.onpointerup = el.onpointercancel = () => { from = null; };
+    this.hands({ turn: 0.009, tilt: [-0.5, 0.9] });
     void Promise.race([loadFleetModels(), new Promise((ok) => setTimeout(ok, 10000))]).then(() => {
       this.ready = true;
-      this.root.querySelector('.ix-hint')!.textContent = 'Drag to look around';
+      this.loaded();
       const now = this.items.map((x) => x.b);
       this.shown = '';
-      this.show(now, this.picked);
+      this.show(now, this.picked, this.slot);
     });
   }
 
@@ -155,34 +126,103 @@ class Dock {
     for (const x of xs) this.box(g, 1.4, 1.4, 6, this.steel, x, 0, -19.5);
   }
 
-  /** Which berths there are, and which is chosen (null: the whole dock). */
-  show(berths: Berth[], picked: string | null) {
-    if (picked !== this.picked) this.yaw = 0;
+  /** Which berths there are, which is chosen (null: the whole dock), and the slot being looked at. */
+  show(berths: Berth[], picked: string | null, slot: Mount | null = null) {
+    if (picked !== this.picked) { this.yaw = 0.7; this.pitch = 0; this.speed = 0; }
+    if (slot && slot !== this.slot) this.yaw = wrap(this.yaw);
     this.picked = picked;
-    const sig = JSON.stringify(berths);
+    this.slot = slot;
+    const sig = JSON.stringify(berths.map((b) => [b.key, b.typeId, b.built]));
     if (sig !== this.shown) { this.shown = sig; this.rebuild(berths); }
-    for (const i of this.items) { i.tag.classList.toggle('on', i.b.key === picked); i.tag.setAttribute('aria-pressed', String(i.b.key === picked)); }
+    berths.forEach((b, i) => { this.items[i].b = b; this.fit(this.items[i], true); });
   }
 
   private rebuild(berths: Berth[]) {
-    // Ship models share their geometry; only the dock's own boxes are thrown away.
+    // Ship models share their geometry; only the dock's own parts are thrown away.
     this.berths.traverse((o) => { if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); });
     this.berths.clear();
-    this.tags.replaceChildren();
+    const was = new Map(this.items.map((i) => [i.b.key, i.out]));
     const xs = berths.map((_, i) => (i - (berths.length - 1) / 2) * GAP);
     if (xs.length) this.frame3d(xs);
     this.items = berths.map((b, i) => {
-      const tag = document.createElement('button');
-      tag.className = `ix-tag yd-tag${b.built !== undefined ? ' building' : b.away || !b.typeId ? ' empty' : ''}`;
-      tag.innerHTML = `<b>${b.name}</b><small>${b.note}</small>`;
-      tag.onclick = () => this.onPick(b.key);
-      this.tags.append(tag);
-      const sparks: THREE.Object3D[] = [];
-      const ship = b.typeId && this.ready && !b.away ? this.vessel(b, xs[i], sparks) : null;
-      if (ship) { ship.position.x = xs[i]; ship.rotation.y = -Math.PI / 2; this.berths.add(ship); }
-      return { b, x: xs[i], tag, ship, sparks };
+      const it: Item = { b, x: xs[i], ship: null, hull: null, out: was.get(b.key) ?? 0, mounts: new Map(), mods: new Map(), sparks: [] };
+      if (b.typeId && this.ready) {
+        it.hull = this.vessel(b, xs[i], it.sparks);
+        if (b.built === undefined) this.findMounts(it);
+        it.hull.rotation.y = -Math.PI / 2;
+        it.ship = new THREE.Group();
+        it.ship.position.x = xs[i];
+        it.ship.add(it.hull);
+        this.berths.add(it.ship);
+        this.fit(it, false);
+      }
+      return it;
     });
   }
+
+  /** Find the hull's surface at each mount, by looking down (or in from the side) at the model. */
+  private findMounts(it: Item) {
+    const hull = it.hull!, box = new THREE.Box3().setFromObject(hull), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+    const meshes: THREE.Object3D[] = [];
+    hull.updateMatrixWorld(true);
+    hull.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.visible) meshes.push(o); });
+    const ray = new THREE.Raycaster();
+    for (const [k, m] of Object.entries(MOUNTS) as [Mount, (typeof MOUNTS)[Mount]][]) {
+      const n = m.side ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+      const p = new THREE.Vector3(mid.x + m.at[0] * size.x, m.side ? mid.y : box.max.y, mid.z + m.at[1] * size.z);
+      ray.set(p.clone().addScaledVector(n, 20), n.clone().negate());
+      const hit = ray.intersectObjects(meshes, false)[0];
+      it.mounts.set(k, { p: hit ? hit.point.clone() : p, n });
+    }
+  }
+
+  /** Bring the modules on the hull in line with what is fitted; a new one flies in when `live`. */
+  private fit(it: Item, live: boolean) {
+    if (!it.hull) return;
+    for (const [k, at] of it.mounts) {
+      const id = it.b.gear?.[k], now = it.mods.get(k);
+      if (now?.id === id) continue;
+      if (now) { now.g.traverse((o) => { if (o.userData.own) (o as THREE.Mesh).geometry.dispose(); }); it.hull.remove(now.g); it.mods.delete(k); }
+      if (!id) continue;
+      const g = this.module(k, lengthOf(it.b.typeId) * 0.05);
+      g.position.copy(at.p);
+      if (MOUNTS[k].side) g.rotation.x = Math.PI / 2;
+      it.hull.add(g);
+      it.mods.set(k, { id, g, t: live && !this.calm ? 0 : 1 });
+    }
+  }
+
+  /** What a slot's upgrade looks like on the hull, standing on +y with the bow along +x. */
+  private module(k: Mount, s: number) {
+    const g = new THREE.Group(), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(MOUNT_COLOR[k]).multiplyScalar(1.15) });
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x * s, y * s, z * s); o.rotation.z = rz; o.userData.own = true; g.add(o); };
+    const cyl = (a: number, b: number, h: number) => new THREE.CylinderGeometry(a * s, b * s, h * s, 16);
+    add(cyl(0.6, 0.72, 0.2), this.steel, 0, 0.1);
+    if (k === 'weapon') for (const z of [-0.28, 0.28]) { add(cyl(0.13, 0.17, 2), this.steel, 0.7, 0.45, z, -Math.PI / 2); add(cyl(0.15, 0.15, 0.12), glow, 1.7, 0.45, z, -Math.PI / 2); }
+    else if (k === 'gunnery') { add(new THREE.SphereGeometry(0.5 * s, 16, 10), this.steel, 0, 0.3); for (const z of [-0.2, 0.2]) add(cyl(0.08, 0.08, 1), glow, 0.55, 0.6, z, -1.1); }
+    else if (k === 'hangar') { add(new THREE.BoxGeometry(1.5 * s, 0.35 * s, 0.7 * s), this.steel, 0, 0.2); add(new THREE.BoxGeometry(1.2 * s, 0.06 * s, 0.42 * s), glow, 0, 0.4); }
+    else if (k === 'systems') { add(cyl(0.2, 0.3, 0.8), this.steel, 0, 0.5); const t = new THREE.TorusGeometry(0.5 * s, 0.08 * s, 8, 28); t.rotateX(Math.PI / 2); add(t, glow, 0, 0.8); }
+    else { add(cyl(0.05, 0.09, k === 'commander' ? 1.7 : 1.1), this.steel, 0, 0.8); add(new THREE.SphereGeometry(0.2 * s, 12, 8), glow, 0, k === 'commander' ? 1.7 : 1.4); }
+    return g;
+  }
+
+  /** Sparks and a ring where something was just fitted or mended. */
+  private burst(it: Item, p: THREE.Vector3, color: number) {
+    if (this.calm || !it.hull) return;
+    const n = 60, v = new Float32Array(n * 3), pos = new Float32Array(n * 3), s = lengthOf(it.b.typeId) * 0.05;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, k = (2 + Math.random() * 7) * s; v.set([Math.cos(a) * k, (1 + Math.random() * 5) * s, Math.sin(a) * k], i * 3); pos.set([p.x, p.y, p.z], i * 3); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const o = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(0xfff0c8).multiplyScalar(3), size: s * 0.28, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    ring.position.copy(p);
+    o.frustumCulled = false;
+    it.hull.add(o, ring);
+    this.bursts.push({ o, v, ring, t: 0 });
+    this.shake = 1;
+  }
+  /** Sparks over the chosen ship's hull: it was repaired. */
+  mend() { const it = this.items.find((x) => x.b.key === this.picked), at = [...(it?.mounts.values() ?? [])]; if (it && at.length) this.burst(it, at[Math.floor(Math.random() * at.length)].p, 0x7cf0c5); }
 
   /** The ship, nose along +x. On the slip it is plated up to where the work has reached, and bare frames beyond. */
   private vessel(b: Berth, x: number, sparks: THREE.Object3D[]) {
@@ -215,64 +255,76 @@ class Dock {
     return g;
   }
 
-  open() {
+  override open() {
     if (this.root.isConnected) return;
-    document.body.append(this.root);
-    this.last = performance.now();
-    this.raf = requestAnimationFrame(this.draw);
+    super.open();
     this.aim(1);
     if (!this.calm) this.pos.lerp(this.at, -0.3); // settles in from a few steps back
   }
-  sub(text: string) { this.root.querySelector('.ix-head p')!.textContent = text; }
-  get body() { return this.root.querySelector<HTMLElement>('.ix-body')!; }
-  close() { cancelAnimationFrame(this.raf); this.root.remove(); }
 
-  /** Move the camera toward the chosen berth (or a view of them all) by `k` of the way. */
+  /** Move the camera toward the chosen ship, its open slot, or a view of the dock, by `k` of the way. */
   private aim(k: number) {
-    const w = this.stage.clientWidth || 1, h = this.stage.clientHeight || 1, sheet = matchMedia(SHEET).matches;
-    this.camera.aspect = w / h;
-    // On a phone the menu covers the lower half, so the ship sits in the upper half.
-    if (sheet) this.camera.setViewOffset(w, h, 0, h * (matchMedia(SQUAT).matches ? 0.28 : 0.22), w, h); else this.camera.clearViewOffset();
-    this.camera.updateProjectionMatrix();
-    const it = this.items.find((x) => x.b.key === this.picked), tan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * Math.min(1, w / h);
-    const at = new THREE.Vector3(it?.x ?? 0, 0, it ? 0 : -8);
-    const len = it ? lengthOf(it.b.typeId) : this.items.length * GAP;
-    const d = (len * (it ? 0.72 : 0.6)) / tan + (it ? len * 0.2 : 10);
-    const a = (it ? 0.62 : 0.25) + this.yaw;
-    const pos = new THREE.Vector3(Math.sin(a) * d * 0.92, d * 0.36, Math.cos(a) * d * 0.92).add(at);
+    const { w, h, free: room } = this.centre(k), free = Math.max(0.3, room / h);
+    const it = this.items.find((x) => x.b.key === this.picked), tv = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), th = tv * w / h;
+    const at = new THREE.Vector3(it?.x ?? 0, 0, it ? (it.b.built === undefined && it.b.typeId ? OUT : 0) : -8), len = it ? lengthOf(it.b.typeId) : this.items.length * GAP;
+    let d = Math.max((len * 0.47) / th, (len * 0.3) / (tv * free)) + (it ? len * 0.1 : 14), a = it ? 0.12 : 0.25, up = 0.42;
+    if (it && it.b.built !== undefined) a = 0.62 + THREE.MathUtils.clamp(-this.yaw + 0.7, -1.2, 0.5);
+    const m = this.slot && it?.mounts.get(this.slot);
+    if (m && it?.hull) { it.hull.updateWorldMatrix(true, false); at.copy(m.p).applyMatrix4(it.hull.matrixWorld); d = Math.max(d * 0.5, len * 0.75); up = 0.55; }
+    const pos = new THREE.Vector3(Math.sin(a) * d, d * up, Math.cos(a) * d).add(at);
     this.pos.lerp(pos, k);
     this.at.lerp(at, k);
     this.camera.position.copy(this.pos);
+    if (this.shake > 0.01) this.camera.position.y += Math.sin(this.shake * 40) * this.shake * 0.25;
     this.camera.lookAt(this.at);
   }
 
-  private size = '';
-  private draw = (t: number) => {
-    this.raf = requestAnimationFrame(this.draw);
-    const dt = Math.min(0.05, (t - this.last) / 1000), w = this.stage.clientWidth, h = this.stage.clientHeight;
-    this.last = t;
-    if (!w || !h) return;
-    if (this.size !== `${w}x${h}`) {
-      this.size = `${w}x${h}`;
-      this.renderer.setSize(w, h);
-      this.composer.setPixelRatio(this.renderer.getPixelRatio());
-      this.composer.setSize(w, h);
-    }
-    this.aim(1 - Math.exp(-dt * (this.calm ? 50 : 3)));
-    if (!this.calm) {
-      for (const [i, x] of this.items.entries()) {
-        if (x.ship) x.ship.position.y = Math.sin(t / 1700 + i * 1.7) * 0.15;
-        x.sparks.forEach((s, j) => { s.visible = Math.sin(t / 37 + j * 9) * Math.sin(t / 410 + j * 2.1) > 0.35; });
+  protected spot(slot: string, v: THREE.Vector3) {
+    const it = this.items.find((x) => x.b.key === this.picked), m = it?.mounts.get(slot as Mount);
+    return this.slot || !it?.hull || !m ? null : v.copy(m.p).applyMatrix4(it.hull.matrixWorld);
+  }
+
+  /** The ships' own movement: out of the berth, turned by hand, modules landing, sparks dying down. */
+  private move(t: number, dt: number) {
+    const ease = 1 - Math.exp(-dt * (this.calm ? 50 : 4));
+    if (this.slot && !this.held) this.yaw += wrap(MOUNTS[this.slot].turn - this.yaw) * ease;
+    else if (!this.held) { this.yaw += this.speed * dt; this.speed *= Math.exp(-dt * 2.4); }
+    this.shake *= Math.exp(-dt * 7);
+    for (const [i, x] of this.items.entries()) {
+      if (!this.calm) x.sparks.forEach((s, j) => { s.visible = Math.sin(t / 37 + j * 9) * Math.sin(t / 410 + j * 2.1) > 0.35; });
+      if (!x.ship || !x.hull) continue;
+      const on = x.b.key === this.picked && x.b.built === undefined;
+      x.out += ((on ? 1 : 0) - x.out) * ease;
+      x.ship.position.z = x.out * OUT;
+      if (!this.calm) x.ship.position.y = Math.sin(t / 1700 + i * 1.7) * 0.15;
+      if (on) { x.hull.rotation.y = -Math.PI / 2 + this.yaw * Math.min(1, x.out * 1.05); x.ship.rotation.x = this.pitch * x.out; }
+      else { x.hull.rotation.y += wrap(-Math.PI / 2 - x.hull.rotation.y) * ease; x.ship.rotation.x *= 1 - ease; }
+      for (const [k, m] of x.mods) {
+        if (m.t >= 1) continue;
+        m.t = Math.min(1, m.t + dt / 0.55);
+        const at = x.mounts.get(k)!;
+        m.g.position.copy(at.p).addScaledVector(at.n, (1 - m.t ** 3) * lengthOf(x.b.typeId) * 0.45);
+        if (m.t === 1) this.burst(x, at.p, MOUNT_COLOR[k]);
       }
     }
-    const v = new THREE.Vector3();
-    for (const x of this.items) {
-      v.set(x.x, 10.5, 7).project(this.camera);
-      x.tag.style.visibility = v.z < 1 && Math.abs(v.x) < 0.86 ? '' : 'hidden';
-      x.tag.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
-    }
-    this.composer.render(dt);
-  };
+    this.bursts = this.bursts.filter((b) => {
+      b.t += dt;
+      const p = b.o.geometry.getAttribute('position') as THREE.BufferAttribute, k = Math.max(0, 1 - b.t / 0.8);
+      for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + b.v[i * 3] * dt * k, p.getY(i) + (b.v[i * 3 + 1] * k - b.t * 2) * dt, p.getZ(i) + b.v[i * 3 + 2] * dt * k);
+      p.needsUpdate = true;
+      (b.o.material as THREE.PointsMaterial).opacity = k;
+      (b.ring.material as THREE.MeshBasicMaterial).opacity = k;
+      b.ring.scale.setScalar(0.5 + b.t * 7);
+      if (k > 0) return true;
+      for (const o of [b.o, b.ring]) { o.removeFromParent(); o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      return false;
+    });
+  }
+
+  protected frame(t: number, dt: number) {
+    this.move(t, dt);
+    this.aim(1 - Math.exp(-dt * (this.calm ? 50 : 3.5)));
+  }
 }
 
 let made: Dock | null = null;

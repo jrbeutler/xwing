@@ -44,7 +44,12 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
   - `rally` (medic): anyone they revive can act at once, with one action.
   - `finisher` (sharpshooter): any enemy brought to a third of their health (`FINISH`) within range and sight is shot dead, whoever hurt them.
   - A new one needs a `PerkId`, a line in `PERKS` and its effect in `game.ts`.
-  - Comms specialist: a plain rifle, and the only one who can call an air strike.
+  - Trained in the war, one of two for each role (`TRAINING`, numbers in `TRAINED`): `close`, `elusive`, `shredder`, `tough`, `steady`, `spotter`, `field`, `guardian`, `jammer`, `beacon`.
+    `Recruit.perks` replaces the class's own, so pass those too.
+- Kit (`GROUND_GEAR`, `Recruit.gear`): more health, grenades, stim packs, aim, damage or critical hits. Any class can use what its kit gives (`abilitiesOf`).
+  Measured on 90 capital fights each, computer on both sides, one strike: 71% won with nothing, 69-82% with any one ability or one piece for all four,
+  94% with an ability each, plates and heavy rounds for all. The margin is about 10 points.
+- Comms specialist: a plain rifle, and the only one who can call an air strike.
 - Air strike (`STRIKE`): one action marks 3×3 tiles they can see. It lands when the turn ends, never misses, does 4 damage to everyone there, yours
   too, and destroys soft cover. None under a roof or aboard a station (`canStrikeHere`), or with the comms specialist down.
 - Goals (`Goal`): `sabotage`, or `capital`: take the command console, then keep someone within 4 tiles of it for `HOLD` rounds.
