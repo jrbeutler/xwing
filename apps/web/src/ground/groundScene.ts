@@ -1,4 +1,5 @@
 // The 3D view of a ground mission: soldiers on their tiles, what the team can see, and every move, shot and blast.
+import { spread, type Plate } from './spread';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -38,6 +39,8 @@ interface View {
   pins: string | null;
   /** Someone on the way up to their shoulder: 0 where they lay, 1 there. */
   load: { id: string; k: number; from: THREE.Vector3; yaw: number } | null;
+  /** How far up their name plate is moved, off another (px). */
+  up: number;
 }
 /** `cover`: what stands on each side of the soldier (east, west, north, south; 1 low, 2 high), so they can hide against it. */
 type Look = { pose: Pose; cover: number[]; html: string; cls: string; shown: boolean };
@@ -76,6 +79,10 @@ export class GroundScene {
   private ray = new THREE.Raycaster();
   private glides = 0;
   private home: { target: THREE.Vector3; cam: THREE.Vector3 } | null = null;
+  /** What the page's own bars cover at the top and bottom of the view (px). */
+  bars = { top: 0, bottom: 0 };
+  /** How far the picture is moved up to clear them (px). */
+  private rise = 0;
   speed = 1;
   onTile: ((t: Tile, touch: boolean) => void) | null = null;
   onUnit: ((id: string) => void) | null = null;
@@ -152,8 +159,10 @@ export class GroundScene {
       this.blink?.(dt * this.speed);
       this.ring.rotation.y += dt * 0.8;
       this.controls.update(dt);
+      this.clearBars(dt);
       this.composer.render();
       this.labels.render(scene, camera);
+      this.spreadTags(dt);
       this.onFrame?.();
     };
     loop();
@@ -163,8 +172,14 @@ export class GroundScene {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h); this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.labels.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    this.camera.setViewOffset(w, h, 0, this.rise, w, h);
+  }
+  /** Over a soldier's shoulder, move the picture up so that the middle of it is the middle of what the bars leave clear. */
+  private clearBars(dt: number) {
+    const w = this.host.clientWidth, h = this.host.clientHeight, to = this.home ? Math.max(0, this.bars.bottom - this.bars.top) / 2 : 0;
+    if (!w || !h || Math.abs(to - this.rise) < 0.01) return;
+    this.rise = Math.abs(to - this.rise) < 0.3 ? to : to + (this.rise - to) * Math.exp(-dt * 9);
+    this.camera.setViewOffset(w, h, 0, this.rise, w, h);
   }
   tween(ms: number, f: (t: number) => void = () => {}): Promise<void> {
     return new Promise((done) => {
@@ -183,6 +198,15 @@ export class GroundScene {
   private tap(e: PointerEvent) {
     const r = this.renderer.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, mouse = e.pointerType === 'mouse';
     let best: string | null = null, near = mouse ? 24 : 30;
+    // A plate with a chance to hit on it stands for its soldier; the nearest, where two are close.
+    let off = Infinity;
+    for (const [id, v] of this.views) {
+      const el = v.tag.element;
+      if (!this.choices.has(id) || !el.dataset.odds || !v.tag.visible || el.style.visibility) continue;
+      const b = el.getBoundingClientRect(), pad = mouse ? 2 : 12, dx = Math.max(b.left - e.clientX, e.clientX - b.right, 0), dy = Math.max(b.top - e.clientY, e.clientY - b.bottom, 0), d = Math.hypot(dx, dy);
+      if (d <= pad && d < off) { off = d; best = id; }
+    }
+    if (best) return this.onUnit?.(best);
     for (const [id, v] of this.views) if (v.shown && this.choices.has(id)) for (const up of [0.3, 0.9, 1.5]) {
       const p = v.at.clone().setY(up).project(this.camera), d = Math.hypot((p.x + 1) / 2 * r.width - x, (1 - p.y) / 2 * r.height - y);
       if (d < near) { near = d; best = id; }
@@ -229,7 +253,7 @@ export class GroundScene {
       let v = this.views.get(u.id);
       if (!v) {
         const el = document.createElement('div'), tag = new CSS2DObject(el), man = Trooper.make(u.cls, u.side, woman(u)), face = u.side === 'p1' ? Math.PI : 0;
-        v = { u, at: place(this.map, u), face, man, tag, moving: false, shown: false, yaw: face, spin: 0, off: new THREE.Vector3(), pace: new THREE.Vector3(), want: new THREE.Vector3(), cover: [0, 0, 0, 0], hides: -1, aimAt: null, aimFor: 0, deed: 0, busy: false, pins: null, load: null };
+        v = { u, at: place(this.map, u), face, man, tag, moving: false, shown: false, yaw: face, spin: 0, off: new THREE.Vector3(), pace: new THREE.Vector3(), want: new THREE.Vector3(), cover: [0, 0, 0, 0], hides: -1, aimAt: null, aimFor: 0, deed: 0, busy: false, pins: null, load: null, up: 0 };
         this.views.set(u.id, v);
         this.scene.add(man, tag);
       }
@@ -367,6 +391,22 @@ export class GroundScene {
       v.tag.element.style.visibility = p && Math.hypot(Math.max(0, Math.abs(p.x - c.x) - half), p.y - c.y) < r + 6 ? 'hidden' : '';
     }
   }
+  /** Keep name plates off each other: the one aimed at stays by its soldier, then the nearest. */
+  private spreadTags(dt: number) {
+    const w = this.host.clientWidth, h = this.host.clientHeight, list: { v: View; far: number; p: Plate }[] = [];
+    for (const v of this.views.values()) {
+      const el = v.tag.element;
+      if (!v.tag.visible || el.style.display === 'none' || !el.offsetWidth || getComputedStyle(el).visibility === 'hidden') { v.up = 0; continue; }
+      const q = v.tag.position.clone().project(this.camera);
+      list.push({ v, far: 'on' in el.dataset ? -1 : this.camera.position.distanceTo(v.tag.position), p: { x: (q.x + 1) / 2 * w, y: (1 - q.y) / 2 * h, w: el.offsetWidth, h: el.offsetHeight } });
+    }
+    list.sort((a, b) => a.far - b.far);
+    spread(list.map((x) => x.p)).forEach((up, i) => {
+      const { v } = list[i];
+      v.up = Math.abs(up - v.up) < 0.5 ? up : up + (v.up - up) * Math.exp(-dt * 14);
+      v.tag.element.style.translate = v.up ? `0 ${-v.up.toFixed(1)}px` : '';
+    });
+  }
   /** Called after every frame is drawn, for things on the page that follow a soldier. */
   onFrame: (() => void) | null = null;
   picked: string | null = null;
@@ -428,7 +468,7 @@ export class GroundScene {
     for (const [x, z, w, h] of [[0, n / 2, n, k], [0, -n / 2, n, k], [n / 2, 0, k, n], [-n / 2, 0, k, n]]) { const e = this.flat(new THREE.PlaneGeometry(w, h), c, 1); e.position.copy(p).add(new THREE.Vector3(x, 0, z)).setY(0.11); g.add(e); }
     return g;
   }
-  showStrike(at: Tile | null, ok = true) { this.wipe(this.plan); if (at) this.plan.add(this.square(at, ok ? 0xff5a3a : 0x8a94a8, 0.28)); }
+  showStrike(at: Tile | null, ok = true) { this.clearPlan(); if (at) this.plan.add(this.square(at, ok ? 0xff5a3a : 0x8a94a8, 0.28)); }
   /** Keep the places already marked in view until the fighters come. */
   marked(all: Tile[]) {
     this.wipe(this.marks);
@@ -613,7 +653,7 @@ export class GroundScene {
   }
   /** The way to a tile and the actions it takes, with a shield on each side of it that has cover (east, west, north, south). */
   showPath(path: Tile[] | null, cover: number[] = [], used = 1, danger = false) {
-    this.wipe(this.plan);
+    this.clearPlan();
     if (!path) return;
     const end = path.at(-1)!, at = place(this.map, end), color = STEPS[used - 1];
     if (path.length > 1) { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path.map((p) => place(this.map, p, 0.14)), false, 'catmullrom', 0.15), path.length * 5, 0.06, 5), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false })); m.renderOrder = 3; this.plan.add(m); }
@@ -626,18 +666,22 @@ export class GroundScene {
       const o = new CSS2DObject(el); o.position.copy(at).add(new THREE.Vector3(dx * T * 0.5, 0.75, dz * T * 0.5)); this.plan.add(o);
     });
   }
-  /** Over each enemy, the chance to hit them from the tile being considered. Goes with the path. */
-  showChances(list: { id: string; html: string; cls: string }[]) {
-    for (const { id, html, cls } of list) {
-      const v = this.views.get(id);
-      if (!v?.shown) continue;
-      const el = document.createElement('div'); el.className = `xhit ${cls}`; el.innerHTML = html;
-      const o = new CSS2DObject(el); o.position.copy(v.at).setY(2.35); o.center.set(0.5, 1.75); this.plan.add(o);
+  /** On each enemy's plate, the chance to hit them. Goes with whatever else is planned. `on` is the one aimed at. */
+  showChances(list: { id: string; text: string; grade: string; on?: boolean }[]) {
+    for (const { id, text, grade, on } of list) {
+      const d = this.views.get(id)?.tag.element.dataset;
+      if (!d) continue;
+      d.odds = text; d.grade = grade;
+      if (on) d.on = '';
     }
+  }
+  private clearPlan() {
+    this.wipe(this.plan);
+    for (const v of this.views.values()) { const d = v.tag.element.dataset; delete d.odds; delete d.grade; delete d.on; }
   }
   /** Where an explosion would reach. */
   showBlast(at: Tile | null, radius = 0, ok = true) {
-    this.wipe(this.plan);
+    this.clearPlan();
     if (!at) return;
     const c = ok ? 0xff7a3a : 0x8a94a8, p = place(this.map, at), fill = this.flat(new THREE.CircleGeometry((radius + 0.35) * T, 48), c, 0.28), ring = this.flat(new THREE.RingGeometry((radius + 0.28) * T, (radius + 0.35) * T, 48), c, 1);
     fill.position.copy(p).setY(0.1); ring.position.copy(p).setY(0.11); this.plan.add(fill, ring);
