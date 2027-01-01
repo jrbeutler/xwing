@@ -5,7 +5,8 @@ What comes next is in `docs/WAR_PLAN.md`.
 
 - `apps/web/src/war/rules.ts`: all the rules, pure functions on a `War`. Numbers to tune are here.
 - `apps/web/src/war/soldiers.ts`: the soldiers, who goes by default, and what a mission does to them.
-- `apps/web/src/war/warUi.ts`: runs the war's places and gives the orders; also the bridge's panel and the end of the war.
+- `apps/web/src/war/warUi.ts`: runs the war's places and gives the orders.
+- `apps/web/src/war/bridgeUi.ts`, `bridge.css`: the bridge's controls, and the end of the war. `briefing.ts`: what each person there says.
 - `apps/web/src/war/mapUi.ts`, `map.css`: the map's controls.
 - `apps/web/src/war/advice.ts`: the best order for each leader this turn.
 - `apps/web/src/war/shipyard.ts`, `dock.ts`: Forces, Ships. The controls, and the 3D dock behind them.
@@ -18,8 +19,11 @@ What comes next is in `docs/WAR_PLAN.md`.
   It runs along the top, or the bottom of a phone. The campaign's command ship uses it too (Missions, Hangar, Pilots, Med bay).
 - The war's places are Bridge, Map and Forces, switched by `goTo` in `warUi.ts`. Forces is everything you own, under four tabs (`showSub`):
   Ships (`shipyard` in the code), Fighters (`hangar`), Crew and Med bay. It reopens on the tab last used. A war opens on the bridge; a battle returns to the map.
-- `war/bridge.ts` is the room round the map's hologram, in the map's own scene, so bridge to map is one camera move (`WarMap.look`).
-- `war/attention.ts`: what needs the player and which place deals with it. The bridge lists it and the bar counts it.
+- **Bridge**: the room fills the screen, round the map's hologram and in the map's own scene, so bridge to map is one camera move (`WarMap.look`). Five people stand
+  in it: Admiral (fleets), Ace (fighters, pilots), General (soldiers), Engineer (ships) and Medic. A tag over each head counts what they have for you. Tap one and the camera
+  goes to them: what they say, a button that opens it, and the rest of their list; a flick brings the next. The first thing to do is always on a button under the room.
+  The table opens the map, the window shows your fleets, and the log is on a console. The lights pulse red while raiders are attacking.
+- `war/attention.ts`: what needs the player, which place deals with it and who reports it. The bar counts it. `briefing.ts` joins it to `advice.ts`, by person.
 - **Map**: the hologram fills the screen, upright on a tall one (home at the bottom, the front at the top). `WarMap.clear` tells it what the controls cover,
   and it centres on the rest. Three levels, each one tap in and × (or empty space) out: every world, with a button for each leader's best order; one world
   (`focus`), with its three steps and a card for each thing to do; one order, with what winning and losing bring, who goes, and a start button.

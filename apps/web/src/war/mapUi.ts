@@ -53,6 +53,9 @@ const ORDER: Record<Exclude<Sheet, 'fleet' | 'defend'>, { title: string; card: s
   raid: { title: 'Raid the reactor', card: 'Fewer fighters will defend its skies. Soldiers may be lost.', win: 'Its air defenses have fewer fighters.', lose: 'Its alert rises. The same if a soldier is left behind.', pick: 'Choose soldiers' },
 };
 
+/** What the button that opens an order says. */
+export const orderLabel = (kind: OrderKind) => (kind === 'move' ? 'Show the move' : ORDER[kind].pick);
+
 const act = (a: string, label: string, cls = '', off = false) => `<button class="${cls}" data-act="${a}" ${off ? 'disabled' : ''}>${label}</button>`;
 const card = (o: { icon?: string; tag?: string; title: string; text: string; foot: string; cls?: string }) =>
   `<li class="sy-card ${o.cls ?? ''}">${o.icon || o.tag ? `<div class="mp-kind">${o.icon ?? ''}<span>${o.tag ?? ''}</span></div>` : ''}<b>${o.title}</b>${o.text}${o.foot}</li>`;

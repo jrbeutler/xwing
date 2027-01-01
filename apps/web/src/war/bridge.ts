@@ -1,7 +1,11 @@
 // The bridge of the Long Watch, built round the war map's hologram so that opening the map is one camera move toward
-// the table. It is drawn at the map's scale: the table is about 5 m across, so a metre is `M` map units.
+// the table. Five people stand in it, each with a job (briefing.ts): look at one and they turn and talk. It is drawn at the map's scale: the table is about 5 m across, so a metre is `M` map units.
 import * as THREE from 'three';
-import { loadCrew, spawnCrew, type CrewClip, type CrewId, type CrewMember } from '../crewAsset';
+import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { loadCrew, spawnCrew, type CrewId, type CrewMember } from '../crewAsset';
+import { loadSoldiers, Trooper } from '../ground/trooper';
+import type { Voice } from './attention';
+import { neatPilot, wholeMedic } from './crewTrim';
 import { buildShip } from '../visuals';
 
 const M = 330;
@@ -9,6 +13,16 @@ const M = 330;
 const TOP = -60, DECK = TOP - M * 0.95;
 const BACK = -M * 8, HALF = M * 8.5, CEIL = DECK + M * 4.6;
 const TEAM = 0x57c7ff;
+/** What the camera looks at: the whole room, someone, the fleet through the window, or the log on a console. */
+export type BridgeView = 'all' | 'window' | 'log' | Voice;
+/** Where each stands (metres from the table's middle), and which way: 0 is toward the camera. The Admiral has the window behind them. */
+type Posts = Record<Voice, [x: number, z: number, face: number]>;
+const WIDE: Posts = { engineer: [-3.95, -0.7, 0.5], ace: [-1.5, 3.25, 0.2], admiral: [0, -3.5, 0], general: [1.5, 3.25, -0.2], medic: [3.95, -0.7, -0.5] };
+/** Closer together, for a narrow picture. */
+const NARROW: Posts = { engineer: [-2.3, -2.4, 0.4], ace: [-1.25, 3.25, 0.15], admiral: [0, -3.5, 0], general: [1.25, 3.25, -0.15], medic: [2.3, -2.4, -0.4] };
+/** A tag over someone's head. */
+export interface Tag { who: Voice; html: string; label: string; cls: string }
+interface Person { g: THREE.Group; man: CrewMember | Trooper; face: number; tag: CSS2DObject; el: HTMLButtonElement }
 /** The planet outside, by system: day side, and the glow round its rim. */
 const SKIES: Record<string, [number, number]> = { haven: [0x3f7fb0, 0x5fb0ff], relay: [0x7d8aa0, 0xa9c4ff], depot: [0x9a7350, 0xffc488], gate: [0x6a5aa0, 0xb09aff], blackreef: [0x7a3a30, 0xff7a5a] };
 
@@ -30,12 +44,25 @@ function display(kind: number) {
 
 export class Bridge {
   readonly group = new THREE.Group();
-  private people: CrewMember[] = [];
+  private people = new Map<Voice, Person>();
+  private extras: CrewMember[] = [];
+  private tags: Tag[] = [];
+  private looking: BridgeView = 'all';
+  private posts = WIDE;
+  /** 0 for a narrow picture, 1 for a wide one. */
+  private spread = 1;
+  /** The warm light from behind the camera, turned up on a face. */
+  private key = new THREE.DirectionalLight(0xffe2c0, 1.9);
+  private lit = 1;
+  /** Raiders are attacking: the lights turn red. */
+  private red = false;
+  /** Someone's tag was pressed. */
+  onPerson: (who: Voice) => void = () => {};
   private outside = new THREE.Group();
   private planet: THREE.ShaderMaterial;
   private lights: { l: THREE.Light; full: number }[] = [];
   /** Unlit strips and screens, which have to be dimmed by hand. */
-  private glows: { m: THREE.MeshBasicMaterial; full: THREE.Color }[] = [];
+  private glows: { m: THREE.MeshBasicMaterial; full: THREE.Color; /** A light, not a screen. */ lamp: boolean }[] = [];
   private wanted = false;
   private seen = '';
   private level = -1;
@@ -96,7 +123,7 @@ export class Bridge {
     lamp(new THREE.HemisphereLight(0x9cc4ea, 0x1a2634, 2.2));
     lamp(new THREE.PointLight(0x6fcaff, 900, M * 11, 1), 0, 1.9, 0);
     lamp(new THREE.DirectionalLight(0x9cc8ff, 0.9), 2, 6, -9);
-    lamp(new THREE.DirectionalLight(0xffe2c0, 1.5), -4, 5, 9);
+    lamp(this.key, -4, 5, 9);
 
     // Outside: stars, the planet of the system the fleet is at, and the fleet's own ships.
     const n = 900, p = new Float32Array(n * 3);
@@ -126,7 +153,7 @@ export class Bridge {
 
   private glow(color: number, k: number, map: THREE.Texture | null = null) {
     const full = new THREE.Color(color).multiplyScalar(k), m = new THREE.MeshBasicMaterial({ color: full.clone(), map });
-    this.glows.push({ m, full });
+    this.glows.push({ m, full, lamp: !map });
     return m;
   }
 
@@ -153,22 +180,85 @@ export class Bridge {
   private board() {
     if (this.wanted) return;
     this.wanted = true;
-    void loadCrew().then(() => {
-      // Two officers across the table, one beside it, and two at the stations by the window.
-      const posts: [CrewId, number, number, number, CrewClip, number][] = [
-        ['pilot_m', -3.35, -0.9, Math.PI / 2 - 0.2, 'talk', 0x35536e], ['deck_a', -2.9, -2.1, Math.PI / 3, 'idle', 0x3b4656],
-        ['medic', 3.4, -1.1, -Math.PI / 2 + 0.25, 'idle', 0xc8d0d8], ['deck_b', 3.4, -5.1, Math.PI, 'idle', 0x3b4656], ['pilot_f', -6, -5.1, Math.PI, 'idle', 0x35536e],
-      ];
-      for (const [id, x, z, face, clip, tint] of posts) {
-        const c = spawnCrew(id, { clip, tint });
-        if (!c) continue;
-        const near = Math.hypot(x, z) < 4.1;
-        c.scale.setScalar(M); c.position.set(x * M, DECK + (near ? 0.12 * M : 0), z * M); c.rotation.y = face;
-        this.people.push(c);
-        this.group.add(c);
+    void Promise.allSettled([loadCrew(), loadSoldiers()]).then(() => {
+      const bodies: Record<Voice, CrewMember | Trooper | null> = {
+        admiral: spawnCrew('pilot_m', { tint: 0x26364f }), ace: spawnCrew('pilot_f', { tint: 0xb5552a }), general: Trooper.make('assault', 'p1'),
+        engineer: spawnCrew('deck_a', { tint: 0x8a6a2c }), medic: spawnCrew('medic', { tint: 0x8d959d }),
+      };
+      for (const who of Object.keys(WIDE) as Voice[]) {
+        const man = bodies[who], [x, z, face] = this.posts[who];
+        if (!man) continue;
+        if (who === 'medic') wholeMedic(man as CrewMember, 0x8d959d); else if (who === 'admiral' || who === 'ace') neatPilot(man as CrewMember);
+        const g = new THREE.Group(), el = document.createElement('button'), tag = new CSS2DObject(el);
+        el.onclick = () => this.onPerson(who);
+        g.scale.setScalar(M); g.position.set(x * M, DECK + 0.12 * M, z * M); g.rotation.y = face;
+        tag.position.set(0, 1.95, 0); tag.center.set(0.5, 1);
+        g.add(man, tag); this.group.add(g);
+        this.people.set(who, { g, man, face, tag, el });
       }
-      for (const c of this.people) c.update(Math.random() * 2);
+      // Two more at the stations by the window, with their backs to the room.
+      for (const [id, x] of [['deck_b', 3.4], ['deck_b', -6]] as [CrewId, number][]) {
+        const c = spawnCrew(id, { tint: 0x3b4656 });
+        if (!c) continue;
+        c.scale.setScalar(M); c.position.set(x * M, DECK, -5.1 * M); c.rotation.y = Math.PI;
+        this.extras.push(c); this.group.add(c);
+      }
+      for (const c of [...this.extras, ...[...this.people.values()].map((p) => p.man)]) c.update(Math.random() * 2);
+      // Past the blend into their first pose: with reduced motion nothing moves them on.
+      for (const { man } of this.people.values()) for (let i = 0; i < 30; i++) man.update(0.05);
+      this.tag(this.tags);
     }, (e) => console.warn('the bridge crew failed to load', e));
+  }
+
+  /** What floats over each head. */
+  tag(tags: Tag[]) {
+    this.tags = tags;
+    for (const [who, p] of this.people) p.tag.visible = tags.some((t) => t.who === who);
+    for (const t of tags) { const p = this.people.get(t.who); if (!p) continue; p.el.className = `br-tag ${t.cls}`; p.el.innerHTML = t.html; p.el.setAttribute('aria-label', t.label); }
+  }
+  /** Stand closer together or further apart, for a picture this wide for its height. */
+  gather(aspect: number) {
+    const k = THREE.MathUtils.clamp((aspect - 0.55) / 1.05, 0, 1);
+    if (Math.abs(k - this.spread) < 0.02) return;
+    this.spread = k;
+    const posts = this.posts = Object.fromEntries((Object.keys(WIDE) as Voice[]).map((who) => [who, NARROW[who].map((n, i) => THREE.MathUtils.lerp(n, WIDE[who][i], k))])) as Posts;
+    for (const [who, p] of this.people) { const [x, z, face] = posts[who]; p.g.position.set(x * M, p.g.position.y, z * M); p.face = face; }
+  }
+  alert(on: boolean) { this.red = on; }
+
+  /** Look at something: whoever it is turns and talks. */
+  look(v: BridgeView) {
+    if (v === this.looking) return;
+    this.looking = v;
+    for (const [who, { man }] of this.people) {
+      if (man instanceof Trooper) { if (who === v && !this.calm) man.act('signal'); } else man.play(who === v ? 'talk' : 'idle', 0.4);
+    }
+  }
+  /** What is under a point of the picture (-1 to 1 each way): a person, by how near their middle is, or the window. */
+  under(x: number, y: number, camera: THREE.PerspectiveCamera): Voice | 'window' | null {
+    const v = new THREE.Vector3(), from = new THREE.Vector3(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(x, y), camera);
+    let best: { who: Voice; d: number } | null = null;
+    for (const [who, { g }] of this.people) {
+      // How far the line of sight passes from the line up the middle of them, in metres.
+      const d = Math.sqrt(ray.ray.distanceSqToSegment(v.copy(g.position).setY(g.position.y + 0.3 * M), from.copy(g.position).setY(g.position.y + 1.6 * M))) / M;
+      if (d < 0.42 && (!best || g.position.distanceTo(camera.position) < this.people.get(best.who)!.g.position.distanceTo(camera.position))) best = { who, d };
+    }
+    if (best) return best.who;
+    const k = (-8 * M - ray.ray.origin.z) / ray.ray.direction.z, high = ray.ray.origin.y + ray.ray.direction.y * k;
+    return k > 0 && high > DECK + M && high < DECK + 4 * M ? 'window' : null;
+  }
+
+  /** Where to stand to see it, for a picture whose free part is `wide` by `high` (tangents of half its angles). */
+  stand(v: BridgeView, wide: number, high: number): { pos: THREE.Vector3; at: THREE.Vector3 } {
+    const m = (x: number, y: number, z: number) => new THREE.Vector3(x * M, DECK + y * M, z * M);
+    // All of it: far enough back for the two nearest and their names, and high enough for the heads behind to clear them.
+    if (v === 'all') { const near = this.posts.general, d = near[1] + Math.max(4.9, (near[0] + 0.6) / wide); return { pos: m(0, 3.3 - this.spread * 0.3, d), at: m(0, 1.15 + this.spread * 0.1, -1.5) }; }
+    if (v === 'window') return { pos: m(0, 1.9, -6.7), at: m(3.5, 2.9, -15) };
+    if (v === 'log') return { pos: m(-3.5, 1.75, -3.4 + Math.max(0, 0.45 / wide - 1)), at: m(-3.3, 1.35, -6.4) };
+    // Head to hips, from a little to one side.
+    const [x, z, face] = this.posts[v], d = THREE.MathUtils.clamp(Math.max(0.52 / high, 0.5 / wide), 1.3, 2.9), a = face + (x < 0 ? 0.25 : x > 0 ? -0.25 : 0.12);
+    return { pos: m(x + Math.sin(a) * d, 1.72, z + Math.cos(a) * d), at: m(x, 1.42, z) };
   }
 
   /** The house lights: 1 on the bridge, 0 once the camera is at the map (nothing is drawn then). */
@@ -178,13 +268,29 @@ export class Bridge {
     this.group.visible = k > 0.01;
     if (k > 0.01) this.board();
     for (const { l, full } of this.lights) l.intensity = full * k;
-    for (const { m, full } of this.glows) m.color.copy(full).multiplyScalar(k);
+    this.glowing(0);
     this.outside.visible = k > 0.35;
   }
+  private static RED = new THREE.Color(1.1, 0.12, 0.1);
+  /** The strips and screens. In an alert the strips pulse red. */
+  private glowing(t: number) {
+    const beat = this.calm ? 0.8 : 0.55 + 0.45 * Math.sin(t * 3.2);
+    for (const { m, full, lamp } of this.glows) { if (this.red && lamp) m.color.copy(Bridge.RED).multiplyScalar(this.level * beat); else m.color.copy(full).multiplyScalar(this.level); }
+  }
 
-  update(dt: number, t: number) {
-    if (!this.group.visible || this.calm) return;
-    for (const c of this.people) c.update(dt);
+  update(dt: number, t: number, camera: THREE.Vector3) {
+    if (!this.group.visible) return;
+    this.glowing(t);
+    this.lit += ((this.looking === 'medic' ? 1.15 : this.people.has(this.looking as Voice) ? 2.1 : 1) - this.lit) * (this.calm ? 1 : 1 - Math.exp(-dt * 4));
+    this.key.intensity = 1.9 * this.level * this.lit;
+    for (const [who, p] of this.people) {
+      // Whoever is looked at faces the camera.
+      const to = who === this.looking ? Math.atan2(camera.x - p.g.position.x, camera.z - p.g.position.z) : p.face;
+      p.g.rotation.y += THREE.MathUtils.clamp(to - p.g.rotation.y, -1, 1) * (this.calm ? 1 : 1 - Math.exp(-dt * 4));
+      if (!this.calm) p.man.update(dt);
+    }
+    if (this.calm) return;
+    for (const c of this.extras) c.update(dt);
     this.ships.children.forEach((s, i) => { s.position.y += Math.sin(t * 0.4 + i * 2) * 0.12; });
   }
 }

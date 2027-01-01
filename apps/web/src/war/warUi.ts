@@ -14,7 +14,10 @@ import { openMed } from './med';
 import { openShipyard } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import { advise } from './advice';
-import { fleetCard, fleetTag, leaderIcon, mapPage, type Sheet } from './mapUi';
+import { bridgePage, tagsOf } from './bridgeUi';
+import type { BridgeView } from './bridge';
+import { briefs, VOICES, type Item } from './briefing';
+import { fleetTag, leaderIcon, mapPage, type Sheet } from './mapUi';
 import * as W from './rules';
 import type { Crew, FleetFight, FleetReport, GroundFight, GroundKind, MissionKind, MissionResult, Plan, SystemId, War } from './rules';
 
@@ -91,7 +94,11 @@ export function openWar(nav: WarNav, start: WarPlace) {
   let inside = !!war.attack, sheet: Sheet | null = null, fleet = 0, plan: Plan | null = null;
   const map = warMap();
   map.onPick = (id) => { if (war!.attack || war!.result || (!id && !inside)) return; if (id) return look(id as SystemId); back(); };
-  map.onTable = () => goTo('map');
+  /** What is looked at on the bridge. */
+  let spot: BridgeView = 'all';
+  const face = (v: BridgeView) => { spot = v; draw(); };
+  map.onBridge = (what) => { if (war!.result) return; if (spot === 'all') { if (what === 'map') goTo('map'); else face(what); } else if (VOICES.includes(what as never) && what !== spot) face(what as BridgeView); else if (what === 'map') face('all'); };
+  map.onFlick = (way) => { const i = VOICES.indexOf(spot as never); if (i >= 0) face(VOICES[(i + way + VOICES.length) % VOICES.length]); };
 
   /** The bar, brought up to date with the war. */
   const bar = () => {
@@ -131,7 +138,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   function goTo(to: WarPlace) {
     if (to === place || root.classList.contains('war-busy')) return;
     const from = place;
-    place = to;
+    place = to; spot = 'all';
     if (atTable(from) && atTable(to)) { if (to !== 'map') { plan = null; sheet = null; inside = false; } map.look(view(to), true); draw(); }
     else { bar(); travel(() => { if (!gone) { leave(); enter(); } }); }
   }
@@ -145,7 +152,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   /** Apply a change here, or after a battle (which closes this screen and opens it again). */
   const here = (next: War) => { commit(next); draw(); };
   /** Rearranging fleets: nothing happens in the war, so the panel stays where it was. */
-  const arrange = (next: War) => { seen = war!.log.length; keep(next); draw(true); };
+  const arrange = (next: War) => { seen = war!.log.length; keep(next); draw(); };
   const after = (next: War) => { commit(next); openWar(nav, 'map'); };
   /** The AI plays both sides; the browser gets a moment to show that it's working. */
   const auto = (work: () => War) => {
@@ -198,38 +205,28 @@ export function openWar(nav: WarNav, start: WarPlace) {
     };
   };
 
-  const btn = (act: string, label: string, main = false, off = false) => `<button class="${main ? 'go' : 'opt mini'}" data-act="${act}" ${off ? 'disabled' : ''}>${label}</button>`;
-
-  const line = (l: War['log'][number], text = l.text) => `<li class="${l.good === undefined ? '' : l.good ? 'good' : 'bad'}">${text}</li>`;
-  const endPanel = (w: War) => `<h2 class="war-end ${w.result}">${w.result === 'won' ? 'War won' : 'War lost'}</h2><p class="lead">${W.LEVELS[w.level].name}</p><p>${w.why}</p>${btn('new', 'Start a new war', true)}`;
-  /** The bridge: the war at a glance, and what needs doing, each a way to the place that does it. */
-  const bridgePanel = (w: War) => {
-    const todo = attention(w);
-    return `<h2>${w.turn === 1 && !w.log.length ? 'Welcome aboard' : `Turn ${w.turn}`}</h2>
-      <p class="lead">Take <b>Blackreef</b> before the Tyrant arrives at the end of turn ${W.LAST_TURN}. Don't lose <b>Haven</b>.</p>
-      <p class="hint">Difficulty: ${W.LEVELS[w.level].name}. To change it, start a new war from the ☰ menu.</p>
-      ${btn('go-map', 'Open the star map', true)}
-      <h3>Needs your attention</h3>
-      ${todo.length ? `<ul class="war-todo">${todo.map((n, i) => `<li><button class="${n.kind}" data-act="todo-${i}"><span>${n.text}</span><small>${PLACE_NAME[n.place]} ›</small></button></li>`).join('')}</ul>` : '<p class="ix-empty">Nothing waiting. The next move is yours.</p>'}
-      ${w.fleets.map((f) => `<h3>${fleetTag(w, f.id)} <small>at ${W.SYSTEMS[f.at].name}</small></h3>${fleetCard(w, f)}`).join('')}
-      ${w.log.length ? `<h3>War log</h3><ul class="war-log">${[...w.log].reverse().map((l) => line(l, `<small>Turn ${l.turn}</small> ${l.text}`)).join('')}</ul>` : ''}`;
+  /** Off the bridge to the thing itself: a place, a world, or an order there. */
+  const see = (x: Item) => {
+    if (x.at) { picked = x.at; inside = true; sheet = null; plan = null; }
+    if (x.order?.kind === 'move') fleet = x.order.fleet!;
+    else if (x.order) { sheet = x.order.kind!; plan = sheet === 'attack' ? W.fullPlan(war!, picked) : null; }
+    goTo(x.place);
   };
 
-  function draw(stay = false) {
-    const w = war!, onMap = place === 'map' && !w.result, scroll = root.querySelector('.war-side')?.scrollTop ?? 0;
-    const was = root.querySelector<HTMLElement>('.mp-ui'), key = `${inside && picked}/${sheet}/${fleet}`, same = was?.dataset.open === key, along = was?.querySelector('.sy-cards')?.scrollLeft ?? 0, down = Array.from(was?.querySelectorAll('.mp-scroll') ?? [], (x) => x.scrollTop);
+  function draw() {
+    const w = war!, onMap = place === 'map' && !w.result;
+    const was = root.querySelector<HTMLElement>('.mp-ui'), key = onMap ? `${inside && picked}/${sheet}/${fleet}` : `bridge/${w.result ? 'end' : spot}`, same = was?.dataset.open === key, along = was?.querySelector('.sy-cards')?.scrollLeft ?? 0, down = Array.from(was?.querySelectorAll('.mp-scroll') ?? [], (x) => x.scrollTop);
     root.classList.toggle('on-map', onMap);
     root.innerHTML = `<div class="war-stage"></div>${onMap ? mapPage({ w, advice: advise(w), at: inside ? picked : null, sheet, fleet, plan, crew: (kind) => crewOf(w, kind), squad: squadOf(w), news: w.log.slice(seen) })
-      : `<header class="ix-head"><div><h1>The Long Watch</h1><p>Bridge</p></div></header><aside class="ix-panel war-side">${w.result ? endPanel(w) : bridgePanel(w)}</aside>`}`;
+      : bridgePage(w, spot)}`;
     root.querySelector('.war-stage')!.append(map.el);
-    const ui = root.querySelector<HTMLElement>('.mp-ui'), side = root.querySelector<HTMLElement>('.war-side');
-    if (ui) {
+    const ui = root.querySelector<HTMLElement>('.mp-ui'); if (ui) {
       ui.dataset.open = key;
       if (same) { ui.querySelector('.sy-cards')?.scrollTo({ left: along }); ui.querySelectorAll('.mp-scroll').forEach((x, i) => { x.scrollTop = down[i] ?? 0; }); } else ui.querySelector('.sy-under')!.classList.add('fresh');
     }
-    if (side) side.scrollTop = stay ? scroll : 0;
     measure();
     map.focus(onMap && inside ? picked : null);
+    if (!onMap) map.stand(w.result ? 'all' : spot, w.result ? [] : tagsOf(briefs(w)), !!w.attack);
     map.show(mapView(w));
     root.querySelectorAll<HTMLSelectElement>('[data-lead]').forEach((b) => {
       b.onchange = () => {
@@ -247,25 +244,25 @@ export function openWar(nav: WarNav, start: WarPlace) {
 
   /** Tell the hologram what the controls cover. */
   const measure = () => {
-    const ui = root.querySelector<HTMLElement>('.mp-ui'), side = root.querySelector<HTMLElement>('.war-side');
+    const ui = root.querySelector<HTMLElement>('.mp-ui');
     const under = ui?.querySelector<HTMLElement>('.sy-under');
     // On a short, wide screen the orders stand beside the map.
     if (under && under.offsetWidth < ui!.clientWidth * 0.6) return map.clear({ top: 0, bottom: 0, right: under.offsetWidth });
     if (ui) return map.clear({ top: ui.querySelector('.mp-news') ? 50 : ui.querySelector<HTMLElement>('.sy-top')!.offsetHeight, bottom: ui.querySelector<HTMLElement>('.sy-under')!.offsetHeight, right: 0 });
-    if (!side) return;
-    const beside = side.offsetWidth < root.clientWidth - 40;
-    map.clear({ top: 0, bottom: beside ? 0 : side.offsetHeight, right: beside ? side.offsetWidth : 0 });
   };
   const sized = new ResizeObserver(() => measure());
   sized.observe(root);
-  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && root.isConnected && place === 'map' && inside && !war!.attack && !document.querySelector('dialog[open], #war-level, .overlay')) back(); };
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && root.isConnected && !document.querySelector('dialog[open], #war-level, .overlay')) { if (place === 'bridge' && spot !== 'all') face('all'); else if (place === 'map' && inside && !war!.attack) back(); } };
   addEventListener('keydown', key);
 
   async function act(a: string) {
     if (root.classList.contains('war-busy')) return;
     const w = war!, id = picked;
     if (a === 'go-map') goTo('map');
-    else if (a.startsWith('todo-')) { const n = attention(w)[Number(a.slice(5))]; if (n?.at) { picked = n.at; inside = true; sheet = null; plan = null; } if (n) goTo(n.place); }
+    else if (a.startsWith('item-')) { const [, who, i] = a.split('-'), x = briefs(w).find((b) => b.who === who)?.items[Number(i)]; if (x) see(x); }
+    else if (a.startsWith('face-')) face(a.slice(5) as BridgeView);
+    else if (a === 'next' || a === 'prev') map.onFlick(a === 'next' ? 1 : -1);
+    else if (a === 'room') face('all');
     else if (a.startsWith('advice-')) {
       const x = advise(w).find((y) => y.leader === a.slice(7));
       if (x?.at) { if (x.kind === 'move') { fleet = x.fleet!; look(x.at); } else look(x.at, x.kind!); }
@@ -279,7 +276,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
     else if (a === 'new' || a === 'new-ask') {
       const level = await pickLevel(!w.result);
       if (!level) return;
-      war = W.newWar(seed(), level); seen = 0; crews = {}; squad = null; plan = null; sheet = null; inside = false; picked = 'haven'; save(war); leave(); place = 'bridge'; enter();
+      war = W.newWar(seed(), level); seen = 0; crews = {}; squad = null; plan = null; sheet = null; inside = false; picked = 'haven'; save(war); leave(); place = 'bridge'; spot = 'all'; enter();
     }
     else if (a === 'fight' || a === 'fight-auto') fight(id, a === 'fight');
     else if (a.startsWith('fly-') || a.startsWith('auto-')) { const [how, kind] = a.split('-'); fly(w.attack ?? id, kind as MissionKind, how === 'fly'); }
@@ -298,7 +295,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
       draw();
     }
     else if (a.startsWith('ground-') || a.startsWith('gauto-')) { const [how, kind] = a.split('-'); assault(id, kind as GroundKind, how === 'ground'); }
-    else if (a.startsWith('squad-')) { const x = a.slice(6), now = squadOf(w); if (now.length > 1 || !now.includes(x)) squad = now.includes(x) ? now.filter((y) => y !== x) : [...now, x]; draw(true); }
+    else if (a.startsWith('squad-')) { const x = a.slice(6), now = squadOf(w); if (now.length > 1 || !now.includes(x)) squad = now.includes(x) ? now.filter((y) => y !== x) : [...now, x]; draw(); }
     else if (a.startsWith('move-')) { const [, f, to] = a.split('-'); here(W.move(w, Number(f), to as SystemId)); }
     else if (a.startsWith('send-')) { const [, what, f, i, to] = a.split('-'); arrange(W.transfer(w, what as 'ships' | 'squadrons', { fleet: Number(f), i: Number(i) }, to === 'new' ? 'new' : Number(to))); }
     else if (a.startsWith('merge-')) { const [, from, to] = a.split('-'); arrange(W.merge(w, Number(from), Number(to))); }

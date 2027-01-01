@@ -1,0 +1,26 @@
+/* The bridge: the room fills the screen; the first thing to do floats over it, and a tag over each head says who has more. */
+.war-holo.on-bridge .war-tag, .war-holo.on-bridge .war-unknown, .war-holo:not(.on-bridge) .br-tag, .war-holo.on-spot .br-tag { visibility: hidden; }
+.br-tag { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 3px 9px; border: 1px solid #35506a; border-radius: 15px; background: #0a1420d9; color: #b7c5d4; font: 600 13px/1 Barlow, system-ui, sans-serif; white-space: nowrap; }
+.br-tag::after { content: ''; position: absolute; inset: -8px -2px -44px; } /* their head and shoulders count too */
+.br-tag.can { color: #fff; border-color: #57c7ff; } .br-tag.can .ui-ic { color: #57c7ff; } .br-tag.bad { color: #ffd9d4; border-color: #ff5d5d; background: #3a1418e6; }
+.br-tag i { min-width: 17px; height: 17px; box-sizing: border-box; padding: 0 4px; display: grid; place-items: center; border-radius: 9px; background: #57c7ff; color: #04131d; font: 700 11.5px/1 Barlow, sans-serif; } .br-tag.bad i { background: #ff5d5d; color: #fff; }
+.br-dock { max-width: 560px; margin: 0 auto; }
+.br-hint { margin: 0 0 8px; text-align: center; font-size: 14px; color: #c9d3e0; text-shadow: 0 1px 4px #000; }
+.br-first { display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 12px 14px; text-align: left; color: #a9e1ff; border: 1px solid #57c7ff; border-radius: 16px; background: linear-gradient(160deg, #15354bf0, #0a1420f0 75%); font-size: 14px; }
+.br-first > b { display: block; margin: 5px 0 7px; font: 700 17px/1.25 Barlow, system-ui, sans-serif; color: #fff; } .br-first em { font: 700 15px Barlow, sans-serif; color: #7fd4ff; }
+button.br-first { animation: sy-glow 2.4s ease-in-out infinite; } .br-first.bad { border-color: #ff5d5d; background: linear-gradient(160deg, #541a20f0, #1a0c10f0 75%); color: #ffb0a6; } .br-first.bad em { color: #ffb0a6; }
+.br-first.done { border-color: #2f6d58; color: #c9d3e0; } .br-first.done b { display: inline; margin: 0; font-size: 15px; }
+.br-row { display: flex; gap: 8px; margin-top: 10px; } .br-row .mp-main { flex: 1; } .sy-ui .br-row .mp-small { min-height: 48px; }
+.br-line { margin: 8px 0 0; text-align: center; font: 600 19px/1.35 Barlow, system-ui, sans-serif; color: #fff; text-wrap: balance; } .br-line::before { content: '“'; } .br-line::after { content: '”'; } .br-line.bad { color: #ffb0a6; }
+.br-more { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; max-height: 158px; overflow-y: auto; pointer-events: auto; }
+.br-more button { width: 100%; min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; text-align: left; color: #e9eef5; background: #0a1420d9; border: 1px solid #35506a; border-radius: 12px; font-size: 14.5px; line-height: 1.3; } .br-more em { font: 700 20px/1 Barlow, sans-serif; color: #7fd4ff; } .br-more .alarm { border-color: #ff5d5d; }
+.br-ui .sy-card.br-fleet { flex-basis: 268px; } .br-fleet > small { color: #9fd0ea; font-size: 13px; } .br-log { max-height: 34vh; max-width: 620px; margin: 0 auto; gap: 8px; font-size: 14.5px; line-height: 1.35; }
+@media (orientation: portrait), (min-height: 601px) { .br-ui .sy-tray { max-width: 620px; } }
+.br-end { text-align: center; } .br-end p { margin: 8px 0; font-size: 15.5px; line-height: 1.4; }
+.br-ui .sy-under.fresh .br-dock { animation: sy-up .32s cubic-bezier(.2, .9, .25, 1.08); }
+/* Short and wide: it stands beside the room. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .br-ui .sy-under { inset: 0 0 0 auto; width: min(290px, 43%); display: flex; flex-direction: column; justify-content: center; overflow-y: auto; pointer-events: auto; background: #050b11d9; padding: 8px 10px; } .br-ui .sy-top { width: 56%; box-sizing: border-box; }
+  .br-dock { width: 100%; } .br-row { flex-wrap: wrap; } .br-row .mp-main { flex: 1 0 100%; } .br-row .mp-small { flex: 1; } .br-line { font-size: 16.5px; } .br-first > b { font-size: 15.5px; } .br-ui .sy-tray { width: 100%; } .br-ui .sy-cards { flex-direction: column; } .br-ui .sy-card { flex: none; margin: 0; } .br-log { max-height: 60vh; } .br-more { max-height: 104px; }
+}
+@media (orientation: portrait) and (max-height: 660px) { .br-first { padding: 9px 12px; } .br-first > b { font-size: 15.5px; margin: 3px 0 4px; } .br-hint { margin-bottom: 5px; } .br-line { font-size: 17px; } .br-more { max-height: 100px; } }

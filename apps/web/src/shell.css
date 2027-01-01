@@ -35,11 +35,9 @@ body.has-bar { --bar-top: calc(56px + env(safe-area-inset-top, 0px)); }
 .war-screen, .menu-screen, .ix-panel { --accent: #57c7ff; --line: #223040; --panel: rgba(13, 21, 31, .92); font-family: Barlow, system-ui, sans-serif; }
 .menu-screen button, .ix-panel button, .war-screen button { font-family: inherit; }
 .menu-screen h1, .menu-screen h2, .menu-screen h3, .menu-choice b { font-family: Oxanium, system-ui, sans-serif; }
-.ix-panel .go, .war-side .go { min-height: 44px; font-size: 15px; font-weight: 600; color: #04131d; }
+.ix-panel .go { min-height: 44px; font-size: 15px; font-weight: 600; color: #04131d; }
 .ix-panel .go:disabled { background: #1b2836; color: #8c98aa; }
 .menu-screen .menu-choice.primary, .menu-screen .choice.rec, .menu-screen .choice.on, .ix-panel .choice.rec, .ix-panel .choice.on { background: #0d2536; }
-.war-side p, .war-side .war-opt p { font-size: 14px; } .war-side .war-opt { background: #111a25; } .war-side .war-opt > b { font: 700 16px Oxanium, system-ui, sans-serif; }
-.war-side .war-pick, .war-side .war-units { font-family: inherit; font-size: 14px; } .war-side .war-pick.on { background: #57c7ff1f; }
 .menu-back { align-self: center; min-height: 40px; }
 #start { background: linear-gradient(#020308cc, #020308f2); }
 
