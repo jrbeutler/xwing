@@ -33,7 +33,7 @@ What comes next is in `docs/WAR_PLAN.md`.
   auto-resolved and simple shopping (repairs, a commander, squadrons, then ships), following it won 7 of 10 wars on Easy, 20 of 40 on Normal and
   6 of 10 on Difficult. Reactor raids are not suggested: they cost soldiers and won no more wars.
 - A hologram always means the star map. In Ships the chosen ship slides out of its berth: drag to turn it, swipe its name for the next. Its slots are buttons
-  wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`).
+  wired to the hull, their upgrades come up as cards, and what is fitted shows as a module on the hull (`MOUNTS`; models: `tools/attachments`).
   A ship away from Haven can be looked at but not changed. One being built is plated
   as far as the work has reached, with bare frames beyond.
 - **Battle results** (`debriefUi.ts`): after every battle, played or auto-resolved. Who fought walks out and lines up, each over a column with their kills, experience and
@@ -41,7 +41,7 @@ What comes next is in `docs/WAR_PLAN.md`.
   (train someone, fit a new part, treat, repair, free the captured), which opens the place for it, on that person if there is one. A tap skips the walk.
   `results(before, after, fought)` compares the two wars, so it decides nothing. It is not saved: a reload goes on without it.
 - **Crew** (`crew.ts`, 3D view in `quarters.ts`): one pilot or soldier at a time on a platform, laid out like Ships. A flick, the arrows or the row of faces brings
-  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`), here and in battle. A pilot's suit and skin follow
+  the next; a slower drag turns them. A green dot marks who can learn something. Kit shows on the body (`ground/kit.ts`; models: `tools/attachments`), here and in battle. A pilot's suit and skin follow
   their portrait (`pilotLooks.ts`). Recruits can be looked over before hiring. The campaign keeps its own list (`crewRoom` in `campaign.ts`).
 - **Fighters** (`fighters.ts`, 3D view in `flightline.ts`): one fighter at a time on a launch pad, laid out like Crew. Gear shows on the hull, and a slot marked
   "Spare ready" has a part for it in the armory. The last stop is the shop, where each hull can be looked over before buying.

@@ -1,6 +1,7 @@
 // Forces, Fighters in 3D: one fighter at a time on a launch pad, open to space behind. The one leaving lifts off and banks away as
 // the next comes in to land; gear flies in and bolts on where it belongs. No rules: it draws what it is given. Built on first use and kept.
 import * as THREE from 'three';
+import { attachment, loadAttachments } from '../attachments';
 import { SHIP_TYPES, type SlotType } from '@xw/engine';
 import { shipModelsReady } from '../shipAsset';
 import { buildShip } from '../visuals';
@@ -19,6 +20,8 @@ const MOUNTS: Partial<Record<SlotType, Mount[]>> = {
   gunner: [{ at: [-0.24, 0], turn: 2.3 }], turret: [{ at: [-0.16, 0], turn: 1.5 }], modification: [{ at: [-0.2, 0.2], pair: true, turn: 2.0 }], crew: [{ at: [0.05, 0], turn: 0.9 }],
 };
 export const SLOT_TINT: Partial<Record<SlotType, number>> = { cannon: 0xff6b6b, missile: 0xff9a5c, torpedo: 0xc08bff, device: 0xffd166, droid: 0x57c7ff, sensor: 0x7cf0c5, gunner: 0xff9a5c, modification: 0x8fb7ff };
+/** What gear without a model of its own looks like. */
+const LIKE: Partial<Record<SlotType, string>> = { missile: 'concussion-missiles', torpedo: 'proton-torpedoes', cannon: 'autocannon', device: 'proton-bomb', droid: 'patch-droid', sensor: 'targeting-computer', gunner: 'second-gunner', turret: 'second-gunner' };
 const LENGTH = 5, FRONT = 0.62, AWAY = 15;
 interface Place { p: THREE.Vector3[]; turn: number; slot: SlotType }
 interface Actor { c: Craft; g: THREE.Group; hull: THREE.Group; engines: THREE.Sprite[]; places: Map<Bolt, Place>; mods: Map<Bolt, { id: string; g: THREE.Group[]; t: number }>; /** Where in its flight: -1 off to one side, 0 on the pad, 1 off to the other. */ at: number; to: number; high: number }
@@ -35,11 +38,6 @@ class Flightline extends Stage3D {
   private shield = 2;
   private rev = 0;
   private padLight = new THREE.PointLight(0x57c7ff, 5, 12);
-  private m = {
-    steel: new THREE.MeshStandardMaterial({ color: 0x7d8794, roughness: 0.4, metalness: 0.8 }), dark: new THREE.MeshStandardMaterial({ color: 0x2a323d, roughness: 0.5, metalness: 0.7 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xdfe5ec, roughness: 0.45, metalness: 0.25 }), armour: new THREE.MeshStandardMaterial({ color: 0x9fb3c8, roughness: 0.4, metalness: 0.55 }), black: new THREE.MeshStandardMaterial({ color: 0x14101f, roughness: 0.25, metalness: 0.6 }),
-  };
-  private glows = new Map<number, THREE.MeshStandardMaterial>();
 
   constructor() {
     super(new THREE.PerspectiveCamera(34, 1, 0.1, 900), { hint: 'Clearing the pad…', cls: 'fl-screen', ratio: 1.5, background: 0x03060d, light: 0.5, bloom: [0.4, 0.45] });
@@ -54,7 +52,7 @@ class Flightline extends Stage3D {
     this.bubble.visible = false;
     this.scene.add(this.bubble);
     this.hands({ turn: 0.01, tilt: [-0.35, 0.55], flick: () => !this.slot, tap: () => { this.rev = 1; } });
-    void Promise.race([shipModelsReady, new Promise((ok) => setTimeout(ok, 10000))]).then(() => { this.ready = true; this.loaded(); this.show(this.want.c, this.want.slot, this.want.dir); });
+    void Promise.race([Promise.allSettled([shipModelsReady, loadAttachments('gear')]), new Promise((ok) => setTimeout(ok, 10000))]).then(() => { this.ready = true; this.loaded(); this.show(this.want.c, this.want.slot, this.want.dir); });
   }
 
   /** The launch bay: a lit pad, ribs down both sides, and a wide mouth with the stars beyond. */
@@ -161,45 +159,11 @@ class Flightline extends Stage3D {
       a.mods.set(k, { id, g, t: live && !this.calm ? 0 : 1 });
     }
   }
-  private scrap(gs: THREE.Group[]) { for (const g of gs) { g.traverse((o) => { const geo = (o as THREE.Mesh).geometry; if (geo) geo.dispose(); }); g.removeFromParent(); } }
+  private scrap(gs: THREE.Group[]) { for (const g of gs) g.removeFromParent(); }
 
-  private glow(c: number) { let m = this.glows.get(c); if (!m) this.glows.set(c, m = new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.2 })); return m; }
-  /** What a piece of gear looks like, its nose along +x; hung ones reach down from the skin, others stand on it. */
+  /** A piece of gear, its nose along +x; hung ones reach down from the skin, others stand on it. */
   private part(id: string, slot: SlotType) {
-    const g = new THREE.Group(), { steel, dark, white, armour, black } = this.m, hot = this.glow(SLOT_TINT[slot] ?? 0x57c7ff);
-    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
-    const rod = (r: number, l: number, r2 = r) => new THREE.CylinderGeometry(r, r2, l, 18).rotateZ(-Math.PI / 2), box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z), ball = (r: number) => new THREE.SphereGeometry(r, 20, 14);
-    const fins = (x: number, y: number, s: number, z = 0) => { add(box(s, s * 1.9, 0.02), dark, x, y, z); add(box(s, 0.02, s * 1.9), dark, x, y, z); };
-    if (slot === 'missile' && id === 'rocket-pods') {
-      add(box(0.3, 0.14, 0.06), dark, 0, -0.05); add(rod(0.17, 0.85), armour, 0, -0.27); add(rod(0.175, 0.06), dark, 0.42, -0.27);
-      for (let i = 0; i < 6; i++) add(rod(0.038, 0.04), hot, 0.45, -0.27 + Math.sin(i * 1.047) * 0.1, Math.cos(i * 1.047) * 0.1);
-    } else if (slot === 'missile') {
-      add(box(0.4, 0.12, 0.05), dark, 0, -0.05); for (const z of [-0.12, 0.12]) { add(rod(0.06, 1), white, 0, -0.19, z); add(rod(0.004, 0.2, 0.06), hot, 0.6, -0.19, z); fins(-0.4, -0.19, 0.13, z); }
-    } else if (slot === 'torpedo') {
-      add(box(0.4, 0.14, 0.08), dark, 0, -0.05); add(rod(0.125, 1.05), dark, 0, -0.24); add(rod(0.132, 0.1), hot, 0.28, -0.24); add(rod(0.132, 0.05), hot, 0.1, -0.24); add(ball(0.125), id === 'ion-torpedoes' ? this.glow(0x57c7ff) : hot, 0.52, -0.24); fins(-0.46, -0.24, 0.16);
-    } else if (slot === 'cannon') {
-      const long = id === 'heavy-laser-cannon', ion = id === 'ion-cannon';
-      add(box(0.6, 0.2, 0.2), dark, -0.1, -0.09); add(rod(0.055, long ? 1.9 : 1.25), steel, (long ? 0.95 : 0.65), -0.11); add(rod(0.068, 0.07), hot, long ? 1.9 : 1.28, -0.11);
-      if (id === 'autocannon') add(rod(0.055, 1.25), steel, 0.65, -0.24), add(rod(0.068, 0.07), hot, 1.28, -0.24);
-      if (ion) for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(0.095, 0.025, 8, 20).rotateY(Math.PI / 2), this.glow(0x57c7ff), 0.4 + i * 0.19, -0.11);
-    } else if (slot === 'device') {
-      add(box(0.22, 0.12, 0.1), dark, 0, -0.05);
-      if (id === 'proximity-mine') { add(ball(0.17), dark, 0, -0.26); for (let i = 0; i < 8; i++) { const a = i * 0.785, o = add(rod(0.02, 0.13), steel, Math.cos(a) * 0.2, -0.26, Math.sin(a) * 0.2); o.rotation.y = -a; } add(new THREE.TorusGeometry(0.172, 0.018, 8, 28).rotateX(Math.PI / 2), this.glow(0xff4a3a), 0, -0.26); }
-      else { add(ball(0.19), steel, 0, -0.27); add(new THREE.TorusGeometry(0.19, 0.028, 8, 28).rotateX(Math.PI / 2), hot, 0, -0.27); }
-    } else if (slot === 'droid') {
-      const c = this.glow(id === 'repair-droid' ? 0x7cf0c5 : id === 'nav-droid' ? 0xffd166 : 0x57c7ff);
-      add(new THREE.CylinderGeometry(0.2, 0.21, 0.12, 24), dark, 0, 0.05); add(new THREE.SphereGeometry(0.19, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), white, 0, 0.11); add(new THREE.CylinderGeometry(0.195, 0.195, 0.03, 24), c, 0, 0.12); add(ball(0.045), c, 0.15, 0.2); add(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), steel, -0.06, 0.34, 0.06);
-    } else if (slot === 'sensor') {
-      add(new THREE.CylinderGeometry(0.05, 0.08, 0.16, 12), steel, 0, 0.07); const d = add(new THREE.SphereGeometry(0.17, 20, 8, 0, Math.PI * 2, 0, 1), white, 0, 0.03); d.rotation.z = Math.PI - 0.9; d.position.set(0.06, 0.34, 0); add(ball(0.04), hot, 0.1, 0.26);
-    } else if (slot === 'gunner' || slot === 'turret') {
-      add(new THREE.CylinderGeometry(0.22, 0.26, 0.1, 24), dark, 0, 0.05); add(new THREE.SphereGeometry(0.2, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), armour, 0, 0.1); for (const z of [-0.08, 0.08]) { add(rod(0.028, 0.6), steel, -0.42, 0.2, z); add(rod(0.04, 0.06), hot, -0.72, 0.2, z); }
-    } else if (id === 'hull-plating') {
-      for (const i of [0, 1, 2]) { add(box(0.34, 0.05, 0.42), armour, 0.36 - i * 0.37, 0.03); add(box(0.03, 0.055, 0.34), hot, 0.55 - i * 0.37, 0.032); }
-    } else if (id === 'shield-booster') {
-      add(new THREE.CylinderGeometry(0.1, 0.15, 0.16, 16), dark, 0, 0.07); add(new THREE.TorusGeometry(0.19, 0.03, 10, 36).rotateX(Math.PI / 2), this.glow(0x57c7ff), 0, 0.2); add(ball(0.08), this.glow(0x57c7ff), 0, 0.2);
-    } else {
-      for (const i of [0, 1, 2]) for (const j of [0, 1]) add(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 6), black, 0.3 - i * 0.28 - j * 0.14, 0.025, j * 0.25 - 0.12); add(box(0.7, 0.05, 0.02), this.glow(0xb79cff), 0, 0.035, 0.005);
-    }
+    const g = attachment('gear', id) ?? attachment('gear', LIKE[slot] ?? 'hull-plating') ?? new THREE.Group();
     g.scale.setScalar(0.8);
     return g;
   }

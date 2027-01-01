@@ -9,6 +9,7 @@ import type { ClassId, Weapon } from '@xw/ground';
 import manUrl from '../assets/soldier/soldier_m.glb?url';
 import womanUrl from '../assets/soldier/soldier_f.glb?url';
 import gunsUrl from '../assets/soldier/guns.glb?url';
+import { loadAttachments } from '../attachments';
 import { bytes } from '../shipAsset';
 
 export type GunKind = Weapon['kind'];
@@ -112,7 +113,7 @@ export function loadSoldiers(): Promise<unknown> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const get = async (url: string) => loader.parseAsync(await bytes(url), '');
-  loading = Promise.all([get(manUrl), get(womanUrl), get(gunsUrl)]).then(([m, f, g]) => {
+  loading = Promise.all([get(manUrl), get(womanUrl), get(gunsUrl), loadAttachments('kit').catch(() => {})]).then(([m, f, g]) => {
     const extra = m.scene.userData.soldier as { clips: Record<string, ClipInfo> }, gx = g.scene.userData.soldier as { guns: Record<GunKind, { muzzle: number; up: number; fore: [number, number] }> };
     const man = pieces(m.scene), woman = pieces(f.scene);
     let skel: THREE.Skeleton | null = null;

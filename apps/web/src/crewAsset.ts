@@ -86,7 +86,7 @@ export function loadCrew(): Promise<Record<CrewId, CrewTemplate>> {
  * decode WebP fails the decode, and makeTemplate's check falls back to plain colours. Without createImageBitmap
  * (very old browsers) the loader's own path is used.
  */
-class EmbeddedImages {
+export class EmbeddedImages {
   readonly name = 'EXT_texture_webp';
   constructor(private readonly parser: GLTFParser) {
     if (typeof createImageBitmap !== 'function') return;
