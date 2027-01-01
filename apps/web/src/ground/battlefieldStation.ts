@@ -36,6 +36,8 @@ function jambs(m: GroundMap) {
   }
   return out;
 }
+/** Whether the boarding craft is docked to the west. */
+const docksWest = (m: GroundMap) => m.evac[0].x < m.w / 2;
 /** A tile's middle, in metres from the middle of the field. */
 const at = (m: GroundMap, x: number, y: number): [number, number] => [(x - (m.w - 1) / 2) * T, ((m.h - 1) / 2 - y) * T];
 
@@ -146,7 +148,7 @@ export const STATION: Place = {
   scenery(g, r, W, H, m) {
     deck(g, W, H);
     markings(g, m);
-    hullWall(g, W, H);
+    hullWall(g, W, H, docksWest(m) ? -1 : 1);
     below(g, r, W, H);
     craft(g, m, W);
   },
@@ -215,18 +217,19 @@ function markings(g: THREE.Group, m: GroundMap) {
     }
   }
   // The long corridor, between its two walls.
-  const [, z19] = at(m, 0, 19), mid = z19 - T / 2;
-  for (let x = 0; x < m.w; x++) { const [px] = at(m, x, 0); flat(0.8, 0.07, px, mid, guide); for (const s of [-1, 1]) flat(0.22, 0.09, px, mid + s * (T - 0.14), guide); }
+  const mid = at(m, 0, m.corridor ?? 0)[1] - T / 2;
+  if (m.corridor !== undefined) for (let x = 0; x < m.w; x++) { const [px] = at(m, x, 0); flat(0.8, 0.07, px, mid, guide); for (const s of [-1, 1]) flat(0.22, 0.09, px, mid + s * (T - 0.14), guide); }
   const [rx, rz] = at(m, m.reactor.x, m.reactor.y);
   for (const [a, b, k] of [[1.35, 1.6, ink], [1.6, 1.72, amber], [1.2, 1.3, guide]] as const) add(g, new THREE.RingGeometry(a, b, 48).rotateX(-Math.PI / 2), k, rx, 0.034, rz).castShadow = false;
   // Chevrons pointing into the docking collar.
   const last = m.evac.at(-1)!, first = m.evac[0], [, za] = at(m, 0, first.y), [, zb] = at(m, 0, last.y), zm = (za + zb) / 2;
-  for (let x = first.x; x < m.w; x++) { const [px] = at(m, x, 0); for (const s of [-1, 1]) flat(0.8, 0.16, px, zm + s * 0.27, amber).rotation.y = s * 0.72; }
+  const west = docksWest(m);
+  for (let x = west ? 0 : first.x; x < (west ? last.x + 1 : m.w); x++) { const [px] = at(m, x, 0); for (const s of [-1, 1]) flat(0.8, 0.16, px, zm + s * 0.27, amber).rotation.y = s * (west ? -0.72 : 0.72); }
   for (const z of [za + T / 2, zb - T / 2]) for (let x = first.x; x <= last.x; x++) flat(T * 0.6, 0.14, at(m, x, 0)[0], z, amber);
 }
 
 /** The outer wall: glazed bays round the sides and back, and only a low rail to the south, where the camera looks in. */
-function hullWall(g: THREE.Group, W: number, H: number) {
+function hullWall(g: THREE.Group, W: number, H: number, dock: number) {
   const bays = (len: number, place: (s: number) => [number, number], along: boolean) => {
     const n = Math.round(len / 3), each_ = len / n;
     const part = (s: number, y: number, l: number, h: number, t: number, k: THREE.Material) => { const [x, z] = place(s); return box(g, along ? l : t, h, along ? t : l, x, y, z, k); };
@@ -236,11 +239,11 @@ function hullWall(g: THREE.Group, W: number, H: number) {
   };
   const x = W / 2 + 0.26, z = H / 2 + 0.26;
   bays(2 * x, (s) => [s, -z], true);
-  // The east wall stops either side of the docking collar.
+  // The wall on the docking side stops either side of the docking collar.
   const gapA = H / 2 - 5.6 * T, gapB = H / 2 - 0.4 * T;
-  bays(2 * z, (s) => [-x, s], false);
-  bays(gapA + z, (s) => [x, (gapA - z) / 2 + s], false);
-  if (z - gapB > 0.5) bays(z - gapB, (s) => [x, (gapB + z) / 2 + s], false);
+  bays(2 * z, (s) => [-x * dock, s], false);
+  bays(gapA + z, (s) => [x * dock, (gapA - z) / 2 + s], false);
+  if (z - gapB > 0.5) bays(z - gapB, (s) => [x * dock, (gapB + z) / 2 + s], false);
   box(g, 2 * x, 0.16, 0.3, 0, 0.08, z, dark);
   for (let k = -x; k <= x + 0.01; k += (2 * x) / 12) { box(g, 0.12, 0.42, 0.12, k, 0.21, z + 0.5, steel); box(g, 0.14, 0.08, 0.14, k, 0.46, z + 0.5, strip); }
   box(g, 2 * x, 0.07, 0.07, 0, 0.36, z + 0.5, steel);
@@ -283,9 +286,10 @@ function below(g: THREE.Group, r: () => number, W: number, H: number) {
   const dish = add(g, new THREE.SphereGeometry(2.6, 24, 10, 0, Math.PI * 2, 0, 0.75), white, mx, 5.6, mz); dish.rotation.set(2.5, 0, 0.5); (dish.material as THREE.Material).side = THREE.DoubleSide;
 }
 
-/** The team's boarding craft, clamped to a collar off the east side of the docking deck. */
-function craft(g: THREE.Group, m: GroundMap, W: number) {
-  const first = m.evac[0], last = m.evac.at(-1)!, z = (at(m, 0, first.y)[1] + at(m, 0, last.y)[1]) / 2, x = W / 2;
+/** The team's boarding craft, clamped to a collar off the side of the docking deck where the way out is. */
+function craft(all: THREE.Group, m: GroundMap, W: number) {
+  const first = m.evac[0], last = m.evac.at(-1)!, mid = (at(m, 0, first.y)[1] + at(m, 0, last.y)[1]) / 2, x = W / 2, z = 0, g = new THREE.Group();
+  g.position.z = mid; g.rotation.y = docksWest(m) ? Math.PI : 0; all.add(g);
   const paint = mat(0xd5deea, 0.45, 0.35), blue = mat(0x2f74c8, 0.5, 0.3);
   // The collar: a frame at the hull, and a short tube.
   for (const s of [-1, 1]) { box(g, 0.6, 2.5, 0.4, x + 0.3, 1.25, z + s * 2.3, dark); box(g, 0.1, 2.1, 0.12, x + 0.02, 1.15, z + s * 2.1, lime); }

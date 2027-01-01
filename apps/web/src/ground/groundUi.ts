@@ -1,6 +1,6 @@
 // Playing a ground mission: choosing soldiers and what they do, and showing what happened in order.
 import { soldierFace } from '../soldierFaces';
-import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, MAPS,
+import { applyGround, BLAST, blocked, canStop, canThrow, CLASSES, costOf, coverFrom, createGroundGame, EVERY, faces, FUSE, groundDecide, inBlast, inStrike, canMark, canStrikeHere, groundReport, HOLD, HOLD_REACH, holding, key, landing, line, healOf, LANDINGS, onMap, route, same, sees, shotAt, shotFrom, stride, targetsOf, unitOf, up, vision, walk, makeMap, MAPS,
   type AbilityId, type GroundCommand, type GroundEvent, type GroundMap, type GroundState, type Tile, type Unit, type Way, type GroundReport, type Goal, type Recruit, PERKS, SQUAD, SQUAD_SIZE, STRIKE, LOW, MAX_DOWNS, atExit, leaving } from '@xw/ground';
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
@@ -376,25 +376,30 @@ export function openGround(back: () => void, war?: GroundBattle) {
     overEl.innerHTML = `<div>${html}<div class="xgo">${buttons.map(([t], i) => `<button class="${i === buttons.length - 1 ? 'go' : 'opt'}">${t}</button>`).join('')}</div></div>`;
     overEl.querySelectorAll<HTMLButtonElement>('.xgo button').forEach((b, i) => { b.onclick = () => { overEl.hidden = true; buttons[i][1](); }; });
   }
+  /** Today's ground at each place: what is shown is what will be fought over. */
+  let grounds: GroundMap[] = [];
+  const fresh = (id: string) => makeMap(id, (Math.random() * 2 ** 31) | 0);
   /** Where to fight. */
-  function places() {
+  function places(keep = false) {
     picking = true;
+    if (!keep) grounds = MAPS.map((m) => fresh(m.id));
     overEl.hidden = false;
     const full = squad.length === SQUAD_SIZE;
     overEl.innerHTML = `<div><h2>Ground mission</h2><div class="xpick">${(Object.keys(GOALS) as Goal[]).map((g) => `<button data-goal="${g}" aria-pressed="${g === goal}"><b>${GOALS[g].name}</b><small>${GOALS[g].about}</small></button>`).join('')}</div>
       <h3>Your squad <small>${squad.length} of ${SQUAD_SIZE}${full ? (squad.includes('comms') ? ' · two air strikes to call' : ' · no air strikes without a comms specialist') : ': choose who goes'}</small></h3><div class="xpick xsquad">${SQUAD.map((x) => `<button data-cls="${x.cls}" aria-pressed="${squad.includes(x.cls)}">${soldierFace(x, 38)}<span><b>${CLASSES[x.cls].name}</b><small>${CLASSES[x.cls].blurb}</small></span></button>`).join('')}</div>
-      <h3>Choose the ground to start</h3><div class="xmaps">${MAPS.map((m) => `<button data-map="${m.id}" ${full ? '' : 'disabled'}>${sketch(m)}<span><b>${m.name}</b><small>${m.blurb}</small></span></button>`).join('')}<button data-map="random" ${full ? '' : 'disabled'}>${icon('random')}<span><b>Anywhere</b><small>One of these, picked at random.</small></span></button></div><div class="xgo"><button class="opt" data-back>Main menu</button></div></div>`;
-    const again = () => { const box = overEl.firstElementChild!, at = box.scrollTop; places(); overEl.firstElementChild!.scrollTop = at; };
+      <h3>Choose the ground to start <small>never the same twice</small><button class="opt mini" data-fresh>New layouts</button></h3><div class="xmaps">${grounds.map((m) => `<button data-map="${m.id}" ${full ? '' : 'disabled'}>${sketch(m)}<span><b>${m.name}</b><small>${m.blurb}</small></span></button>`).join('')}<button data-map="random" ${full ? '' : 'disabled'}>${icon('random')}<span><b>Anywhere</b><small>One of these, picked at random.</small></span></button></div><div class="xgo"><button class="opt" data-back>Main menu</button></div></div>`;
+    const again = () => { const box = overEl.firstElementChild!, at = box.scrollTop; places(true); overEl.firstElementChild!.scrollTop = at; };
+    overEl.querySelector<HTMLButtonElement>('[data-fresh]')!.onclick = () => { grounds = MAPS.map((m) => fresh(m.id)); again(); };
     overEl.querySelectorAll<HTMLButtonElement>('[data-goal]').forEach((b) => { b.onclick = () => { goal = b.dataset.goal as Goal; again(); }; });
     // Whoever is chosen past the fourth takes the place of the one chosen longest ago.
     overEl.querySelectorAll<HTMLButtonElement>('[data-cls]').forEach((b) => { b.onclick = () => { const c = b.dataset.cls as Unit['cls']; squad = squad.includes(c) ? squad.filter((x) => x !== c) : [...squad, c].slice(-SQUAD_SIZE); again(); }; });
-    overEl.querySelectorAll<HTMLButtonElement>('[data-map]').forEach((b) => { b.onclick = () => begin(MAPS.find((m) => m.id === b.dataset.map) ?? MAPS[Math.floor(Math.random() * MAPS.length)]); });
+    overEl.querySelectorAll<HTMLButtonElement>('[data-map]').forEach((b) => { b.onclick = () => begin(grounds.find((m) => m.id === b.dataset.map) ?? grounds[Math.floor(Math.random() * grounds.length)]); });
     overEl.querySelector<HTMLButtonElement>('[data-back]')!.onclick = leave;
   }
   function finish() {
     render();
     const o = s.over!, own = s.units.filter((u) => u.side === 'p1');
-    sheet(`<h2>${o.won ? 'Mission complete' : 'Mission failed'}</h2><p>${o.why}</p><ul class="xroll">${own.map((u) => `<li class="${u.status}">${soldierFace(u, 40, u.status === 'dead' ? 'lost' : u.hp ? undefined : 'injured')}<b>${u.name}</b> <small>${CLASSES[u.cls].name}</small><span>${u.status === 'out' ? (u.hp ? 'Got out' : 'Carried out') : u.status === 'dead' ? 'Lost' : u.status === 'up' ? 'Safe' : 'Wounded'} · ${u.kills} ${u.kills === 1 ? 'kill' : 'kills'}</span></li>`).join('')}</ul><p>${s.units.filter((u) => u.side === 'p2' && u.status === 'dead').length} enemies killed in ${s.round} rounds.</p>`, war ? [['Continue', leave]] : [['Main menu', leave], ['Another place', places], ['Try again', () => begin(place)]]);
+    sheet(`<h2>${o.won ? 'Mission complete' : 'Mission failed'}</h2><p>${o.why}</p><ul class="xroll">${own.map((u) => `<li class="${u.status}">${soldierFace(u, 40, u.status === 'dead' ? 'lost' : u.hp ? undefined : 'injured')}<b>${u.name}</b> <small>${CLASSES[u.cls].name}</small><span>${u.status === 'out' ? (u.hp ? 'Got out' : 'Carried out') : u.status === 'dead' ? 'Lost' : u.status === 'up' ? 'Safe' : 'Wounded'} · ${u.kills} ${u.kills === 1 ? 'kill' : 'kills'}</span></li>`).join('')}</ul><p>${s.units.filter((u) => u.side === 'p2' && u.status === 'dead').length} enemies killed in ${s.round} rounds.</p>`, war ? [['Continue', leave]] : [['Main menu', leave], ['Another place', () => places()], ['Fight again', () => begin(fresh(place.id))]]);
   }
   function begin(map: GroundMap) {
     run++; busy = true; place = map; picking = false; ring.show(null, false);
@@ -456,7 +461,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     const m = b.dataset.m;
     if (m === 'speed') { speed = speed === 1 ? 2 : 1; if (scene) scene.speed = speed; b.innerHTML = `Animation speed: <b>${speed}×</b>`; return; }
     menu.hidden = true;
-    if (m === 'help') { if (picking) sheet(help(), [['Back', places]]); else if (overEl.hidden) sheet(help(), [['Back to the mission', () => {}]]); }
+    if (m === 'help') { if (picking) sheet(help(), [['Back', () => places(true)]]); else if (overEl.hidden) sheet(help(), [['Back to the mission', () => {}]]); }
     else if (m === 'again') { if (scene && !picking && await ask('Start this mission again?', 'Start again')) begin(place); }
     else if (!scene || s.over || await ask(war ? 'Withdraw? The mission fails. Whoever is standing gets away; anyone down is lost.' : 'Leave this mission?', war ? 'Withdraw' : 'Leave')) leave();
   }; });

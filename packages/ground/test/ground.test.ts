@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOW, GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
+import { LOW, GROUND_GEAR, TRAINING, PERKS, abilitiesOf, REACTOR, STATION, SQUAD, STRIKE, TEAM, HOLD, autoGround, groundReport, inStrike, CLASSES, LOOKS, MAPS, makeMap, applyGround, blocked, cell, clear, coverFrom, createGroundGame, groundDecide, inBlast, isFree, key, same, sees, shotAt, targetsOf, unitOf, walk, canStop, type GroundState, type Piece, shotFrom } from '../src';
 
 /** An empty field with the pieces given, one of ours (a1..a4) and two enemies (e1, e2) in play. */
 const field = (pieces: [number, number, boolean][] = [], seed = 1): GroundState => {
@@ -60,6 +60,24 @@ describe('ground mission', () => {
       for (const t of [{ x: map.reactor.x, y: map.reactor.y - 1 }, ...map.evac]) expect(ways.has(key(t)), `${door[0].x},${door[0].y} shut: ${t.x},${t.y}`).toBe(true);
     }
   });
+  it.each(MAPS)('makes a new and fair $id every time: nobody in a wall or in sight, everything in reach, and no one doorway that shuts the team out', (base) => {
+    const looks = new Set<string>();
+    for (let seed = 0; seed < 60; seed++) {
+      const map = makeMap(base.id, seed), s = createGroundGame({ seed, map }), why = `seed ${seed}`;
+      expect(map, why).not.toBe(base); looks.add(JSON.stringify(map.pieces));
+      const used = new Set<number>();
+      for (const p of map.pieces) { expect({ high: p.high, soft: p.soft }).toEqual(LOOKS[p.look]); for (let x = p.x; x < p.x + p.w; x++) for (let y = p.y; y < p.y + p.h; y++) { expect(x >= 0 && y >= 0 && x < map.w && y < map.h && !used.has(key({ x, y })), `${why} ${p.id}`).toBe(true); used.add(key({ x, y })); } }
+      for (const u of s.units) expect(isFree(s, u, u), `${why} ${u.id}`).toBe(true);
+      expect(s.units.filter((u) => u.side === 'p2' && s.units.some((a) => a.side === 'p1' && sees(s, a, u))), why).toEqual([]);
+      expect(map.pods.flatMap((p) => p.cls).sort()).toEqual(base.pods.flatMap((p) => p.cls).sort());
+      const front = { x: map.reactor.x, y: map.reactor.y - 1 }, must = [front, ...map.evac, ...map.drops, ...map.pods.flatMap((p) => [p.at, p.walk])], ways = walk({ ...s, units: [] }, s.units[0], 200);
+      for (const t of must) expect(canStop(ways.get(key(t))), `${why} ${t.x},${t.y}`).toBe(true);
+      // Any one tile held, and there is still a way: a sample of them, as there are many.
+      for (let x = seed % 7; x < map.w; x += 7) for (let y = 4; y < map.h; y += 3) if (!cell(s, x, y) && !must.some((t) => t.x === x && t.y === y)) expect(walk({ ...s, units: [], pieces: [...s.pieces, { id: 'shut', x, y, w: 1, h: 1, high: true, soft: false, look: 'wall' }] }, s.units[0], 200).has(key(front)), `${why} ${x},${y} shut`).toBe(true);
+    }
+    expect(looks.size).toBe(60);
+    expect(makeMap(base.id, 5)).toEqual(makeMap(base.id, 5));
+  }, 20000);
   it('cover works only on the side the fire comes from', () => {
     const s = field([[5, 10, false]]);
     expect(coverFrom(s, { x: 5, y: 11 }, { x: 5, y: 5 })).toBe(1);

@@ -16,7 +16,7 @@ import { openLobby, type LobbyUi } from './lobby';
 import { ICONS } from './icons';
 import { badge, grantItems, itemIcon, lootGrid } from './upgradeIcons';
 import { fightWarBattle, openFleet } from './fleet/fleetUi';
-import { MAPS } from '@xw/ground';
+import { makeMap } from '@xw/ground';
 import { openGround } from './ground/groundUi';
 import { hideBar } from './shell';
 import type { WarPlace } from './war/attention';
@@ -245,7 +245,7 @@ function showWar(place: WarPlace) {
       begin: () => { scene.paused = false; startMission(m); warDone = (r) => { scene.paused = true; done(r); }; },
       back: () => showWar('map'),
     }),
-    ground: (f, done) => openGround(showStart, { title: f.title, map: MAPS.find((m) => m.id === f.map)!, goal: f.goal, team: f.team, seed: f.seed, strikes: f.strikes, extra: f.extra, flyers: f.flyers, done }),
+    ground: (f, done) => openGround(showStart, { title: f.title, map: makeMap(f.map, f.seed), goal: f.goal, team: f.team, seed: f.seed, strikes: f.strikes, extra: f.extra, flyers: f.flyers, done }),
     back: showStart,
   }, place);
 }

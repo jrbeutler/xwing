@@ -19,7 +19,7 @@ export type Look = 'wall' | 'crates' | 'stack' | 'barrier' | 'tank' | 'rock' | '
   | 'ice' | 'module' | 'drift' | 'tree' | 'brush' | 'ruin' | 'rubble' | 'log' | 'pipes';
 /** How a map looks and is lit. */
 export type Theme = 'dust' | 'ice' | 'jungle' | 'station';
-export interface GroundMap { id: string; name: string; blurb: string; theme: Theme; /** Paved or decked areas (tiles, for looks only). */ floors: { x: number; y: number; w: number; h: number }[]; w: number; h: number; pieces: Piece[]; reactor: Tile; evac: Tile[]; starts: Tile[]; drops: Tile[]; pods: { cls: ClassId[]; at: Tile; walk: Tile }[] }
+export interface GroundMap { id: string; name: string; blurb: string; theme: Theme; /** Paved or decked areas (tiles, for looks only). */ floors: { x: number; y: number; w: number; h: number }[]; w: number; h: number; pieces: Piece[]; reactor: Tile; evac: Tile[]; starts: Tile[]; drops: Tile[]; /** A long corridor two tiles wide: its southern row. */ corridor?: number; pods: { cls: ClassId[]; at: Tile; walk: Tile }[] }
 export interface Unit {
   id: string; side: Side; cls: ClassId; name: string; x: number; y: number; hp: number; maxHp: number; ap: number;
   uses: Partial<Record<AbilityId, number>>; cooldown: number; perks: PerkId[]; /** Those already used this round. */ spent: PerkId[];
