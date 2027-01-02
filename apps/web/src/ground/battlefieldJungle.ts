@@ -135,35 +135,7 @@ export const JUNGLE: Place = {
     }
     for (let i = 0; i < 40; i++) { const a = r() * Math.PI * 2, x = Math.cos(a) * (W / 2 + 3 + r() * 14), z = Math.sin(a) * (H / 2 + 3 + r() * 14), s = 0.8 + r() * 2.4; boulder(g, r, i % 3 ? stone : moss, s, s * 0.45, s * 0.8, x, z, 1); }
   },
-  weather(W, H) {
-    const g = new THREE.Group(), t = { value: 0 }, tick = () => { t.value = performance.now() / 1000; };
-    const noise = 'float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); float a = fract(sin(dot(i, vec2(12.9,78.2)))*43758.5), b = fract(sin(dot(i+vec2(1,0), vec2(12.9,78.2)))*43758.5), c = fract(sin(dot(i+vec2(0,1), vec2(12.9,78.2)))*43758.5), e = fract(sin(dot(i+vec2(1,1), vec2(12.9,78.2)))*43758.5); return mix(mix(a,b,f.x), mix(c,e,f.x), f.y); }';
-    const vertexShader = 'varying vec2 u; varying vec3 w; void main(){ u = uv; vec4 q = modelMatrix * vec4(position,1.); w = q.xyz; gl_Position = projectionMatrix * viewMatrix * q; }';
-    // Low mist, thick among the trees round the field and thin over it.
-    [0.25, 0.7].forEach((y, i) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(W + 90, H + 90).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, uniforms: { t, half: { value: new THREE.Vector2(W / 2, H / 2) } }, vertexShader,
-        fragmentShader: `uniform float t; uniform vec2 half; varying vec2 u; varying vec3 w; ${noise}
-          void main(){ vec2 p = w.xz * .12 + vec2(t * .05, t * .02) * ${(1 + i * 0.6).toFixed(1)} + ${(i * 7.3).toFixed(1)}; float k = smoothstep(.45, .85, n(p) * .65 + n(p * 2.7) * .35);
-            float out_ = smoothstep(-2., 14., max(abs(w.x) - half.x, abs(w.z) - half.y)); gl_FragColor = vec4(.50, .66, .55, k * mix(.2, .5, out_)); }`,
-      }));
-      m.position.y = y; m.renderOrder = -1; m.onBeforeRender = tick; g.add(m);
-    });
-    // Shafts of light through the canopy, leaning the way the sun falls.
-    const r = rnd(53), lean = v(16, 34, -9).normalize();
-    for (let i = 0; i < 11; i++) {
-      const R = 0.7 + r() * 1.3, len = 22;
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.6, R, len, 14, 1, true), new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t, seed: { value: r() * 20 } },
-        vertexShader: 'varying vec2 u; varying float face; void main(){ u = uv; vec4 q = modelViewMatrix * vec4(position,1.); face = abs(dot(normalize(normalMatrix * normal), normalize(-q.xyz))); gl_Position = projectionMatrix * q; }',
-        fragmentShader: 'uniform float t, seed; varying vec2 u; varying float face; void main(){ float a = pow(clamp(face, .001, 1.), 2.5) * smoothstep(0., .25, u.y) * (1. - smoothstep(.35, 1., u.y)) * (.75 + .25 * sin(u.x * 38. + seed + t * .4) * sin(t * .3 + seed)); gl_FragColor = vec4(1., .9, .55, a * .11); }',
-      }));
-      m.quaternion.setFromUnitVectors(v(0, 1, 0), lean);
-      m.position.set((r() - 0.5) * W, 0, (r() - 0.5) * H).addScaledVector(lean, len / 2 - 0.5);
-      m.renderOrder = 4; m.onBeforeRender = tick; g.add(m);
-    }
-    return g;
-  },
+  weather: (W, H) => air(W, H, 0.2, 0.5, 0.11),
   edge: 0xc8e8a8,
   setting() {
     const sun = new THREE.DirectionalLight(0xffe6ae, 3.1);
@@ -173,3 +145,34 @@ export const JUNGLE: Place = {
     return { sky, fog: new THREE.Fog(0x44604a, 55, 190), sun, fill: new THREE.HemisphereLight(0xbfe0c8, 0x3a3a1c, 1.35) };
   },
 };
+
+/** Mist, `over` the field and thicker `round` it, and shafts of light through the canopy. */
+export function air(W: number, H: number, over: number, round: number, shafts: number) {
+  const g = new THREE.Group(), t = { value: 0 }, tick = () => { t.value = performance.now() / 1000; };
+  const noise = 'float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); float a = fract(sin(dot(i, vec2(12.9,78.2)))*43758.5), b = fract(sin(dot(i+vec2(1,0), vec2(12.9,78.2)))*43758.5), c = fract(sin(dot(i+vec2(0,1), vec2(12.9,78.2)))*43758.5), e = fract(sin(dot(i+vec2(1,1), vec2(12.9,78.2)))*43758.5); return mix(mix(a,b,f.x), mix(c,e,f.x), f.y); }';
+  const vertexShader = 'varying vec2 u; varying vec3 w; void main(){ u = uv; vec4 q = modelMatrix * vec4(position,1.); w = q.xyz; gl_Position = projectionMatrix * viewMatrix * q; }';
+  // Low mist, thick among the trees round the field and thin over it.
+  [0.25, 0.7].forEach((y, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(W + 90, H + 90).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { t, edge: { value: new THREE.Vector2(W / 2, H / 2) } }, vertexShader,
+      fragmentShader: `uniform float t; uniform vec2 edge; varying vec2 u; varying vec3 w; ${noise}
+        void main(){ vec2 p = w.xz * .12 + vec2(t * .05, t * .02) * ${(1 + i * 0.6).toFixed(1)} + ${(i * 7.3).toFixed(1)}; float k = smoothstep(.45, .85, n(p) * .65 + n(p * 2.7) * .35);
+          float out_ = smoothstep(-2., 14., max(abs(w.x) - edge.x, abs(w.z) - edge.y)); gl_FragColor = vec4(.50, .66, .55, k * mix(${over.toFixed(3)}, ${round.toFixed(3)}, out_)); }`,
+    }));
+    m.position.y = y; m.renderOrder = -1; m.onBeforeRender = tick; g.add(m);
+  });
+  // Shafts of light through the canopy, leaning the way the sun falls.
+  const r = rnd(53), lean = v(16, 34, -9).normalize();
+  for (let i = 0; i < 11; i++) {
+    const R = 0.7 + r() * 1.3, len = 22;
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.6, R, len, 14, 1, true), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t, seed: { value: r() * 20 } },
+      vertexShader: 'varying vec2 u; varying float face; void main(){ u = uv; vec4 q = modelViewMatrix * vec4(position,1.); face = abs(dot(normalize(normalMatrix * normal), normalize(-q.xyz))); gl_Position = projectionMatrix * q; }',
+      fragmentShader: `uniform float t, seed; varying vec2 u; varying float face; void main(){ float a = pow(clamp(face, .001, 1.), 2.5) * smoothstep(0., .25, u.y) * (1. - smoothstep(.35, 1., u.y)) * (.75 + .25 * sin(u.x * 38. + seed + t * .4) * sin(t * .3 + seed)); gl_FragColor = vec4(1., .9, .55, a * ${shafts.toFixed(3)}); }`,
+    }));
+    m.quaternion.setFromUnitVectors(v(0, 1, 0), lean);
+    m.position.set((r() - 0.5) * W, 0, (r() - 0.5) * H).addScaledVector(lean, len / 2 - 0.5);
+    m.renderOrder = 4; m.onBeforeRender = tick; g.add(m);
+  }
+  return g;
+}

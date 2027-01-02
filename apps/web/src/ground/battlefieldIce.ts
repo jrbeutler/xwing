@@ -90,7 +90,7 @@ export const ICE: Place = {
 };
 
 /** Snow drifting down over the field, moved by its own shader. */
-function snowfall(W: number, H: number): THREE.Object3D {
+export function snowfall(W: number, H: number): THREE.Object3D {
   const n = 2200, r = rnd(61), p = new Float32Array(n * 3), t = { value: 0 };
   for (let i = 0; i < n; i++) p.set([(r() - 0.5) * (W + 24), r() * 16, (r() - 0.5) * (H + 24)], i * 3);
   const flakes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), new THREE.ShaderMaterial({

@@ -10,15 +10,16 @@ const steel = mat(0x8793a6, 0.55, 0.45), dark = mat(0x2c3442, 0.6, 0.5), hull = 
 const cut = new THREE.MeshBasicMaterial({ color: 0xc3d2e6 });
 const glow = (c: number, k: number) => new THREE.MeshBasicMaterial({ color: hot(c, k) });
 const strip = glow(0x6fd6ff, 1.4), warm = glow(0xffb45a, 1.7), red = glow(0xff4a3a, 2), lime = glow(0x72ffb0, 1.6), core = glow(0x6fffd2, 2.2), guide = new THREE.MeshBasicMaterial({ color: 0x3f8fb8 });
+const PAINT = { ink, amber, guide };
 const glass = new THREE.MeshStandardMaterial({ color: 0x9fd0ff, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.13, depthWrite: false });
 
 /** Walls are cut off here, and are this thin, though each still fills its tile in the rules. */
-const HIGH = 1.85, THICK = 0.72;
+export const HIGH = 1.85, THICK = 0.72;
 /** Every bulkhead stands this far to the south of its tiles' middles, so more shows of whoever is just north of one. */
-const BACK = 0.2;
-const SIDES: Tile[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
+export const BACK = 0.2;
+export const SIDES: Tile[] = [{ x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }];
 const walls = new WeakMap<GroundMap, Set<number>>();
-function isWall(m: GroundMap, x: number, y: number) {
+export function isWall(m: GroundMap, x: number, y: number) {
   let s = walls.get(m);
   if (!s) {
     s = new Set();
@@ -37,9 +38,9 @@ function jambs(m: GroundMap) {
   return out;
 }
 /** Whether the boarding craft is docked to the west. */
-const docksWest = (m: GroundMap) => m.evac[0].x < m.w / 2;
+export const docksWest = (m: GroundMap) => m.evac[0].x < m.w / 2;
 /** A tile's middle, in metres from the middle of the field. */
-const at = (m: GroundMap, x: number, y: number): [number, number] => [(x - (m.w - 1) / 2) * T, ((m.h - 1) / 2 - y) * T];
+export const at = (m: GroundMap, x: number, y: number): [number, number] => [(x - (m.w - 1) / 2) * T, ((m.h - 1) / 2 - y) * T];
 
 /** A run of bulkhead from (x0,z0) to (x1,z1), along one axis: plinth, panel, light strip and the bright cut edge. */
 function run(o: THREE.Object3D, x0: number, z0: number, x1: number, z1: number) {
@@ -206,7 +207,7 @@ function deck(g: THREE.Group, W: number, H: number) {
 }
 
 /** Paint on the deck: stripes across each doorway, guide lights down the long corridor, the core's ring and the docking marks. */
-function markings(g: THREE.Group, m: GroundMap) {
+export function markings(g: THREE.Group, m: GroundMap, { ink, amber, guide }: Record<'ink' | 'amber' | 'guide', THREE.Material> = PAINT) {
   const flat = (w: number, d: number, x: number, z: number, k: THREE.Material, y = 0.03) => { const q = add(g, new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), k, x, y, z); q.castShadow = false; return q; };
   // A doorway: one or two open tiles in the line of a wall, which carries on beyond them on both sides.
   const side = (x: number, y: number, dx: number, dy: number) => { for (let i = 1; i <= 2; i++) if (isWall(m, x + dx * i, y + dy * i)) { const bx = x + dx * (i + 1), by = y + dy * (i + 1); return isWall(m, bx, by) || bx < 0 || bx >= m.w ? i : 9; } return 9; };
@@ -234,7 +235,7 @@ function markings(g: THREE.Group, m: GroundMap) {
 /** The outer wall: glazed bays round the sides and back, and only a low rail to the south, where the camera looks in. */
 function hullWall(g: THREE.Group, W: number, H: number, dock: number) {
   const bays = (len: number, place: (s: number) => [number, number], along: boolean) => {
-    const n = Math.round(len / 3), each_ = len / n;
+    const n = Math.max(1, Math.round(len / 3)), each_ = len / n;
     const part = (s: number, y: number, l: number, h: number, t: number, k: THREE.Material) => { const [x, z] = place(s); return box(g, along ? l : t, h, along ? t : l, x, y, z, k); };
     part(0, 0.3, len, 0.6, 0.4, steel); part(0, 0.64, len, 0.08, 0.5, dark); part(0, HIGH - 0.08, len, 0.16, 0.34, steel); part(0, HIGH + 0.035, len, 0.07, 0.42, cut); part(0, 0.3, len * 0.99, 0.05, 0.43, strip);
     for (let i = 0; i <= n; i++) part(-len / 2 + i * each_, HIGH / 2, 0.26, HIGH, 0.5, dark);

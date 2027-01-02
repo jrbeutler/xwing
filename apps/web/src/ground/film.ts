@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
-/** Shade in corners and under things. Glows, sheets and glass take no part in it. `share` of the picture's size is enough to work it out at. */
+/** Shade in corners and under things. Glows, sheets, glass and leaves take no part in it. `share` of the picture's size is enough to work it out at. */
 export class ContactShade extends GTAOPass {
   constructor(scene: THREE.Scene, camera: THREE.Camera, private share: () => number) {
     super(scene, camera, 8, 8);
@@ -13,7 +13,7 @@ export class ContactShade extends GTAOPass {
   override setSize(w: number, h: number) { const k = this.share?.() ?? 1; super.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); }
   override overrideVisibility() {
     super.overrideVisibility();
-    (this as unknown as { scene: THREE.Scene }).scene.traverse((o) => { const k = (o as THREE.Mesh).material as THREE.Material | undefined; if ((o as THREE.Sprite).isSprite || (k && !Array.isArray(k) && (k.transparent || !k.depthWrite))) hide(o); });
+    (this as unknown as { scene: THREE.Scene }).scene.traverse((o) => { const k = (o as THREE.Mesh).material as THREE.Material | undefined; if ((o as THREE.Sprite).isSprite || (k && !Array.isArray(k) && (k.transparent || !k.depthWrite || k.alphaTest > 0))) hide(o); });
   }
 }
 /** Out of this one picture, without hiding what hangs from it: the pass puts `visible` back itself. */

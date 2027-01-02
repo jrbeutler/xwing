@@ -1,7 +1,7 @@
 // The ground under a ground battle: the map's blocks dressed as cover, and the land, sky and light of its theme.
 import * as THREE from 'three';
 import type { GroundMap, Theme, Tile } from '@xw/ground';
-import { RISE, T, merge, rnd, terrain, type Place, type Setting } from './battlefieldKit';
+import { RISE, T, merge, rnd, terrain, type Fine, type Place, type Setting } from './battlefieldKit';
 import { DUST } from './battlefieldDust';
 import { ICE } from './battlefieldIce';
 import { JUNGLE } from './battlefieldJungle';
@@ -12,22 +12,21 @@ export { T };
 const PLACES: Record<Theme, Place> = { dust: DUST, ice: ICE, jungle: JUNGLE, station: STATION };
 /** How much the graphics card is asked to do: 0 plain; 1 scanned surfaces and modelled pieces; 2 with soft shade and finer shadows too. */
 export type Detail = 0 | 1 | 2;
-/** The places that can be drawn in detail, once loaded, and how to let go of what they use. */
-const fine: Partial<Record<Theme, Place>> = {};
-let release = () => {}, wardrobe: () => Wardrobe | null = () => null;
-export const hasDetail = (t: Theme) => t === 'dust';
-/** Get ready to draw a place in detail. Resolves at once if it is plain, or has no detailed version. */
+/** The same places in detail, each got only when it is wanted. */
+const FINER: Record<Theme, () => Promise<{ FINE: Fine }>> = { dust: () => import('./battlefieldDustFine'), ice: () => import('./battlefieldIceFine'), jungle: () => import('./battlefieldJungleFine'), station: () => import('./battlefieldStationFine') };
+const fine: Partial<Record<Theme, Fine>> = {};
+let release = () => {}, makeFine: (dust: number) => Wardrobe | null = () => null;
+/** Get ready to draw a place in detail. Resolves at once if it is plain, or ready already. */
 export async function loadDetail(t: Theme, detail: Detail) {
-  if (!detail || !hasDetail(t) || fine[t]) return;
-  const [{ DUST_FINE, SAND }, scans, soldier] = await Promise.all([import('./battlefieldDustFine'), import('./battlefieldScans'), import('./soldierFine')]);
-  await Promise.all([scans.loadScans(), soldier.loadFine()]);
-  wardrobe = () => soldier.makeFine(SAND);
-  release = scans.releaseScans; fine.dust = DUST_FINE;
+  if (!detail || fine[t]) return;
+  const [{ FINE }, scans, soldier] = await Promise.all([FINER[t](), import('./battlefieldScans'), import('./soldierFine')]);
+  await Promise.all([scans.loadScans(FINE.files), soldier.loadFine()]);
+  makeFine = soldier.makeFine; release = scans.releaseScans; fine[t] = FINE;
 }
 export const releaseDetail = () => release();
 /** Dress the soldiers of a battle to match how its place is drawn. */
-export const dressFor = (m: GroundMap, detail: Detail) => dressSoldiers(detail && fine[m.theme] ? wardrobe() : null);
-const lookOf = (m: GroundMap, detail: Detail) => (detail && fine[m.theme]) || PLACES[m.theme];
+export const dressFor = (m: GroundMap, detail: Detail) => { const f = fine[m.theme]; dressSoldiers(detail && f ? makeFine(f.dust) : null); };
+const lookOf = (m: GroundMap, detail: Detail) => (detail && fine[m.theme]?.place) || PLACES[m.theme];
 /** Tiles (y away from the player) to the scene: the player's edge is nearest the camera. */
 export const place = (m: GroundMap, v: { x: number; y: number }, up = 0) => new THREE.Vector3((v.x - (m.w - 1) / 2) * T, up, ((m.h - 1) / 2 - v.y) * T);
 export const tileAt = (m: GroundMap, p: THREE.Vector3) => ({ x: Math.round(p.x / T + (m.w - 1) / 2), y: Math.round((m.h - 1) / 2 - p.z / T) });

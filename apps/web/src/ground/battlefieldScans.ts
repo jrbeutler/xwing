@@ -2,11 +2,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import type { GroundMap } from '@xw/ground';
 import { bytes } from '../shipAsset';
-import { rnd } from './battlefieldKit';
+import { T, rnd } from './battlefieldKit';
 
-const FILES = import.meta.glob<string>('../assets/battlefield/*.webp', { eager: true, query: '?url', import: 'default' });
-import kitUrl from '../assets/battlefield/kit.glb?url';
+/** What every place uses. Each place brings its own files as well. */
+const SHARED = import.meta.glob<string>('../assets/battlefield/*.*', { eager: true, query: '?url', import: 'default' });
 
 /** One surface of a modelled piece: which material it wants, and its shape. */
 export interface Part { slot: string; geo: THREE.BufferGeometry }
@@ -15,37 +16,41 @@ const kit = new Map<string, Part[]>(), images = new Map<string, THREE.Texture>()
 const out = new Set<THREE.Texture>();
 export const part = (name: string) => kit.get(name) ?? [];
 
-let loading: Promise<void> | undefined;
-/** Load the models and textures (once; later calls share the promise). */
-export const loadScans = () => (loading ??= (async () => {
-  const loader = new GLTFLoader();
+const loaded = new Map<string, Promise<void>>();
+/** Load a place's models and pictures, and those every place uses: each only once. */
+export const loadScans = (files: Record<string, string>) => Promise.all(Object.entries({ ...SHARED, ...files }).map(([path, url]) => {
+  const had = loaded.get(path); if (had) return had;
+  const p = path.endsWith('.glb') ? model(url) : image(path.slice(path.lastIndexOf('/') + 1, -5), url);
+  loaded.set(path, p); p.catch(() => loaded.delete(path));
+  return p;
+}));
+async function model(url: string) {
+  const loader = new GLTFLoader(), found = new Map<string, Part[]>();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const model = async () => {
-    const { scene } = await loader.parseAsync(await bytes(kitUrl), '');
-    scene.updateMatrixWorld(true);
-    scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      // The packer stores small whole numbers and scales them back on the node.
-      const geo = new THREE.BufferGeometry(), n = m.geometry.attributes.position.count;
-      const floats = (from: string, size: number) => { const a = m.geometry.attributes[from], f = new Float32Array(n * size); if (a) for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) f[i * size + k] = a.getComponent(i, k); return new THREE.BufferAttribute(f, size); };
-      geo.setAttribute('position', floats('position', 3)); geo.setAttribute('normal', floats('normal', 3)); geo.setAttribute('uv', floats('uv', 2)); geo.setAttribute('worn', floats('color', 2));
-      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.geometry.index!.array), 1));
-      geo.applyMatrix4(m.matrixWorld);
-      let name = '';
-      for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) if (p.name) name = p.name;
-      kit.set(name, [...(kit.get(name) ?? []), { slot: (m.material as THREE.Material).name, geo }]);
-      m.geometry.dispose();
-    });
-  };
-  const image = async ([path, url]: [string, string]) => {
-    const t = new THREE.Texture(await createImageBitmap(new Blob([await bytes(url)], { type: 'image/webp' })));
-    // The models count from the top of a picture, as their file format does.
-    t.flipY = false; t.needsUpdate = true;
-    images.set(path.slice(path.lastIndexOf('/') + 1, -5), t);
-  };
-  await Promise.all([model(), ...Object.entries(FILES).map(image)]);
-})().catch((e) => { loading = undefined; kit.clear(); images.clear(); throw e; }));
+  const { scene } = await loader.parseAsync(await bytes(url), '');
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    // The packer stores small whole numbers and scales them back on the node.
+    const geo = new THREE.BufferGeometry(), n = m.geometry.attributes.position.count;
+    const floats = (from: string, size: number) => { const a = m.geometry.attributes[from], f = new Float32Array(n * size); if (a) for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) f[i * size + k] = a.getComponent(i, k); return new THREE.BufferAttribute(f, size); };
+    geo.setAttribute('position', floats('position', 3)); geo.setAttribute('normal', floats('normal', 3)); geo.setAttribute('uv', floats('uv', 2)); geo.setAttribute('worn', floats('color', 2));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.geometry.index!.array), 1));
+    geo.applyMatrix4(m.matrixWorld);
+    let name = '';
+    for (let p: THREE.Object3D | null = m; p && p !== scene; p = p.parent) if (p.name) name = p.name;
+    found.set(name, [...(found.get(name) ?? []), { slot: (m.material as THREE.Material).name, geo }]);
+    m.geometry.dispose();
+  });
+  for (const [name, parts] of found) kit.set(name, parts);
+}
+async function image(name: string, url: string) {
+  const t = new THREE.Texture(await createImageBitmap(new Blob([await bytes(url)], { type: 'image/webp' }), { premultiplyAlpha: 'none' }));
+  // The models count from the top of a picture, as their file format does.
+  t.flipY = false; t.needsUpdate = true;
+  images.set(name, t);
+}
 
 /** A copy of a texture, laid `per` times to a metre (or once over the model it was scanned with). */
 export function scan(name: string, per = 1, color = false) {
@@ -55,6 +60,8 @@ export function scan(name: string, per = 1, color = false) {
   t.needsUpdate = true; out.add(t);
   return t;
 }
+/** Have a texture made elsewhere let go of with the rest. */
+export const keep = (t: THREE.Texture) => { out.add(t); return t; };
 const made = new Set<THREE.Material>();
 /** Everything here outlives the battle it was drawn in, and holds on to that battle's renderer until it is disposed of. */
 export function releaseScans() {
@@ -99,6 +106,8 @@ export interface Surface {
   /** How much dust lies on top and is thrown up from the ground. */
   dust?: number; sand: number;
   grime?: number; rough?: number; metal?: number; bump?: number;
+  /** Snow or moss lying thick on top, with an edge to it: how much, 0 to 1, and its colour. */
+  lie?: number; lies?: number;
 }
 export function surface(o: Surface) {
   const per = o.per ?? 1, arm = scan(`${o.scan}_arm`, per), k = new THREE.MeshStandardMaterial({
@@ -109,12 +118,12 @@ export function surface(o: Surface) {
   if (o.tint !== undefined) k.color.multiplyScalar(2);
   // Down the picture is up its bumps.
   k.normalScale.set(o.bump ?? 1, -(o.bump ?? 1));
-  const own = { uNoise: { value: blotches() }, uSand: { value: new THREE.Color(o.sand) }, uWear: { value: new THREE.Vector4(o.wear ?? 0, o.rust ?? 0, o.dust ?? 0.6, o.grime ?? 0.5) } };
+  const own = { uNoise: { value: blotches() }, uSand: { value: new THREE.Color(o.sand) }, uWear: { value: new THREE.Vector4(o.wear ?? 0, o.rust ?? 0, o.dust ?? 0.6, o.grime ?? 0.5) }, uLies: { value: new THREE.Color(o.lies ?? 0) }, uLie: { value: o.lie ?? 0 } };
   k.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 worn; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = worn; vAt = (modelMatrix * vec4(position, 1.)).xyz; vUp = normalize(mat3(modelMatrix) * normal).y;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; uniform vec3 uSand; uniform vec4 uWear; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; uniform vec3 uSand; uniform vec4 uWear; uniform vec3 uLies; uniform float uLie; float lain; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       {
         vec2 q = vec2(vAt.x + vAt.z * .73, vAt.y + (vAt.x - vAt.z) * .31);
@@ -136,18 +145,87 @@ export function surface(o: Surface) {
         float dust = clamp(smoothstep(.4, .95, vUp) * (.25 + .75 * close.r) + exp(-h * 3.2) * (.35 + .6 * broad.r), 0., 1.) * uWear.z;
         diffuseColor.rgb = mix(diffuseColor.rgb, uSand * (.8 + .4 * close.g), dust);
         roughnessFactor = mix(roughnessFactor, .97, dust); metalnessFactor *= 1. - dust;
-      }`);
+        lain = uLie > 0. ? smoothstep(.5, .66, vUp * .62 + broad.r * .22 + close.g * .2 + fine.g * .12 - .3 + uLie * .24) * smoothstep(.3, .6, vUp) : 0.;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uLies * (.72 + .36 * close.g + .2 * fine.g), lain);
+        roughnessFactor = mix(roughnessFactor, .92, lain); metalnessFactor *= 1. - lain;
+      }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      normal = normalize(mix(normal, nonPerturbedNormal, lain * .85));`);
   };
   k.customProgramCacheKey = () => 'battlefield-surface';
   made.add(k);
   return k;
 }
 
+/** Leaves, cut out of their picture and lit from both sides. `worn` is how far out into the light each one is. */
+export function leafy(name: string, cast: number) {
+  const k = new THREE.MeshStandardMaterial({ map: scan(`${name}_color`, 1, true), normalMap: scan(`${name}_normal`), color: cast, roughness: 0.62, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.4, shadowSide: THREE.DoubleSide });
+  k.normalScale.set(0.8, -0.8);
+  k.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 worn; varying vec2 vWorn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = worn;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vWorn;')
+      .replace('#include <alphatest_fragment>', `
+        // Leaves far off would thin out to nothing; keep as much of them as there is close to.
+        diffuseColor.a = clamp((diffuseColor.a - .4) / max(fwidth(diffuseColor.a), .0001) + .5, 0., 1.) * step(.12, diffuseColor.a); if (diffuseColor.a < .5) discard; diffuseColor.a = 1.;
+        diffuseColor.rgb *= mix(.34, 1.25, vWorn.x) * mix(vec3(.82, .95, .8), vec3(1.2, 1.06, .8), vWorn.y);`)
+      // A leaf lights up from behind, and a mass of them is lit as one.
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(0., 1., 0., 0.)).xyz * .9);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.1, 1.25, .5) * directionalLights[0].color * .045 * pow(max(dot(normalize(vViewPosition), -directionalLights[0].direction), 0.), 2.);
+        #endif`);
+  };
+  k.customProgramCacheKey = () => 'battlefield-leafy';
+  made.add(k);
+  return k;
+}
+/** How near each bit of ground is to something standing on it, drawn from above with soft edges, and the size it covers in metres. North is up. */
+export function nearness(m: GroundMap) {
+  const px = 12, pad = 2, c = document.createElement('canvas');
+  c.width = (m.w + pad * 2) * px; c.height = (m.h + pad * 2) * px;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  for (const [blur, a] of [[9, 0.55], [3, 0.6]]) { g.filter = `blur(${blur}px)`; g.fillStyle = `rgba(255,255,255,${a})`; for (const p of m.pieces) if (!p.on && p.look !== 'ladder') g.fillRect((p.x + pad) * px, (m.h - p.y - p.h + pad) * px, p.w * px, p.h * px); }
+  const t = new THREE.CanvasTexture(c); out.add(t);
+  return { uNear: { value: t }, uSize: { value: new THREE.Vector2((m.w + pad * 2) * T, (m.h + pad * 2) * T) } };
+}
+/**
+ * A material worked out from where it is in the world, for land and for things with no picture of their own. `colour` sets `tone`, `rough`, `glint` (how bright a reflection may be)
+ * and the slope of the surface `bump` (in world space), from the point `vAt`, the normal `vFace`, and `vWorn`.
+ */
+export function worldly(key: string, own: Record<string, THREE.IUniform>, head: string, colour: string, k = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 })) {
+  const uniforms = { uNoise: { value: blotches() }, ...own };
+  k.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 worn; varying vec2 vWorn; varying vec3 vAt, vFace;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vWorn = worn; vec4 stood = vec4(position, 1.); vec3 facing = normal;
+      #ifdef USE_INSTANCING
+        stood = instanceMatrix * stood; facing = mat3(instanceMatrix) * facing;
+      #endif
+      vAt = (modelMatrix * stood).xyz; vFace = mat3(modelMatrix) * facing;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vWorn; varying vec3 vAt, vFace; uniform sampler2D uNoise; vec3 tone, bump, glowing = vec3(0.); float rough = 1., glint = 1.;\n${TRI}\n${head}`)
+      .replace('#include <map_fragment>', `{ vec3 up = normalize(vFace); ${colour} } diffuseColor.rgb *= tone;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(rough, .04, 1.);')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(bump, 0.)).xyz);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glowing;')
+      // Water and ice catch the sun, but not so as to blind.
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(.7 * glint)); reflectedLight.indirectSpecular = min(reflectedLight.indirectSpecular, vec3(.5 * glint));');
+  };
+  k.customProgramCacheKey = () => `battlefield-${key}`;
+  made.add(k);
+  return k;
+}
+/** A picture laid on from three sides, and the lean of its bumps. */
+const TRI = `vec3 sides(vec3 n) { vec3 a = pow(abs(n), vec3(5.)); return a / (a.x + a.y + a.z); }
+  vec3 laid(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy).rgb * w.x + texture2D(t, p.xz).rgb * w.y + texture2D(t, p.xy).rgb * w.z; }
+  vec3 leans(sampler2D t, vec3 p, vec3 w) {
+    vec2 x = (texture2D(t, p.zy).xy * 2. - 1.) * vec2(1., -1.), y = (texture2D(t, p.xz).xy * 2. - 1.) * vec2(1., -1.), z = (texture2D(t, p.xy).xy * 2. - 1.) * vec2(1., -1.);
+    return vec3(0., x.yx) * w.x + vec3(y.x, 0., y.y) * w.y + vec3(z.xy, 0.) * w.z; }`;
+
 /** Stand a modelled piece somewhere, a mesh for each of its materials. */
 export function put(into: THREE.Object3D, name: string, mats: (slot: string) => THREE.Material, o: { x?: number; y?: number; z?: number; turn?: number; size?: [number, number, number] } = {}) {
   for (const { slot, geo } of part(name)) {
     const m = new THREE.Mesh(geo, mats(slot));
     m.position.set(o.x ?? 0, o.y ?? 0, o.z ?? 0); m.rotation.y = o.turn ?? 0; if (o.size) m.scale.set(...o.size);
-    m.castShadow = m.receiveShadow = true; into.add(m);
+    m.castShadow = slot !== 'glass'; m.receiveShadow = true; into.add(m);
   }
 }
