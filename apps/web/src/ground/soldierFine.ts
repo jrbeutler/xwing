@@ -23,8 +23,8 @@ const SIDES: Wardrobe['sides'] = {
   p1: { suit: 0x5a636b, glove: 0x36322e, armour: 0x868d8f, accent: 0x2f7fb8, trim: 0x9da3a1, dark: 0x24272a, web: 0x5c5a4c, gun: 0x3a3e43, steel: 0x8d9298, visor: 0xa9a08c, cross: 0xb01c1c, lamp: 0x57c7ff },
   p2: { suit: 0x4a3f38, glove: 0x2c2522, armour: 0x5a4f49, accent: 0xc0621f, trim: 0xa85525, dark: 0x1e1b1a, web: 0x4d4334, gun: 0x35302e, steel: 0x7d7670, visor: 0x3a2413, cross: 0xb01c1c, lamp: 0xff8a30 },
 };
-/** `per`: how often its picture is laid to a metre. `lean`: how deep the pattern is. `grain`: how much its light and dark show. */
-export interface Stuff { pic: string; per: number; lean: number; grain: number; rough: number; metal: number; chip?: number; dust: number; folds?: string | THREE.Texture; env?: number }
+/** `soft`: takes light as cloth does, with no shine at its edges. `per`: how often its picture is laid to a metre. `lean`: how deep the pattern is. `grain`: how much its light and dark show. */
+export interface Stuff { pic: string; per: number; lean: number; grain: number; rough: number; metal: number; chip?: number; dust: number; folds?: string | THREE.Texture; env?: number; soft?: boolean }
 
 /** Makes the stuffs clothes are made of, with the dust of a place on them: for the soldiers here, and the ship's crew (war/crewFine.ts). */
 export function tailor(sand: number) {
@@ -79,6 +79,11 @@ export function tailor(sand: number) {
           #ifdef USE_NORMALMAP
             diffuseColor.rgb *= mix(.45, 1.15, smoothstep(.25, .95, open));
           #endif
+          #ifdef SOFT
+            // Washed many times: paler and greyer where it rubs, and in no two places the same.
+            float faded = clamp(.10 + (broad.r - .5) * .22 + (close.g - .5) * .2 + (fine.r - .5) * .12 + smoothstep(.7, 1., open) * .06, 0., .3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .5, .2))) * 1.1 + .008, faded);
+          #endif
           // Dirt gathers in corners and under things, and dust on top and from the ground up.
           float run = texture2D(uNoise, vec2((vRest.x + vRest.z) * 4.3, vRest.y * .5)).g;
           float dirt = clamp(nook * 1.1 + (broad.g - .5) * .7 + (run - .55) * 1.1 * (1. - abs(vFace.y)), 0., 1.) * min(1., uDust * 1.4);
@@ -99,8 +104,15 @@ export function tailor(sand: number) {
         // Nothing that has been worn for months is quite smooth.
         vec2 w = vec2(vRest.x + vRest.z * .6, vRest.y - vRest.z * .5) * 2.3;
         lean += (vec3(texture2D(uNoise, w).r, texture2D(uNoise, w + .31).r, texture2D(uNoise, w.yx + .67).r) - .5) * .30;
-        normal = normalize(normal + vTurn * lean * uLay.y * faceDirection);`);
+        normal = normalize(normal + vTurn * lean * uLay.y * faceDirection);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+        #ifdef SOFT
+          // Its loose fibres catch a little light along the edge, and it never shines: a shine is what makes cloth look like rubber.
+          material.specularColor *= .3; material.specularF90 = .12;
+          material.diffuseColor *= 1. + .55 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);
+        #endif`);
     };
+    if (o.soft) k.defines = { ...k.defines, SOFT: '' };
     k.customProgramCacheKey = () => 'soldier-fine';
     return k;
   };

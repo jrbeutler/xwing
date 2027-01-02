@@ -59,12 +59,12 @@ CAST = {
 me_ = CAST[args.id]
 KIT = me_["kit"]
 OF = {  # make_body's own numbers for the shell: where the neck is cut, and how thick each part is
-    "pilot": dict(neck=0.0, gloves=True, boot_top=0.30, t_suit=0.012, t_glove=0.004, t_boot=0.012),
-    "officer": dict(neck=0.0, gloves=False, boot_top=0.24, t_suit=0.010, t_glove=0, t_boot=0.010),
-    "medic": dict(neck=0.0, gloves=False, boot_top=0.14, t_suit=0.009, t_glove=0, t_boot=0.010),
-    "deck": dict(neck=0.0, gloves=True, boot_top=0.25, t_suit=0.012, t_glove=0.004, t_boot=0.012),
-    "tech": dict(neck=0.0, gloves=False, boot_top=0.20, t_suit=0.010, t_glove=0, t_boot=0.011),
-    "patient": dict(neck=0.0, gloves=False, boot_top=0.07, t_suit=0.007, t_glove=0, t_boot=0.005),
+    "pilot": dict(neck=0.0, gloves=True, boot_top=0.30, t_suit=0.006, t_glove=0.004, t_boot=0.012),
+    "officer": dict(neck=0.0, gloves=False, boot_top=0.24, t_suit=0.0055, t_glove=0, t_boot=0.010),
+    "medic": dict(neck=0.0, gloves=False, boot_top=0.14, t_suit=0.005, t_glove=0, t_boot=0.010),
+    "deck": dict(neck=0.0, gloves=True, boot_top=0.25, t_suit=0.006, t_glove=0.004, t_boot=0.012),
+    "tech": dict(neck=0.0, gloves=False, boot_top=0.20, t_suit=0.0055, t_glove=0, t_boot=0.011),
+    "patient": dict(neck=0.0, gloves=False, boot_top=0.07, t_suit=0.004, t_glove=0, t_boot=0.005),
 }[KIT]
 
 mb = base.load_make_body(me_["sex"], {"officer": "deckcrew", "deck": "deckcrew", "tech": "deckcrew", "patient": "undersuit"}.get(KIT, KIT), me_["seed"])
@@ -121,7 +121,29 @@ nf = gear.neck_frame(body)
 NC, NA = V3(nf["C"]), V3(nf["a"])
 whole = copy_of(basemesh)
 whole.modifiers.new("Armature", "ARMATURE").object = arm
-mb["curl_fingers"](arm, [px, whole])
+
+
+def hang_hands():
+    """Hands at rest: each finger curls more than the one before, and they lie together, the thumb beside them."""
+    rig = mb["RigData"](arm); rel, q = {}, mb["qaxis"]
+    for side, s in (("l", 1), ("r", -1)):
+        f = rig.dir(f"middle_01_{side}"); palm = (f.cross((rig.head(f"index_01_{side}") - rig.head(f"pinky_01_{side}")).normalized()) * s).normalized()
+        for fi, deg in (("index", (16, 24, 14)), ("middle", (22, 32, 18)), ("ring", (27, 37, 21)), ("pinky", (31, 38, 22))):
+            for j, a in enumerate(deg):
+                n = f"{fi}_0{j + 1}_{side}"; d = rig.dir(n)
+                rel[n] = q(d.cross(palm), a)
+                if not j:
+                    rel[n] = q(d.cross(f), 0.7 * math.degrees(d.angle(f))) @ rel[n] if d.angle(f) > 0.01 else rel[n]
+        for j, a in enumerate((26, 14, 16)):
+            n = f"thumb_0{j + 1}_{side}"; d = rig.dir(n)
+            rel[n] = q(d.cross(f), a) @ q(d.cross(palm), (16, 8, 8)[j])
+    return rel
+
+
+# curl_fingers, with this pose in place of its own.
+RD = mb["RigData"]; pose = hang_hands(); real = RD.apply
+RD.apply = lambda self, rel, *a, **k: real(self, pose if rel else rel, *a, **k)
+mb["curl_fingers"](arm, [px, whole]); RD.apply = real
 mb["prune_bones"](arm, [px, whole, eyes])
 bones = mb["bone_names"](arm)
 rig = mb["RigData"](arm)
@@ -215,7 +237,14 @@ for b, hits, wide in harness(hold):
     hold.strip(b, hits, wide, "web", 0.0015, 0.004)
 # Something far off, so that there is always a piece to miss.
 plates = [p.ob for p in hold.out] or [box("dark", "pelvis", (0.01, 0.01, 0.01), (3, 3, 3)).ob]
-fine = cloth.settle(px, zones, plates, frames=26, excess={"patient": 0.10, "medic": 0.16, "officer": 0.10}.get(KIT, 0.2), loose=0.004)
+fine = cloth.settle(px, zones, plates, frames=26, excess={"patient": 0.09, "medic": 0.13, "officer": 0.07}.get(KIT, 0.14), loose=0.003,
+                     grain=(0.0095, 0.0048), bend=0.03, weight=1.0, most={"officer": 0.012}.get(KIT, 0.018), crisp=0.62)
+# The folds are in the cloth's own shape, not only in its picture: px becomes the fine cloth, thinned out where it is flat.
+px.data = fine.data.copy()
+d_ = px.modifiers.new("d", "DECIMATE"); d_.ratio = 15000 / sum(len(p.vertices) - 2 for p in px.data.polygons); d_.use_collapse_triangulate = True
+mb["apply_modifiers"](px)
+zones = np.empty(len(px.data.polygons), np.int32); px.data.attributes["zone"].data.foreach_get("value", zones)
+log("thinned to", len(px.data.polygons))
 for o in plates:
     bpy.data.objects.remove(o, do_unlink=True)
 U_, W_ = np.array(nf["u"]), np.array(nf["w"])
@@ -263,6 +292,13 @@ def patch(hit_of, w, h, mat="sewn", thick=0.0035, nu=5, nv=5, up=0.0012, bevel=0
     if nr.dot(q[1]) < 0:
         fs = [f[::-1] for f in fs]
     add([finish(vs, fs, mat, "skin", thick, bevel)], name)
+
+
+def armholes(L):
+    for s in (1, -1):
+        mid = S(s, sh.lerp(el, 0.02))
+        seam(L, [h for h in about(L, mid, (s, 0.1 , -0.22), 48) if (h[0] - mid).length < 0.115])
+        seam(L, [outward(L, S(s, hipz.lerp(kn, t)), (-s, 0, 0)) for t in np.linspace(0.4, 1, 14)])
 
 
 def pocket(hit_of, w, h, flap=0.3, mat="sewn", name=""):
@@ -542,6 +578,7 @@ if KIT == "patient":
     k.strip("skin", ring(L, trunk_mid(WAIST - 0.02), (0, 0, 1)), 0.030, "sewn", 0.0008, 0.0025)
     loop_band(L, el, wr, 0.90, 1, 0.012, "white", "tag", 0.0016, 0.004, r=0.11)
     add(k.out)
+armholes(L)
 if KIT != "patient":
     for s in (1, -1):
         seam(L, [limb_at(L, hipz, an, t, 90, s)(0, 0) for t in np.linspace(0.06, 0.92, 26)])
@@ -685,13 +722,23 @@ for o, (x, y, w_, h_) in ((hair_o, (0, 0.25, 1, 0.75)), (brow_o, (0, 0, 0.5, 0.2
     uv.foreach_set("uv", a.astype(np.float32).ravel())
 for o in bpy.data.objects:
     o.hide_render = False
+# What is worn over the cloth presses it down.
+over = cloth.mesh_tree([p.ob for _, p in parts if p.mat != "stitch"]); P, _ = arrays(px); nor = cloth.normals(px.data); E_ = cloth.links(px.data); push = np.zeros(len(P))
+for i in range(len(P)):
+    n = V3(nor[i]); h = over.ray_cast(V3(P[i]) + n * 0.0005, -n, 0.014)
+    if h[0] is not None and abs(h[1].dot(n)) > 0.5:
+        push[i] = min(0.016, h[3] + 0.0025)
+for _ in range(2):
+    near = push.copy(); np.maximum.at(near, E_[:, 0], push[E_[:, 1]] * 0.6); np.maximum.at(near, E_[:, 1], push[E_[:, 0]] * 0.6); push = near
+# (Not at the neck, where the collar stands on its edge.)
+push *= np.clip((np.linalg.norm(P - np.array(NC), axis=1) - 0.11) / 0.03, 0, 1)
+mb["set_coords"](px, P - nor * push[:, None])
 cloth.bake(px, fine, os.path.join(args.out, f"{args.id}_folds.webp"), 1024)
-# Where the settled cloth has doubled over itself the picture turns away from the surface: lean those back.
+# Where the settled cloth has doubled over itself the picture turns away from the surface: lean those back. (Blue is how open each place is.)
 from PIL import Image
 at = os.path.join(args.out, f"{args.id}_folds.webp")
 n_ = np.asarray(Image.open(at).convert("RGB")).astype(float) / 127.5 - 1
-k_ = np.clip((n_[..., 2:] - 0.45) / 0.35, 0, 1)
-n_[..., :2] *= k_; n_[..., 2:] = np.sqrt(np.maximum(0.04, 1 - (n_[..., :2] ** 2).sum(-1, keepdims=True)))
+r_ = np.hypot(n_[..., 0], n_[..., 1])[..., None]; n_[..., :2] *= np.minimum(1, 0.75 / np.maximum(r_, 1e-3))
 Image.fromarray(((n_ + 1) * 127.5).round().clip(0, 255).astype(np.uint8)).save(at, quality=90, method=6)
 at_folds = at
 log("folds baked")

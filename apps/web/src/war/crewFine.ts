@@ -21,8 +21,8 @@ const MADE: Record<string, [string, number]> = {
   skin: ['skin', 0xffffff], eye: ['eye', 0xffffff], hair: ['hair', 0xffffff], brow: ['brow', 0xffffff], lash: ['brow', 0xffffff],
 };
 const STUFF: Record<string, Stuff> = {
-  suit: { pic: 'linen', per: 5.5, lean: 0.75, grain: 0.6, rough: 0.9, metal: 0, dust: 0.16 }, sewn: { pic: 'linen', per: 5.5, lean: 0.75, grain: 0.6, rough: 0.9, metal: 0, dust: 0.16 }, cloth: { pic: 'linen', per: 8, lean: 0.6, grain: 0.5, rough: 0.92, metal: 0, dust: 0.1 },
-  web: { pic: 'webbing', per: 10, lean: 0.9, grain: 0.7, rough: 0.9, metal: 0, dust: 0.15 }, hide: { pic: 'hide', per: 6, lean: 0.7, grain: 0.6, rough: 0.55, metal: 0, dust: 0.2 },
+  suit: { pic: 'linen', per: 5.5, lean: 1, grain: 0.8, soft: true, rough: 0.9, metal: 0, dust: 0.16 }, sewn: { pic: 'linen', per: 5.5, lean: 1, grain: 0.8, soft: true, rough: 0.9, metal: 0, dust: 0.16 }, cloth: { soft: true, pic: 'linen', per: 8, lean: 0.6, grain: 0.5, rough: 0.92, metal: 0, dust: 0.1 },
+  web: { soft: true, pic: 'webbing', per: 10, lean: 0.9, grain: 0.7, rough: 0.9, metal: 0, dust: 0.15 }, hide: { pic: 'hide', per: 6, lean: 0.9, grain: 0.7, rough: 0.74, metal: 0, dust: 0.2 },
   metal: { pic: 'coat', per: 4, lean: 0.15, grain: 0.25, rough: 0.34, metal: 0.85, chip: 0.15, dust: 0.05 }, glass: { pic: 'coat', per: 1, lean: 0, grain: 0.05, rough: 0.1, metal: 0.6, dust: 0 },
 };
 
