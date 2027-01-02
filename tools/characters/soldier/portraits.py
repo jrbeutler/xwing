@@ -35,6 +35,8 @@ def one(name):
 ap = argparse.ArgumentParser()
 ap.add_argument("--jobs", type=int, default=3)
 ap.add_argument("--only", nargs="*")
+ap.add_argument("--dir", default=OUT)
 a = ap.parse_args()
+OUT = a.dir
 with cf.ThreadPoolExecutor(a.jobs) as ex:
     sys.exit(0 if all(list(ex.map(one, a.only or CAST))) else 1)

@@ -27,12 +27,14 @@ import anim  # noqa: E402
 import base  # noqa: E402
 import cloth  # noqa: E402
 from detail import Lay  # noqa: E402
+from lean import lean  # noqa: E402
 from geo import Part, box, finish, hose, tube  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--id", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--preview")
+ap.add_argument("--blend", help="save the finished person here (portrait.py takes the clothes from it)")
 ap.add_argument("--no-export", action="store_true")
 args = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
 V3, T0 = Vector, time.time()
@@ -103,15 +105,7 @@ def prep():
     s["phenotype"].update(age=mb["specmod"].age_to_macro(me_["years"]), race=me_["race"], muscle=me_["muscle"], weight=me_["weight"], height=me_["height"], proportions=0.85, cupsize=0.4)
     for t in s["targets"]:
         t["value"] = round(t["value"] * me_.get("face", 0.5), 3)
-    # Lean, strong faces: high cheekbones over hollow cheeks, a clear jaw and chin, a brow that shades the eyes.
-    man = me_["sex"] == "male"
-    s["targets"] = [t for t in s["targets"] if not t["target"].startswith(("head-", "cheek", "l-cheek", "r-cheek", "chin", "neck"))]
-    cut = {"head-fat-decr": 0.65, "neck-double-decr": 0.7, "chin-bones-incr": 0.7 if man else 0.3, "chin-prominent-incr": 0.4 if man else 0.2, "chin-width-incr": 0.35 if man else 0, "chin-jaw-drop-decr": 0.25, "head-square": 0.45 if man else 0, "head-diamond": 0.15 if man else 0.4,
-           "eyebrows-trans-forward": 0.5 if man else 0.15, "eyebrows-trans-down": 0.3 if man else 0, "nose-point-width-decr": 0.3, "nose-width2-decr": 0.25, "chin-cleft-incr": 0.35 if man else 0, "forehead-temple-decr": 0.25}
-    for side in "lr":
-        cut.update({f"{side}-cheek-bones-incr": 0.75 if man else 0.6, f"{side}-cheek-volume-decr": 0.8 if man else 0.6, f"{side}-cheek-inner-decr": 0.5, f"{side}-cheek-trans-up": 0.35, f"{side}-eye-bag-decr": 0.3})
-    cut.update(me_.get("cut", {}))
-    s["targets"] += [{"target": k, "value": v} for k, v in cut.items() if v]
+    s["targets"] = lean(s["targets"], me_["sex"], me_.get("cut"))
     s.update(skin=me_["skin"], hair=me_["hair"], eye_texture=me_["eye"], skin_hue=0.0, skin_sat=1.0)
     return s
 
@@ -699,6 +693,7 @@ n_ = np.asarray(Image.open(at).convert("RGB")).astype(float) / 127.5 - 1
 k_ = np.clip((n_[..., 2:] - 0.45) / 0.35, 0, 1)
 n_[..., :2] *= k_; n_[..., 2:] = np.sqrt(np.maximum(0.04, 1 - (n_[..., :2] ** 2).sum(-1, keepdims=True)))
 Image.fromarray(((n_ + 1) * 127.5).round().clip(0, 255).astype(np.uint8)).save(at, quality=90, method=6)
+at_folds = at
 log("folds baked")
 bpy.data.objects.remove(fine, do_unlink=True)
 
@@ -850,6 +845,11 @@ if args.preview:
         cam.location = frm; cam.rotation_euler = (V3(at) - V3(frm)).to_track_quat("-Z", "Y").to_euler(); sc.render.resolution_x, sc.render.resolution_y = wh
         sc.render.image_settings.file_format = "PNG"; sc.render.filepath = os.path.join(args.preview, f"{args.id}_{tag}.png"); bpy.ops.render.render(write_still=True)
     log("previewed")
+if args.blend:
+    nt = MATS["suit"].node_tree; t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(os.path.abspath(at_folds)); t.image.colorspace_settings.name = "Non-Color"; t.image.pack()
+    n_ = nt.nodes.new("ShaderNodeNormalMap"); nt.links.new(t.outputs["Color"], n_.inputs["Color"]); nt.links.new(n_.outputs["Normal"], nt.nodes["Principled BSDF"].inputs["Normal"])
+    sc = bpy.context.scene; sc["neck"] = list(NC); sc["neck_r"] = [nf["rx"], nf["ry"]]
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.blend)); log("SAVED", args.blend)
 if args.no_export:
     sys.exit(0)
 raw = os.path.join(args.out, args.id + ".raw.glb")
