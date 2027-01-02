@@ -15,7 +15,7 @@ export const ITEMS: Record<AbilityId | 'move', { name: string; icon: IconId; abo
   shoot: { name: 'Fire', icon: 'rifle', key: 'f', about: 'Aim at an enemy in sight. Fire as often as there are actions for.' },
   sidearm: { name: 'Sidearm', icon: 'pistol', key: 'p', about: 'A pistol shot at an enemy close by. Fire as often as there are actions for.' },
   melee: { name: 'Melee', icon: 'melee', key: 'k', about: 'Strike an enemy right beside them. One action. Cover is no help against it.' },
-  overwatch: { name: 'Overwatch', icon: 'overwatch', key: 'o', about: 'Needs one action and ends the turn. Fires at the first enemy who moves in sight.' },
+  overwatch: { name: 'Overwatch', icon: 'overwatch', key: 'o', about: 'Needs one action and ends the turn. Fires at the first enemy who moves in sight. A hit stops them and ends their turn.' },
   revive: { name: 'Revive', icon: 'revive', key: 'r', about: 'Get the downed soldier beside them up again, with half their health and one action.' },
   hunker: { name: 'Hunker', icon: 'hunker', key: 'h', about: 'Ends the turn. Much harder to hit in cover.' },
   rungun: { name: 'Run & gun', icon: 'rungun', key: 'n', about: 'One extra action this turn. Then it needs a few rounds.' },

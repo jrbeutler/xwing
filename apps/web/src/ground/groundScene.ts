@@ -366,7 +366,7 @@ export class GroundScene {
     let best = -1, top = -1;
     SIDES.forEach((d, i) => { const k = v.cover[i] ? v.cover[i] * 0.25 + toward(d) + (i === ahead ? 0.2 : 0) + (i === v.hides ? 0.15 : 0) : -1; if (k > top) { top = k; best = i; } });
     v.hides = best;
-    const tight = v.u.hunkered || !!v.u.suppressedBy;
+    const tight = v.u.hunkered || !!v.u.stopped || !!v.u.suppressedBy;
     v.want.set(0, 0, 0); m.low = false;
     if (best < 0) {
       m.hiding = { cover: 0, shoulder: 'l', tight };

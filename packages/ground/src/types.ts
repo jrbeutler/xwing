@@ -23,7 +23,7 @@ export interface GroundMap { id: string; name: string; blurb: string; theme: The
 export interface Unit {
   id: string; side: Side; cls: ClassId; name: string; x: number; y: number; hp: number; maxHp: number; ap: number;
   uses: Partial<Record<AbilityId, number>>; cooldown: number; perks: PerkId[]; /** Those already used this round. */ spent: PerkId[];
-  overwatch: boolean; hunkered: boolean; /** Just revived, and keeping low until their next turn. */ low: boolean; /** Pinned by this unit's suppressing fire. */ suppressedBy: string | null;
+  overwatch: boolean; hunkered: boolean; /** Just revived, and keeping low until their next turn. */ low: boolean; /** Pinned by this unit's suppressing fire. */ suppressedBy: string | null; /** Hit by overwatch on the move, and keeping down until their next turn. */ stopped?: boolean;
   /** out: got away. carried: over a comrade's shoulder. */
   status: 'up' | 'down' | 'dead' | 'carried' | 'out'; /** Turns of yours left to revive them, once down. */ bleed: number; carrying: string | null;
   /** Enemies start in groups that don't know you're there. */
@@ -45,6 +45,8 @@ export type GroundEvent = (
   | { type: 'shot'; id: string; target: string; how: 'shot' | 'sidearm' | 'melee' | 'overwatch' | 'suppress' | 'finish' | 'cover'; chance: number; hit: boolean; crit: boolean; damage: number; /** The line it takes: where each stands or leans out to. */ from: Tile; to: Tile }
   | { type: 'blast'; id: string; at: Tile; how: 'grenade' | 'rocket' | 'strike'; hits: { id: string; damage: number }[]; broken: string[] }
   | { type: 'fell'; id: string; dead: boolean }
+  /** Overwatch hit them on the move: their turn is over, and a move to cover follows if there is any near. */
+  | { type: 'stopped'; id: string }
   | { type: 'healed'; id: string; target: string; hp: number; revived: boolean }
   | { type: 'did'; id: string; what: AbilityId; target?: string }
   | { type: 'bleeding'; id: string; left: number }

@@ -194,6 +194,39 @@ describe('ground mission', () => {
     expect(s.log.filter((e) => e.type === 'shot' && e.how === 'overwatch').length).toBe(1);
     expect(unitOf(s, 'a2').overwatch).toBe(false);
   });
+  /** e1 moves through the sights of a1 and a2, until a seed where the first shot does what is wanted. */
+  const watched = (hit: boolean, pieces: [number, number, boolean][] = [], more: (s: GroundState) => void = () => {}) => {
+    for (let seed = 1; seed < 200; seed++) {
+      let s = field(pieces, seed); put(s, 'a2', 6, 5); Object.assign(unitOf(s, 'e1'), { hp: 50, maxHp: 50 }); more(s);
+      for (const id of ['a1', 'a2']) s = applyGround(s, { type: 'overwatch', unit: id });
+      s = applyGround(applyGround(s, { type: 'endTurn' }), { type: 'move', unit: 'e1', to: { x: 12, y: 11 } });
+      if ((s.log.find((e) => e.type === 'shot') as { hit: boolean }).hit === hit) return s;
+    }
+    throw new Error('never');
+  };
+  it('a hit from overwatch ends the turn of whoever was moving, and the others keep their shots', () => {
+    const s = watched(true), e = unitOf(s, 'e1');
+    expect(kinds(s)).toEqual(['move', 'shot', 'stopped']);
+    expect(e).toMatchObject({ ap: 0, stopped: true, x: 6, y: 11 });
+    expect(unitOf(s, 'a2').overwatch).toBe(true);
+    expect(() => applyGround(s, { type: 'move', unit: 'e1', to: { x: 8, y: 11 } })).toThrow();
+    const next = applyGround(applyGround(s, { type: 'endTurn' }), { type: 'endTurn' });
+    expect(unitOf(next, 'e1')).toMatchObject({ ap: 3, stopped: false });
+  });
+  it('they dive behind cover from the shooter, and no nearer', () => {
+    const s = watched(true, [[7, 11, false], [7, 9, true]]), e = unitOf(s, 'e1'), to = s.log.at(-1)!;
+    expect(to).toMatchObject({ type: 'move', scamper: true });
+    const hit = s.log.find((x) => x.type === 'stopped')!.units.find((u) => u.id === 'e1')!, near = (t: { x: number; y: number }) => Math.min(...['a1', 'a2'].map((id) => Math.hypot(t.x - unitOf(s, id).x, t.y - unitOf(s, id).y)));
+    expect(near(e)).toBeGreaterThanOrEqual(near(hit) - 0.01);
+    expect(coverFrom(s, e, unitOf(s, 'a1'))).toBeGreaterThan(0);
+  });
+  it('a miss does not stop them', () => {
+    const s = watched(false); expect(s.log.filter((e) => e.type === 'shot').length).toBe(2);
+  });
+  it('nobody is stopped on top of a comrade', () => {
+    const s = watched(true, [], (x) => put(x, 'e2', 6, 11)), a = unitOf(s, 'e1'), b = unitOf(s, 'e2');
+    expect(a.x === b.x && a.y === b.y).toBe(false); expect(a.ap).toBe(0);
+  });
   it('overwatch needs one action whatever the gun, and ends the turn', () => {
     for (const ap of [1, 3]) for (const id of ['a3', 'a4']) {
       const s = field(); unitOf(s, id).ap = ap;
@@ -430,12 +463,14 @@ describe('training and kit', () => {
     s = field(); give(s, 'a1', 'jammer'); expect(shot(s, 'e1', 'a1').chance).toBe(foe - 10);
   });
   it('a guardian fires twice on overwatch, and a field medic heals more', () => {
-    for (const [perk, n] of [[false, 1], [true, 2]] as const) {
-      let s = field(); s.units = s.units.filter((u) => ['a1', 'e1'].includes(u.id)); if (perk) give(s, 'a1', 'guardian');
+    for (const perk of [false, true]) for (let seed = 1; seed < 12; seed++) {
+      let s = field([], seed); s.units = s.units.filter((u) => ['a1', 'e1'].includes(u.id)); if (perk) give(s, 'a1', 'guardian');
       Object.assign(unitOf(s, 'e1'), { hp: 99, maxHp: 99 }); put(s, 'e1', 5, 9);
       s = applyGround(applyGround(s, { type: 'overwatch', unit: 'a1' }), { type: 'endTurn' });
       s = applyGround(s, { type: 'move', unit: 'e1', to: { x: 8, y: 9 } });
-      expect(s.log.filter((e) => e.type === 'shot' && e.how === 'overwatch')).toHaveLength(n);
+      // Once they are stopped, the second shot is kept for the next one.
+      const shots = s.log.filter((e) => e.type === 'shot' && e.how === 'overwatch') as { hit: boolean }[];
+      expect(shots).toHaveLength(perk && !shots[0].hit ? 2 : 1); expect(unitOf(s, 'a1').overwatch).toBe(perk && shots[0].hit);
     }
     let s = field(); s.units = s.units.filter((u) => u.id !== 'e1'); put(s, 'a4', 5, 6); give(s, 'a4', 'field'); Object.assign(unitOf(s, 'a1'), { hp: 1 });
     expect(unitOf(applyGround(s, { type: 'heal', unit: 'a4', target: 'a1' }), 'a1').hp).toBe(8);
