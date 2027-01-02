@@ -9,7 +9,7 @@ import { perDetail, Stage3D, wrap } from './stage3d';
 
 export type CrewSlot = 'initiative' | 'talent-0' | 'talent-1' | 'training' | 'pack' | 'gun';
 /** `cls`: a soldier of that role; without it, a pilot. `hurt`: in the med bay. */
-export interface Person { key: string; female: boolean; cls?: ClassId; gear?: GearId[]; suit?: number; skin?: number; hurt?: boolean }
+export interface Person { key: string; female: boolean; cls?: ClassId; gear?: GearId[]; suit?: number; skin?: number; face?: number; hurt?: boolean }
 export type Cheer = 'train' | 'pack-pouch' | 'pack' | 'gun' | 'join';
 
 interface Actor { p: Person; g: THREE.Group; man: Trooper | CrewMember; x: number; to: number; turned: number; gone: boolean }
@@ -99,7 +99,7 @@ class Quarters extends Stage3D {
     if (!p) return;
     let man: Trooper | CrewMember | null;
     if (p.cls) { const { cls } = p; man = soldier(() => { const t = Trooper.make(cls, 'p1', p.female); t.wear(p.gear ?? []); return t; }); }
-    else man = person(p.female ? 'pilot_f' : 'pilot_m', { tint: p.suit, skin: p.skin });
+    else man = person(p.female ? 'pilot_f' : 'pilot_m', { tint: p.suit, skin: p.skin, face: p.face });
     if (!man) return;
     man.traverse((o) => { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; });
     const g = new THREE.Group();

@@ -9,7 +9,7 @@ import { perDetail, Stage3D } from './stage3d';
 import { graphics } from '../graphics';
 
 /** `cls`: a soldier of that role, who walks in wearing its armour. `turns`: until they are up again. */
-export interface Patient { key: string; female: boolean; skin: number; cls?: ClassId; turns: number }
+export interface Patient { key: string; female: boolean; skin: number; face?: number; cls?: ClassId; turns: number }
 /** Everyone, the bed looked at from close by, or the wall. */
 export type WardView = 'all' | 'wall' | number;
 
@@ -147,7 +147,7 @@ class Ward extends Stage3D {
     if (b?.who && !b.body) { this.lay(b); b.burst = 1; }
   }
   private lay(b: Bed) {
-    const p = b.who!, id: CrewId = p.female ? 'deck_b' : 'patient', man = person(id, { clip: 'lie', tint: p.cls ? 0x49606f : 0x35507c, skin: p.skin, bare: true });
+    const p = b.who!, id: CrewId = p.female ? 'deck_b' : 'patient', man = person(id, { clip: 'lie', tint: p.cls ? 0x49606f : 0x35507c, skin: p.skin, face: p.face, bare: true });
     if (!man) return;
     this.dress(man); man.position.set(0, TOP - 0.02, 0); b.g.add(man); b.body = man;
   }

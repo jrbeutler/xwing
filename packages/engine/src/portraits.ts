@@ -9,7 +9,7 @@ import type { RosterPilot } from './roster';
 export const PORTRAIT_COUNT = 64;
 export const PORTRAIT_SEEDS: readonly number[] = Array.from({ length: PORTRAIT_COUNT }, (_, i) => i + 1);
 
-/** The pool's faces by sex (tools/characters/out/portraits/pool.json). */
+/** The pool's faces by sex (apps/web/src/assets/portraits/pool.json; who they are: tools/characters/portraits/people.py). */
 export const PORTRAITS_BY_SEX: Readonly<Record<'female' | 'male', readonly number[]>> = {
   female: [1, 3, 4, 7, 8, 13, 14, 16, 18, 21, 25, 28, 31, 32, 36, 39, 41, 43, 44, 45, 47, 49, 51, 55, 57, 59, 60, 63],
   male: [2, 5, 6, 9, 10, 11, 12, 15, 17, 19, 20, 22, 23, 24, 26, 27, 29, 30, 33, 34, 35, 37, 38, 40, 42, 46, 48, 50, 52, 53, 54, 56, 58, 61, 62, 64],
@@ -17,16 +17,16 @@ export const PORTRAITS_BY_SEX: Readonly<Record<'female' | 'male', readonly numbe
 
 /**
  * The named pilots' faces, by pilot card, hand-picked from the pool:
- * - Mara Venn, the veteran Wasp ace: 36 (woman, 45, dark ponytail, navy suit).
- * - Syl Ketch, the hotshot: 16 (woman, 31, ponytail, a slight smile).
- * - Tobin Reyes, the marksman: 26 (man, 28, determined).
- * - Ilse Kord, the Kestrel captain the campaign rescues: 3 (woman, 30, ponytail, navy suit).
- * - Kira Solace, the Javelin ace: 13 (woman, 36, braids, determined).
+ * - Mara Venn, the veteran Wasp ace: 36 (woman, 45, greying ponytail, a scar through her left brow, navy suit).
+ * - Syl Ketch, the hotshot: 16 (woman, 31, short crimson hair, a slight smile).
+ * - Tobin Reyes, the marksman: 26 (man, 28, grey eyes, stubble, determined).
+ * - Ilse Kord, the Kestrel captain the campaign rescues: 3 (woman, 30, chestnut ponytail, green eyes, navy suit).
+ * - Kira Solace, the Javelin ace: 13 (woman, 36, black braid, a scar through her left brow, determined).
  * - Wren Tal: 43 (woman, 27, braid, determined).
- * - Bram Holloway, the bomber pilot: 5 (man, 39, a slight smile).
- * - Drav Okono, the freighter commander: 27 (man, 45, a slight smile).
- * - Tessa Varn, the signals pilot: 44 (woman, 41, braid).
- * - Corin Hale, the gunner: 53 (man, 32).
+ * - Bram Holloway, the bomber pilot: 5 (man, 39, brown beard, a slight smile).
+ * - Drav Okono, the freighter commander: 27 (man, 45, shaved head, white beard, a slight smile).
+ * - Tessa Varn, the signals pilot: 44 (woman, 41, silver braid).
+ * - Corin Hale, the gunner: 53 (man, 32, chestnut moustache).
  * Call-sign pilots avoid these faces while others are free, so a story pilot joining later keeps theirs alone.
  */
 export const STORY_PORTRAITS: Readonly<Record<string, number>> = {

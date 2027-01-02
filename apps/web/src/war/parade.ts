@@ -79,7 +79,7 @@ class Parade extends Stage3D {
       let man: Actor['man'] = null, hull: Actor['hull'] = null, embers: Actor['embers'] = null;
       if (m.look && !m.gone) {
         if (m.look.cls) { const { cls, female, gear } = m.look; man = soldier(() => { const t = Trooper.make(cls, 'p1', female); t.wear(gear ?? []); return t; }); }
-        else man = person(m.look.female ? 'pilot_f' : 'pilot_m', { tint: m.look.suit, skin: m.look.skin });
+        else man = person(m.look.female ? 'pilot_f' : 'pilot_m', { tint: m.look.suit, skin: m.look.skin, face: m.look.face });
         if (man) { man.traverse((o) => { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }); g.add(man); }
       } else if (m.ship && !m.gone) {
         // Its nose toward you, and a little to the side.

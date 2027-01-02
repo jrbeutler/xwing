@@ -12,6 +12,7 @@ tools/characters/
     gear.py               procedural gear library (suit, neck ring, chest unit, hoses, helmet ...)
     render_all.sh         seeds 1-8 at 512 px + contact sheet
     render_pool.py        portrait pool for the game (seeds 1..N, 192 px PNG + WebP, pool.json)
+    people.py             who the game's 64 pilots are: each one's features, hair, beard and marks (`CAST`), for portraits and 3D heads alike; pool.py writes them to pool.json
     make_sheet.py         contact sheet from PNGs
     to_webp.py            PNG -> WebP with Blender's encoder
     imgdiff.py            pixel diff of two images (regression checks)
@@ -22,7 +23,8 @@ tools/characters/
     spec.py               seeded face/body/outfit choices (pure Python)
     render_preview.py     contact sheet of an exported GLB (front, 3/4, back, walk, talk, lie, face)
     fine.py               the same people in detail, for Graphics Detailed and Full: full face mesh, hair strands, sewn clothes, blink/open/smile shapes
-    portrait.py           one of make_pilot.py's people in the 3D pilots' suit; portraits.sh -> the 64 in apps/web/src/assets/portraits/
+    portrait.py           one of people.py's people in the 3D pilots' suit; portraits.sh -> the 64 in apps/web/src/assets/portraits/
+    heads.py              the same 64 people's heads for the 3D pilots; build_heads.sh -> apps/web/src/assets/crew/heads/
     build_fine.sh         -> apps/web/src/assets/crew/fine/ (who they are: `CAST` in fine.py; how lean the faces are, as in the portraits: portraits/lean.py)
     build_crew.sh         the game's starter set -> apps/web/src/assets/crew/*.glb + out/fullbody/<id>.png
   soldier/              the ground missions' soldiers: armoured body, class kits, guns and clips (see "Soldiers" below)
@@ -74,9 +76,11 @@ tools/characters/portraits/render_all.sh [seeds...]
 python3 tools/characters/portraits/render_pool.py [--count 64] [--size 192] [--hidpi] [--jobs 2]
 ```
 
-`pool.json` records, per seed: sex, age, ethnicity weights, skin, eye/hair colour, hair style,
-expression, helmet (y/n, paint, visor, oxygen mask), suit colour, chest unit and squadron number,
-for picking story pilots. A seed always produces the same pilot.
+The game's `pool.json` records, per seed: sex, age, ethnicity weights, skin, eye/hair colour, hair style, features, beard, marks,
+expression and suit colour, for picking story pilots. A seed always produces the same pilot.
+
+To change a pilot's face, edit their line in `people.py`, then run `fullbody/portraits.sh <seed>`, `fullbody/build_heads.sh <seed>` (the first
+time without seeds) and `python3 portraits/pool.py`. After a change to `paint` or `landmarks`, delete `out/suits/painting.npz` first.
 
 ```sh
 # full-body crew (needs gltfpack: npm i --prefix ~/.cache/crewtools gltfpack, or GLTFPACK=/path)

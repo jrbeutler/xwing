@@ -447,7 +447,7 @@ def main(tune=None, dress=None):
     hi["eyelashes"] = f"{spec['eyelashes']}/{spec['eyelashes']}.mhclo"
     hi["teeth"] = "teeth_base/teeth_base.mhclo"
     hi["tongue"] = "tongue01/tongue01.mhclo"
-    hi["hair"] = "" if g["helmet"] else f"{spec['hair']}/{spec['hair']}.mhclo"
+    hi["hair"] = "" if g["helmet"] or spec["hair"] in ("buzz", "bald") else f"{spec['hair']}/{spec['hair']}.mhclo"
     hi["skin_mhmat"] = f"{spec['skin']}/{spec['skin']}.mhmat"
     hi["skin_material_type"] = "ENHANCED_SSS"
     hi["eyes_material_type"] = "PROCEDURAL_EYES"

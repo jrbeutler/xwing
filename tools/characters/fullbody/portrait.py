@@ -1,11 +1,10 @@
-"""A pilot's portrait: one of the 64 people of portraits/make_pilot.py, lean in the face, in the flight suit the 3D pilots wear, helmet off.
+"""A pilot's portrait: one of the 64 in portraits/people.py, in the flight suit the 3D pilots wear, helmet off.
 
   blender -b --python tools/characters/fullbody/portrait.py -- --seed 7 --suits DIR --out x.webp
 
 DIR has pilot_m.blend and pilot_f.blend, saved by `fine.py --blend`. portraits.sh does it all. Never pass --factory-startup."""
 import argparse
 import os
-import random
 import sys
 
 import bpy
@@ -14,7 +13,7 @@ from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "portraits")]
-from lean import lean  # noqa: E402
+import people  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--seed", type=int, required=True)
@@ -47,6 +46,7 @@ def script(path, argv):
 P = script(os.path.join(HERE, "..", "portraits", "make_pilot.py"), ["--seed", str(a.seed), "--helmet", "off", "--size", str(a.size), "--out", a.out, "--cpu"])
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
+SPEC = {}
 SEX = P["build_spec"](a.seed)["sex"]
 with bpy.data.libraries.load(os.path.join(a.suits, f"pilot_{SEX[0]}.blend")) as (src, to):
     to.objects, to.scenes = list(src.objects), list(src.scenes)
@@ -69,12 +69,11 @@ for m in {s.material for o in suit for s in o.material_slots if s.material}:
 
 
 def tune(spec):
-    """The same person as ever, but lean."""
-    spec["targets"] = lean(spec["targets"], spec["sex"], scale=0.6)
-    spec["phenotype"].update(muscle=0.64, weight=0.46, height=0.6, proportions=0.85, cupsize=0.4)
+    people.tune(spec); P["HAIR_COLOURS"]["own"] = (spec["rgb"], {}); SPEC.update(spec)
 
 
 def dress(body, by):
+    people.finish(P, SPEC, body, by, os.path.join(a.suits, "painting.npz"))
     G = P["gear"].Body(body, by["Eyebrows"][0])
     nf = P["gear"].neck_frame(G)
     C = Vector(nf["C"]); k = min(1.1, max(0.92, max(nf["rx"] / neck_r[0], nf["ry"] / neck_r[1])))

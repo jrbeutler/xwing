@@ -40,7 +40,7 @@ export function openMed(o: { get(): War; keep(w: War): void; map(at: SystemId): 
   }
   const patient = (w: War, x: InBed | null): Patient | null => x && {
     key: x.id, turns: x.back - w.turn, cls: x.soldier?.cls,
-    female: x.pilot ? PORTRAITS_BY_SEX.female.includes(portraitOf(x.pilot)) : WOMEN.includes(x.name.split(' ')[0]), skin: x.pilot ? skinOf(portraitOf(x.pilot)) : soldierSkin(x.name),
+    female: x.pilot ? PORTRAITS_BY_SEX.female.includes(portraitOf(x.pilot)) : WOMEN.includes(x.name.split(' ')[0]), skin: x.pilot ? skinOf(portraitOf(x.pilot)) : soldierSkin(x.name), face: x.pilot && portraitOf(x.pilot),
   };
   const face = (x: InBed, size: number) => (x.pilot ? portraitImg(x.pilot, size) : soldierFace(x.soldier!, size));
   const downs = (x: Soldier) => `<span class="md-downs" role="img" aria-label="Down ${x.downs} of ${MAX_DOWNS}">${Array.from({ length: MAX_DOWNS }, (_, i) => `<i class="${i < x.downs ? 'hit' : ''}"></i>`).join('')}</span>`;
