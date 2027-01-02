@@ -2,13 +2,13 @@
 // page; whoever didn't leaves a red light on the deck. A fleet's ships come in the same way. No rules: it draws what it is given.
 import * as THREE from 'three';
 import { FLEET_SHIPS } from '@xw/fleet';
-import { loadCrew, spawnCrew, type CrewMember } from '../crewAsset';
+import type { CrewMember } from '../crewAsset';
 import { loadFleetModels } from '../fleet/fleetScene';
 import { loadSoldiers, Trooper } from '../ground/trooper';
 import { buildShip, glowTexture } from '../visuals';
 import type { BodyLook } from './bodies';
-import { neatPilot } from './crewTrim';
-import { Stage3D } from './stage3d';
+import { loadPeople, person, soldier } from './people';
+import { perDetail, Stage3D } from './stage3d';
 
 /** `gone`: lost or captured. `glad`: something to celebrate. */
 export interface Marcher { look?: BodyLook; ship?: string; gone: boolean; hurt: boolean; glad: boolean }
@@ -50,7 +50,7 @@ class Parade extends Stage3D {
     this.back.forEach((l, i) => { l.position.set(i ? 4 : -4, 4, -4.5); l.target.position.set(0, 1, 0.3); this.scene.add(l, l.target); });
     this.scene.add(key, key.target, new THREE.HemisphereLight(0x9ebcff, 0x0c1118, 0.6), this.deck, this.space, this.motes);
     this.renderer.domElement.addEventListener('click', () => this.skip());
-    void Promise.allSettled([loadCrew(), loadSoldiers(), Promise.race([loadFleetModels(), new Promise((ok) => setTimeout(ok, 10000))])]).then(() => { this.ready = true; this.loaded(); this.cast(); });
+    void Promise.allSettled([loadPeople(), loadSoldiers(), Promise.race([loadFleetModels(), new Promise((ok) => setTimeout(ok, 10000))])]).then(() => { this.ready = true; this.loaded(); this.cast(); });
   }
 
   /** Pressed: everyone is in place, and the page under them is filled in. */
@@ -78,8 +78,8 @@ class Parade extends Stage3D {
       const g = new THREE.Group(), lamp = new THREE.MeshBasicMaterial(), ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.012, 8, 64).rotateX(Math.PI / 2), lamp);
       let man: Actor['man'] = null, hull: Actor['hull'] = null, embers: Actor['embers'] = null;
       if (m.look && !m.gone) {
-        if (m.look.cls) { man = Trooper.make(m.look.cls, 'p1', m.look.female); man.wear(m.look.gear ?? []); }
-        else { man = spawnCrew(m.look.female ? 'pilot_f' : 'pilot_m', { tint: m.look.suit }); if (man) { neatPilot(man as CrewMember); if (m.look.skin !== undefined) (man as CrewMember).setSkin(m.look.skin); } }
+        if (m.look.cls) { const { cls, female, gear } = m.look; man = soldier(() => { const t = Trooper.make(cls, 'p1', female); t.wear(gear ?? []); return t; }); }
+        else man = person(m.look.female ? 'pilot_f' : 'pilot_m', { tint: m.look.suit, skin: m.look.skin });
         if (man) { man.traverse((o) => { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }); g.add(man); }
       } else if (m.ship && !m.gone) {
         // Its nose toward you, and a little to the side.
@@ -136,5 +136,5 @@ class Parade extends Stage3D {
   }
 }
 
-let made: Parade | null = null;
-export const parade = () => (made ??= new Parade());
+const made = perDetail(() => new Parade());
+export const parade = made;

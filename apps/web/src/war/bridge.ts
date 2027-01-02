@@ -2,11 +2,11 @@
 // the table. Five people stand in it, each with a job (briefing.ts): look at one and they turn and talk. It is drawn at the map's scale: the table is about 5 m across, so a metre is `M` map units.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
-import { loadCrew, spawnCrew, type CrewId, type CrewMember } from '../crewAsset';
+import type { CrewId, CrewMember } from '../crewAsset';
 import type { Detail } from '../graphics';
 import { loadSoldiers, Trooper } from '../ground/trooper';
 import type { Voice } from './attention';
-import { neatPilot, wholeMedic } from './crewTrim';
+import { loadPeople, person, restPeople, soldier } from './people';
 import { isWorld, Planet } from '../planet';
 import { buildShip } from '../visuals';
 
@@ -56,8 +56,8 @@ export class Bridge {
   private key = new THREE.DirectionalLight(0xffe2c0, 1.9);
   private keyed = 1.9;
   private lit = 1;
-  /** The detailed room's ways with things, once it is in (bridgeFine.ts, crewFine.ts). */
-  private fine: { smart<X>(make: () => X): X; undress(): void; dressCrew(man: CrewMember): void } | null = null;
+  /** The detailed room is in (bridgeFine.ts). */
+  private fine = false;
   private furnished: Promise<void>;
   /** How far the lights have come up since the room was ready. */
   private rise = 0;
@@ -80,12 +80,12 @@ export class Bridge {
     this.sky();
     renderer.shadowMap.enabled = detail > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // Until the detailed room is in, only what is outside shows; then the lights come up. Without it there is always the plain one.
-    this.furnished = (detail ? Promise.all([import('./bridgeFine'), import('./crewFine')]).then(async ([f, c]) => {
+    this.furnished = (detail ? import('./bridgeFine').then(async (f) => {
       await f.load(); if (this.gone) return;
       const room = f.room(new THREE.Vector4(0, DECK, 0, M), (color, k, map) => this.glow(color, k, map));
       room.scale.setScalar(M); room.position.y = DECK; this.group.add(room);
       this.air = f.around(renderer); world.environment = this.air.texture;
-      this.fine = { smart: f.smart, undress: f.undress, dressCrew: c.dressCrew }; this.brighten();
+      this.fine = true; this.brighten();
     }).catch((e) => { console.warn('the detailed bridge failed to load', e); if (!this.gone) this.plain(); }) : Promise.resolve(this.plain())).then(() => { if (detail && !calm) return; this.rise = 1; this.shine(); });
     this.dim(0);
   }
@@ -202,18 +202,17 @@ export class Bridge {
   private board() {
     if (this.wanted) return;
     this.wanted = true;
-    void Promise.all([this.furnished, Promise.allSettled([loadCrew(), loadSoldiers()])]).then(() => {
+    void Promise.all([this.furnished, Promise.allSettled([loadPeople(), loadSoldiers()])]).then(() => {
       if (this.gone) return;
-      const fine = this.fine, armed = () => Trooper.make('assault', 'p1');
+      const fine = this.fine;
       const bodies: Record<Voice, CrewMember | Trooper | null> = {
-        admiral: spawnCrew('pilot_m', { tint: 0x26364f }), ace: spawnCrew('pilot_f', { tint: 0xb5552a }), general: fine ? fine.smart(armed) : armed(),
-        engineer: spawnCrew('deck_a', { tint: 0x8a6a2c }), medic: spawnCrew('medic', { tint: 0x8d959d }),
+        admiral: person('admiral', { tint: 0x26364f }), ace: person('pilot_f', { tint: 0xb5552a }), general: soldier(() => Trooper.make('assault', 'p1')),
+        engineer: person('deck_a', { tint: 0x8a6a2c }), medic: person('medic', { tint: 0x8d959d }),
       };
       for (const who of Object.keys(WIDE) as Voice[]) {
         const man = bodies[who], [x, z, face] = this.posts[who];
         if (!man) continue;
-        if (who === 'medic') wholeMedic(man as CrewMember, 0x8d959d); else if (who === 'admiral' || who === 'ace') neatPilot(man as CrewMember);
-        if (fine) { if (who !== 'general') fine.dressCrew(man as CrewMember); man.traverse((o) => { o.castShadow = o.receiveShadow = true; }); }
+        if (fine) man.traverse((o) => { o.castShadow = o.receiveShadow = true; });
         const g = new THREE.Group(), el = document.createElement('button'), tag = new CSS2DObject(el);
         el.onclick = () => this.onPerson(who);
         g.scale.setScalar(M); g.position.set(x * M, DECK + 0.12 * M, z * M); g.rotation.y = face;
@@ -223,9 +222,9 @@ export class Bridge {
       }
       // Two more at the stations by the window, with their backs to the room.
       for (const [id, x] of [['deck_b', 3.4], ['deck_b', -6]] as [CrewId, number][]) {
-        const c = spawnCrew(id, { tint: 0x3b4656 });
+        const c = person(id, { tint: 0x3b4656 });
         if (!c) continue;
-        if (fine) { fine.dressCrew(c); c.traverse((o) => { o.castShadow = o.receiveShadow = true; }); }
+        if (fine) c.traverse((o) => { o.castShadow = o.receiveShadow = true; });
         c.scale.setScalar(M); c.position.set(x * M, DECK, -5.1 * M); c.rotation.y = Math.PI;
         this.extras.push(c); this.group.add(c);
       }
@@ -307,7 +306,7 @@ export class Bridge {
   get lively() { return this.fine ? this.level : 0; }
   /** Let the graphics card forget it all while nobody is here. It comes back by itself when it is next drawn. */
   rest() {
-    this.fine?.undress();
+    restPeople();
     this.group.traverse((o) => {
       const m = o as THREE.SkinnedMesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return;
       m.geometry.dispose(); m.skeleton?.dispose();

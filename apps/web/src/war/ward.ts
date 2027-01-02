@@ -2,10 +2,11 @@
 // lost are remembered. No rules: it draws what it is given. Built on first use and kept.
 import * as THREE from 'three';
 import type { ClassId } from '@xw/ground';
-import { loadCrew, spawnCrew, type CrewId, type CrewMember } from '../crewAsset';
-import { offDuty, wholeMedic } from './crewTrim';
+import type { CrewId, CrewMember } from '../crewAsset';
+import { loadPeople, person, soldier } from './people';
 import { loadSoldiers, Trooper } from '../ground/trooper';
-import { Stage3D } from './stage3d';
+import { perDetail, Stage3D } from './stage3d';
+import { graphics } from '../graphics';
 
 /** `cls`: a soldier of that role, who walks in wearing its armour. `turns`: until they are up again. */
 export interface Patient { key: string; female: boolean; skin: number; cls?: ClassId; turns: number }
@@ -13,7 +14,7 @@ export interface Patient { key: string; female: boolean; skin: number; cls?: Cla
 export type WardView = 'all' | 'wall' | number;
 
 interface Bed {
-  g: THREE.Group; canopy: THREE.Group; ribs: THREE.Mesh[]; glass: THREE.Mesh; scan: THREE.Mesh; strip: THREE.MeshBasicMaterial; lamp: THREE.PointLight;
+  g: THREE.Group; canopy: THREE.Group; ribs: THREE.Object3D[]; glass: THREE.Mesh; scan: THREE.Mesh; strip: THREE.MeshBasicMaterial; lamp: THREE.PointLight;
   screen: CanvasRenderingContext2D; shown: THREE.CanvasTexture; who: Patient | null; body: CrewMember | null;
   /** 0 open, 1 shut. */ shut: number; /** Light that bursts as they lie down: 1, fading. */ burst: number;
 }
@@ -39,6 +40,8 @@ class Ward extends Stage3D {
   onBed: (i: number) => void = () => {};
   private steel = new THREE.MeshStandardMaterial({ color: 0x5f7388, roughness: 0.35, metalness: 0.55 });
   private dark = new THREE.MeshStandardMaterial({ color: 0x17222d, roughness: 0.45, metalness: 0.6 });
+  /** The detailed room (wardFine.ts), or null for the plain one. */
+  private fine: typeof import('./wardFine') | null = null;
   private sheet = new THREE.MeshStandardMaterial({ color: 0x6f8799, roughness: 0.9 });
 
   constructor() {
@@ -47,12 +50,14 @@ class Ward extends Stage3D {
     this.scene.fog = new THREE.Fog(0x050b11, 11, 24);
     const c = document.createElement('canvas'); c.width = 1024; c.height = 420;
     this.names = c.getContext('2d')!; this.plaque = new THREE.CanvasTexture(c); this.plaque.colorSpace = THREE.SRGBColorSpace;
-    this.room();
     this.hands({ turn: 0.005, flick: () => typeof this.looking === 'number', tap: (e) => this.press(e) });
-    void Promise.allSettled([loadCrew(), loadSoldiers()]).then(() => {
+    const furnish = async () => { const f = await import('./wardFine'); await f.load(); this.fine = f; };
+    void Promise.allSettled([loadPeople(), loadSoldiers(), graphics() ? furnish() : null]).then(([, , f]) => {
+      if (f.status === 'rejected') console.warn('the detailed med bay failed to load', f.reason);
+      if (this.fine) { this.fine.room(this.scene, this.renderer, this.plaque, WALL); this.scene.fog = new THREE.Fog(0x0a1216, 11, 30); } else this.room();
       this.ready = true; this.loaded();
-      const man = spawnCrew('medic');
-      if (man) { wholeMedic(man); this.dress(man); man.position.set(GAP / 2, 0, 0.3); this.scene.add(man); this.medic = { man, path: [], pace: 1.3, face: -0.5 }; }
+      const man = person('medic');
+      if (man) { this.dress(man); man.position.set(GAP / 2, 0, 0.3); this.scene.add(man); this.medic = { man, path: [], pace: 1.3, face: -0.5 }; }
       this.show(this.want, this.looking);
     });
   }
@@ -83,22 +88,24 @@ class Ward extends Stage3D {
   private make(i: number): Bed {
     const g = new THREE.Group(), box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, into: THREE.Object3D = g) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; into.add(o); return o; };
     g.position.copy(placeOf(i));
-    const strip = new THREE.MeshBasicMaterial();
-    box(0.62, 0.36, 1.7, this.dark, 0, 0.18, 0); box(0.98, 0.2, 2.16, this.steel, 0, 0.46, 0); box(0.86, 0.12, 2.02, this.sheet, 0, 0.62, 0); box(0.5, 0.07, 0.3, this.sheet, 0, 0.69, -0.82);
+    const strip = new THREE.MeshBasicMaterial(), fine = this.fine;
+    if (fine) fine.bed(g, i); else {
+      box(0.62, 0.36, 1.7, this.dark, 0, 0.18, 0); box(0.98, 0.2, 2.16, this.steel, 0, 0.46, 0); box(0.86, 0.12, 2.02, this.sheet, 0, 0.62, 0); box(0.5, 0.07, 0.3, this.sheet, 0, 0.69, -0.82); box(0.98, 0.62, 0.12, this.steel, 0, 0.72, -1.12);
+    }
     for (const s of [-1, 1]) box(0.02, 0.03, 2.1, strip, s * 0.495, 0.47, 0);
     box(0.9, 0.03, 0.02, strip, 0, 0.47, 1.085);
-    box(0.98, 0.62, 0.12, this.steel, 0, 0.72, -1.12);
-    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    const c = document.createElement('canvas'); c.width = 512; c.height = 256; c.getContext('2d')!.scale(2, 2);
     const shown = new THREE.CanvasTexture(c); shown.colorSpace = THREE.SRGBColorSpace;
     const mon = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.42), new THREE.MeshBasicMaterial({ map: shown })); mon.position.set(0, 1.46, -1.1); mon.rotation.x = -0.12;
-    const back = box(0.92, 0.5, 0.05, this.dark, 0, 1.46, -1.135); back.rotation.x = -0.12;
+    if (!fine) box(0.92, 0.5, 0.05, this.dark, 0, 1.46, -1.135).rotation.x = -0.12;
     g.add(mon);
     const canopy = new THREE.Group(); canopy.position.y = 0.56; g.add(canopy);
-    const rib = new THREE.TorusGeometry(0.5, 0.016, 8, 40, Math.PI), ribs = Array.from({ length: 5 }, () => { const o = new THREE.Mesh(rib, this.steel); o.castShadow = true; canopy.add(o); return o; });
+    const rib = new THREE.TorusGeometry(0.5, 0.016, 8, 40, Math.PI), ribs = Array.from({ length: 5 }, () => { const o = fine ? fine.hoop() : new THREE.Mesh(rib, this.steel); o.castShadow = true; canopy.add(o); return o; });
     const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 2, 40, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xa8f5ea, transparent: true, opacity: 0.09, roughness: 0.08, metalness: 0.3, side: THREE.DoubleSide, depthWrite: false }));
     const scan = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.012, 8, 48, Math.PI), new THREE.MeshBasicMaterial({ color: HEAL.clone().multiplyScalar(2.2) }));
     canopy.add(glass, scan);
     const lamp = new THREE.PointLight(HEAL, 0, 2.6, 1.6); lamp.position.set(0, 1.3, 0.1); g.add(lamp);
+    if (fine) { glass.material = fine.canopy(); glass.scale.set(0.97, 0.97, 1); scan.scale.setScalar(0.95); }
     this.scene.add(g);
     return { g, canopy, ribs, glass, scan, strip, lamp, screen: c.getContext('2d')!, shown, who: null, body: null, shut: 0, burst: 0 };
   }
@@ -108,9 +115,9 @@ class Ward extends Stage3D {
     if (looking !== this.looking) { this.yaw = 0; this.speed = 0; }
     this.want = list; this.looking = looking;
     if (lost && lost.join() !== this.engraved) { this.engraved = lost.join(); this.engrave(lost); }
+    if (!this.ready) return;
     while (this.beds.length < list.length) this.beds.push(this.make(this.beds.length));
     while (this.beds.length > Math.max(3, list.length)) { const b = this.beds.pop()!; this.clear(b); b.g.removeFromParent(); }
-    if (!this.ready) return;
     list.forEach((p, i) => {
       const b = this.beds[i];
       if (b.who?.key === p?.key) { b.who = p; return; }
@@ -126,7 +133,7 @@ class Ward extends Stage3D {
     this.seat();
     this.show(list.map((x, k) => (k === i ? null : x)), this.looking);
     this.want = list;
-    const b = this.beds[i], man = Trooper.make(p.cls, 'p1', p.female), at = placeOf(i), from = Math.sign(at.x || 1) * 4.2;
+    const b = this.beds[i], cls = p.cls, man = soldier(() => Trooper.make(cls, 'p1', p.female)), at = placeOf(i), from = Math.sign(at.x || 1) * 4.2;
     b.who = p; this.dress(man); man.position.set(from, 0, at.z + AISLE); this.scene.add(man);
     this.comer = { man, bed: i, pace: 3.4, face: Math.PI, path: [new THREE.Vector3(at.x, 0, at.z + AISLE), new THREE.Vector3(at.x, 0, at.z + 1.3)], then: () => this.seat() };
     this.round(i);
@@ -140,10 +147,9 @@ class Ward extends Stage3D {
     if (b?.who && !b.body) { this.lay(b); b.burst = 1; }
   }
   private lay(b: Bed) {
-    const p = b.who!, id: CrewId = p.female ? 'deck_b' : 'patient', man = spawnCrew(id, { clip: 'lie', tint: p.cls ? 0x49606f : 0x35507c });
+    const p = b.who!, id: CrewId = p.female ? 'deck_b' : 'patient', man = person(id, { clip: 'lie', tint: p.cls ? 0x49606f : 0x35507c, skin: p.skin, bare: true });
     if (!man) return;
-    if (p.female) offDuty(man);
-    man.setSkin(p.skin); this.dress(man); man.position.set(0, TOP - 0.02, 0); b.g.add(man); b.body = man;
+    this.dress(man); man.position.set(0, TOP - 0.02, 0); b.g.add(man); b.body = man;
   }
   private clear(b: Bed) { b.body?.dispose(); b.body?.removeFromParent(); b.body = null; b.who = null; }
   /** Send the medic to the side of a bed, by way of the aisle. */
@@ -158,6 +164,7 @@ class Ward extends Stage3D {
     m.path = Math.abs(now.x - to.x) < 0.1 ? [to] : [new THREE.Vector3(now.x, 0, AISLE), new THREE.Vector3(to.x, 0, AISLE), to];
   }
 
+  override dispose() { super.dispose(); this.fine?.forget(); }
   override close() { super.close(); this.seat(); this.beds.forEach((b) => this.clear(b)); this.onBed = () => {}; }
 
   private press(e: PointerEvent) {
@@ -250,5 +257,4 @@ class Ward extends Stage3D {
   }
 }
 
-let made: Ward | null = null;
-export const ward = () => (made ??= new Ward());
+export const ward = perDetail(() => new Ward());

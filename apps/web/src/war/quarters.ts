@@ -2,10 +2,10 @@
 // what you give them; a flick brings the next one. No rules: it draws who it is given. Built on first use and kept.
 import * as THREE from 'three';
 import type { ClassId, GearId } from '@xw/ground';
-import { loadCrew, spawnCrew, type CrewMember } from '../crewAsset';
+import type { CrewMember } from '../crewAsset';
 import { CLASS_COLOR, loadSoldiers, Trooper } from '../ground/trooper';
-import { neatPilot } from './crewTrim';
-import { Stage3D, wrap } from './stage3d';
+import { loadPeople, person, soldier } from './people';
+import { perDetail, Stage3D, wrap } from './stage3d';
 
 export type CrewSlot = 'initiative' | 'talent-0' | 'talent-1' | 'training' | 'pack' | 'gun';
 /** `cls`: a soldier of that role; without it, a pilot. `hurt`: in the med bay. */
@@ -54,7 +54,7 @@ class Quarters extends Stage3D {
     this.scene.add(this.hoop, this.sparks);
 
     this.hands({ turn: 0.011, flick: () => !this.slot, tap: () => this.greet() });
-    void Promise.allSettled([loadCrew(), loadSoldiers()]).then(() => {
+    void Promise.allSettled([loadPeople(), loadSoldiers()]).then(() => {
       this.ready = true;
       this.loaded();
       this.show(this.want.p, this.slot, this.want.dir);
@@ -91,16 +91,15 @@ class Quarters extends Stage3D {
     if (!this.ready) return;
     const now = this.actors.find((a) => !a.gone);
     if (now?.p.key === p?.key) {
-      if (now && p) { now.p = p; if (now.man instanceof Trooper) now.man.wear(p.gear ?? []); }
+      if (now && p) { now.p = p; const man = now.man; if (man instanceof Trooper) soldier(() => man.wear(p.gear ?? [])); }
       return;
     }
     if (now) { now.gone = true; now.to = -dir * this.wings; }
     this.clearTimers();
     if (!p) return;
     let man: Trooper | CrewMember | null;
-    if (p.cls) { man = Trooper.make(p.cls, 'p1', p.female); man.wear(p.gear ?? []); }
-    else man = spawnCrew(p.female ? 'pilot_f' : 'pilot_m', { tint: p.suit });
-    if (man && !(man instanceof Trooper)) { neatPilot(man); if (p.skin !== undefined) man.setSkin(p.skin); }
+    if (p.cls) { const { cls } = p; man = soldier(() => { const t = Trooper.make(cls, 'p1', p.female); t.wear(p.gear ?? []); return t; }); }
+    else man = person(p.female ? 'pilot_f' : 'pilot_m', { tint: p.suit, skin: p.skin });
     if (!man) return;
     man.traverse((o) => { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; });
     const g = new THREE.Group();
@@ -197,5 +196,4 @@ class Quarters extends Stage3D {
   }
 }
 
-let made: Quarters | null = null;
-export const quarters = () => (made ??= new Quarters());
+export const quarters = perDetail(() => new Quarters());

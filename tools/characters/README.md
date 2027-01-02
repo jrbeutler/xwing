@@ -21,6 +21,8 @@ tools/characters/
     anim.py / rigpose.py  procedural clips (idle, walk, talk, lie) and the FK/IK pose maths
     spec.py               seeded face/body/outfit choices (pure Python)
     render_preview.py     contact sheet of an exported GLB (front, 3/4, back, walk, talk, lie, face)
+    fine.py               the same people in detail, for Graphics Detailed and Full: full face mesh, hair strands, sewn clothes, blink/open/smile shapes
+    build_fine.sh         -> apps/web/src/assets/crew/fine/ (who they are: `CAST` in fine.py; how lean the faces are: `cut`)
     build_crew.sh         the game's starter set -> apps/web/src/assets/crew/*.glb + out/fullbody/<id>.png
   soldier/              the ground missions' soldiers: armoured body, class kits, guns and clips (see "Soldiers" below)
   out/                  all generated output (gitignored)
