@@ -13,7 +13,9 @@ import { loadFleetModels } from '../fleet/fleetScene';
 import { shipModelsReady } from '../shipAsset';
 import { buildShip, glowTexture, hot } from '../visuals';
 import type { Voice } from './attention';
-import { Bridge, type BridgeView, type Tag } from './bridge';
+import { graphics } from '../graphics';
+import { ContactShade } from '../ground/film';
+import { Bridge, METRE, type BridgeView, type Tag } from './bridge';
 
 export interface MapGroup { side: 'you' | 'enemy' | 'raiders'; /** Capital ships; null when nobody has looked. */ ships: string[] | null; squadrons: string[] }
 export interface MapSystem { id: string; x: number; y: number; owner: 'you' | 'enemy'; known: boolean; picked: boolean; near: boolean; hit: boolean; label: string; groups: MapGroup[] }
@@ -114,7 +116,11 @@ export class WarMap {
   private last = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  private bridge = new Bridge(this.calm);
+  private bridge!: Bridge;
+  private bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.35);
+  /** Soft shade in the detailed bridge's corners. */
+  private shade: ContactShade | null = null;
+  private plates: { tags: Tag[]; alert: boolean } | null = null;
   private at: 'bridge' | 'map' = 'map';
   private spot: BridgeView = 'all';
   private press: { x: number; y: number } | null = null;
@@ -134,7 +140,7 @@ export class WarMap {
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.composer.addPass(cleanPass());
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.55, 0.5, 0.35));
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.controls = new TableControls(this.camera, this.renderer.domElement, this.el);
     Object.assign(this.controls, { minDistance: 260, maxDistance: 2600, maxPolarAngle: 1.3, bounds: { x: 520, z: 320 } });
@@ -154,13 +160,30 @@ export class WarMap {
     });
     this.renderer.domElement.addEventListener('pointerdown', (e) => { this.press = { x: e.clientX, y: e.clientY }; });
     this.renderer.domElement.addEventListener('pointerup', (e) => { const dx = this.press ? e.clientX - this.press.x : 0; if (this.at === 'bridge' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(e.clientY - this.press!.y) * 1.3) this.onFlick(dx < 0 ? 1 : -1); });
-    this.bridge.onPerson = (who) => this.onBridge(who);
     this.el.addEventListener('pointermove', (e) => { const r = this.el.getBoundingClientRect(); this.lean.set((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5); });
-    this.scene.add(this.table(), this.content, this.bridge.group);
+    this.scene.add(this.table(), this.content);
+    this.build();
     void Promise.all([loadFleetModels(), shipModelsReady]).then(() => { this.ready = true; this.drawn = ''; if (this.view) this.show(this.view); });
     const frame = (t: number) => { requestAnimationFrame(frame); if (this.el.isConnected) this.frame(t); };
     requestAnimationFrame(frame);
   }
+
+  /** The bridge, in as much detail as is set. */
+  private build() {
+    const old = this.bridge; old?.dispose();
+    const b = this.bridge = new Bridge(this.calm, graphics(), this.renderer, this.scene);
+    b.onPerson = (who) => this.onBridge(who);
+    this.scene.add(b.group);
+    if (b.detail > 1 && !this.shade) { this.shade = new ContactShade(this.scene, this.camera, () => 1 / this.renderer.getPixelRatio(), METRE); this.shade.enabled = false; this.composer.insertPass(this.shade, 1); }
+    if (!old) return;
+    if (this.view) b.scene(this.view.here.at, this.view.here.ships, this.ready);
+    if (this.plates) { b.tag(this.plates.tags); b.alert(this.plates.alert); b.look(this.spot); }
+    b.dim(this.at === 'bridge' ? 1 : 0);
+  }
+  /** Draw the bridge again if it was asked for in more or less detail since. */
+  refit() { if (graphics() !== this.bridge.detail) this.build(); }
+  /** Nobody is looking, for a while. */
+  rest() { this.bridge.rest(); }
 
   /** The projector: a gridded disc with ticks round its rim, and dust in the beam. */
   private table() {
@@ -205,7 +228,7 @@ export class WarMap {
 
   /** What to look at on the bridge, and what is over each head. */
   stand(v: BridgeView, tags: Tag[], alert: boolean) {
-    this.spot = v;
+    this.spot = v; this.plates = { tags, alert };
     this.el.classList.toggle('on-spot', v !== 'all');
     this.bridge.tag(tags); this.bridge.alert(alert); this.bridge.look(v);
   }
@@ -422,6 +445,10 @@ export class WarMap {
     this.steer(dt, cut);
     this.bridge.update(dt, this.last / 1000, this.camera.position);
     this.controls.update(dt);
+    // A room has bright things in it that are not lamps: only lamps should glow there.
+    const room = this.bridge.lively;
+    this.bloom.threshold = THREE.MathUtils.lerp(0.35, 0.82, room); this.bloom.strength = THREE.MathUtils.lerp(0.55, 0.32, room);
+    if (this.shade) { this.shade.enabled = this.bridge.shaded > 0.02; this.shade.blendIntensity = this.bridge.shaded; }
     this.composer.render();
     this.labels.render(this.scene, this.camera);
   }

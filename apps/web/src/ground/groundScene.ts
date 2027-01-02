@@ -11,7 +11,8 @@ import { CLASSES, same, STRIKE, WOMEN, type GroundMap, type Tile, type Unit } fr
 import { ShotFx } from '../shotFx';
 import { TableControls } from '../tableControls';
 import { onResize } from '../layout';
-import { T, buildField, buildSetting, dressFor, floorAt, isRaised, place, releaseDetail, rise, spot, tileAt, type Detail } from './battlefield';
+import { T, buildField, buildSetting, dressFor, floorAt, isRaised, place, releaseDetail, rise, spot, tileAt } from './battlefield';
+import type { Detail } from '../graphics';
 import { ContactShade, grade } from './film';
 import { RISE, RUNGS } from './battlefieldKit';
 import { Trooper, type Climb, type Pose } from './trooper';

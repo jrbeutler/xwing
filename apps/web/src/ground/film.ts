@@ -5,9 +5,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 /** Shade in corners and under things. Glows, sheets, glass and leaves take no part in it. `share` of the picture's size is enough to work it out at. */
 export class ContactShade extends GTAOPass {
-  constructor(scene: THREE.Scene, camera: THREE.Camera, private share: () => number) {
+  constructor(scene: THREE.Scene, camera: THREE.Camera, private share: () => number, metre = 1) {
     super(scene, camera, 8, 8);
-    this.updateGtaoMaterial({ radius: 0.85, distanceExponent: 1.2, thickness: 1.2, scale: 1.25, samples: 12 });
+    this.updateGtaoMaterial({ radius: 0.85 * metre, distanceExponent: 1.2, thickness: 1.2 * metre, scale: 1.25, samples: 12 });
     this.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, radiusExponent: 1, rings: 2, samples: 12 });
   }
   override setSize(w: number, h: number) { const k = this.share?.() ?? 1; super.setSize(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k))); }

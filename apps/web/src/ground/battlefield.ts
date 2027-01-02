@@ -6,12 +6,13 @@ import { DUST } from './battlefieldDust';
 import { ICE } from './battlefieldIce';
 import { JUNGLE } from './battlefieldJungle';
 import { STATION } from './battlefieldStation';
+import type { Detail } from '../graphics';
 import { dressSoldiers, type Wardrobe } from './soldierAsset';
 
 export { T };
 const PLACES: Record<Theme, Place> = { dust: DUST, ice: ICE, jungle: JUNGLE, station: STATION };
-/** How much the graphics card is asked to do: 0 plain; 1 scanned surfaces and modelled pieces; 2 with soft shade and finer shadows too. */
-export type Detail = 0 | 1 | 2;
+/** What every place in detail uses; each brings its own files as well. */
+const SHARED = () => import('./battlefieldShared');
 /** The same places in detail, each got only when it is wanted. */
 const FINER: Record<Theme, () => Promise<{ FINE: Fine }>> = { dust: () => import('./battlefieldDustFine'), ice: () => import('./battlefieldIceFine'), jungle: () => import('./battlefieldJungleFine'), station: () => import('./battlefieldStationFine') };
 const fine: Partial<Record<Theme, Fine>> = {};
@@ -19,8 +20,8 @@ let release = () => {}, makeFine: (dust: number) => Wardrobe | null = () => null
 /** Get ready to draw a place in detail. Resolves at once if it is plain, or ready already. */
 export async function loadDetail(t: Theme, detail: Detail) {
   if (!detail || fine[t]) return;
-  const [{ FINE }, scans, soldier] = await Promise.all([FINER[t](), import('./battlefieldScans'), import('./soldierFine')]);
-  await Promise.all([scans.loadScans(FINE.files), soldier.loadFine()]);
+  const [{ FINE }, { SHARED: shared }, scans, soldier] = await Promise.all([FINER[t](), SHARED(), import('./battlefieldScans'), import('./soldierFine')]);
+  await Promise.all([scans.loadScans({ ...shared, ...FINE.files }), soldier.loadFine()]);
   makeFine = soldier.makeFine; release = scans.releaseScans; fine[t] = FINE;
 }
 export const releaseDetail = () => release();

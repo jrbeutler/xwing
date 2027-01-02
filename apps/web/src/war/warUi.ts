@@ -17,6 +17,7 @@ import { openShipyard } from './shipyard';
 import { warMap, type MapGroup, type MapView } from './warMap';
 import { advise } from './advice';
 import { bridgePage, tagsOf } from './bridgeUi';
+import { GRAPHICS, graphics, setGraphics, type Detail } from '../graphics';
 import type { BridgeView } from './bridge';
 import { briefs, VOICES, type Item } from './briefing';
 import { fleetTag, leaderIcon, mapPage, type Sheet } from './mapUi';
@@ -99,6 +100,7 @@ export function openWar(nav: WarNav, start: WarPlace) {
   /** Looking at `picked` from close by; the order being given there; the fleet being arranged; and an attack's plan. */
   let inside = !!held(war), sheet: Sheet | null = null, fleet = 0, plan: Plan | null = null;
   const map = warMap();
+  map.refit();
   map.onPick = (id) => { if (held(war!) || war!.result || (!id && !inside)) return; if (id) return look(id as SystemId); back(); };
   /** What is looked at on the bridge. */
   let spot: BridgeView = 'all';
@@ -118,14 +120,14 @@ export function openWar(nav: WarNav, start: WarPlace) {
         { id: 'bridge', label: 'Bridge', icon: 'bridge' }, { id: 'map', label: 'Map', icon: 'map', ...on('map') }, { id: 'forces', label: 'Forces', icon: 'hangar', ...badgeFor(mine, 'shipyard') },
       ],
       stats: [{ label: 'Turn', value: `${w.turn}/${W.LAST_TURN}` }, { label: 'Supplies', value: `${w.supplies} <small>+${W.income(w)}</small>` }, { label: 'Companies', value: String(w.troops) }],
-      menu: [{ label: 'New war', act: () => void act('new-ask') }, { label: 'Main menu', act: () => { close(); nav.back(); } }],
+      menu: [{ label: `Graphics: ${GRAPHICS[graphics()]}`, act: () => { setGraphics(((graphics() + 2) % 3) as Detail); map.refit(); bar(); } }, { label: 'New war', act: () => void act('new-ask') }, { label: 'Main menu', act: () => { close(); nav.back(); } }],
       go: (id) => goTo(id === 'forces' ? force : id as WarPlace),
     });
   };
   /** Take the current place off the screen. */
   const leave = () => { root.remove(); yard?.close(); yard = null; };
   /** Off to a battle. */
-  const close = () => { gone = true; leave(); hideBar(); sized.disconnect(); removeEventListener('keydown', key); };
+  const close = () => { gone = true; leave(); map.rest(); hideBar(); sized.disconnect(); removeEventListener('keydown', key); };
   let gone = false;
   const planFor = (x: Sheet | null, id: SystemId): Plan | null => (x === 'attack' ? W.fullPlan(war!, id) : x === 'breakthrough' ? { ...W.fullPlan(war!, id), chain: true } : null);
   /** Fly in to a world, with an order open if given. */

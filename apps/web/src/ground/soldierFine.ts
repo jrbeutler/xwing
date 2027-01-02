@@ -14,6 +14,9 @@ export const loadFine = () => (loading ??= Promise.all(Object.entries(FILES).map
   images.set(path.slice(path.lastIndexOf('/') + 1, -5), await createImageBitmap(new Blob([await bytes(url)], { type: 'image/webp' })));
 })).catch((e) => { loading = undefined; throw e; }));
 
+/** One of them, for cloth on someone else: bumps in red and green, light and dark in blue. */
+export function weave(name: string) { const t = new THREE.Texture(images.get(name)!); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t; }
+
 /** Which finish each of Blender's materials gets. */
 const FINISH: Record<string, string> = { suit: 'cloth', armour: 'paint', accent: 'paint', trim: 'paint', sash: 'web', cross: 'web', glove: 'hide', web: 'web', dark: 'dark', gun: 'metal', steel: 'metal', visor: 'glass', lamp: 'lamp' };
 const SIDES: Wardrobe['sides'] = {

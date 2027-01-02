@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SHIP_TYPES, type HangarShip } from '@xw/engine';
+import { Planet } from './planet';
 import { cleanPass } from './cleanPass';
 import { buildShip } from './visuals';
 import { shipModelsReady } from './shipAsset';
@@ -261,28 +262,8 @@ function build() {
     const nm = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), new THREE.MeshBasicMaterial({ map: neb, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     nm.position.set(-60, 40, -380); space.add(nm);
     // a planet with an atmosphere rim, lit from the left
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(60, 96, 64), new THREE.ShaderMaterial({
-      fog: false,
-      uniforms: { sun: { value: new THREE.Vector3(-0.8, 0.35, 0.5).normalize() } },
-      vertexShader: `varying vec3 vN; varying vec3 vP; varying vec3 vV;
-        void main(){ vN = normalize(normalMatrix*normal); vP = position; vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `uniform vec3 sun; varying vec3 vN; varying vec3 vP; varying vec3 vV;
-        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
-        float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-          return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
-                     mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){
-          vec3 p = vP/60.;
-          float b = n(vec3(p.x*2., p.y*9. + n(p*4.)*2.5, p.z*2.))*.65 + n(p*10.)*.35;
-          vec3 col = mix(vec3(.10,.17,.30), vec3(.55,.42,.32), smoothstep(.35,.75,b));
-          col = mix(col, vec3(.85,.80,.72), smoothstep(.78,.95,b));
-          vec3 sv = normalize((viewMatrix*vec4(sun,0.)).xyz);
-          float l = clamp(dot(vN, sv), 0., 1.);
-          float rim = pow(1. - max(dot(vN, vV), 0.), 3.);
-          gl_FragColor = vec4(col*(l*1.25 + .02) + vec3(.35,.6,1.)*rim*(l*1.6+.08), 1.);
-        }`,
-    }));
-    planet.position.set(30, -32, -230); space.add(planet);
+    const planet = new Planet(60, 'depot', { sun: new THREE.Vector3(-0.8, 0.35, 0.5), gain: 1.15 });
+    planet.group.position.set(30, -32, -230); space.add(planet.group);
     // the force field across the door
     const field = new THREE.Mesh(new THREE.PlaneGeometry(DOOR * 2, DOOR_H), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
