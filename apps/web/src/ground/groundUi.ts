@@ -5,7 +5,7 @@ import { HIGH_GROUND, lift, applyGround, BLAST, blocked, canStop, canThrow, CLAS
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
-import { hasDetail, loadDetail, type Detail } from './battlefield';
+import { loadDetail, type Detail } from './battlefield';
 import { OUT, Radial, ringCentre } from './radial';
 import { icon } from './radialIcons';
 import { AIMED, FRIENDLY, ITEMS, ringItems, THROWN, type Aimed, type Thrown } from './radialItems';
@@ -442,7 +442,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     scene.onHover = (t) => { if (busy || !me()) return; if (mode.kind === 'throw') { if (t && onMap(s, t)) showArea(t, mode.what, lands(me()!, t, mode.what)); else showArea(mode.at, mode.what, !mode.at || lands(me()!, mode.at, mode.what)); } else if (mode.kind === 'walk' && !mode.to) { const p = preview(t), el = card.querySelector('.xinfo'); if (el) el.innerHTML = about(p); } };
     draw(s.units); scene.goals(false); scene.showExit(goal === 'sabotage');
     const g = menu.querySelector<HTMLElement>('[data-m=graphics]')!;
-    g.hidden = !hasDetail(s.map.theme); g.innerHTML = `Graphics: <b>${GRAPHICS[detail]}</b>`;
+    g.hidden = false; g.innerHTML = `Graphics: <b>${GRAPHICS[detail]}</b>`;
   }
   /** Draw the battle with more or less detail. Nothing else about it changes. */
   async function redraw(d: Detail) {
@@ -458,7 +458,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   }
   async function begin(map: GroundMap) {
     const mine = ++run; busy = true; place = map; picking = false; ring.show(null, false);
-    if (detail && hasDetail(map.theme)) { overEl.hidden = false; overEl.innerHTML = '<div><p>Landing the team…</p></div>'; }
+    if (detail) { overEl.hidden = false; overEl.innerHTML = '<div><p>Landing the team…</p></div>'; }
     // If it can't be loaded, the plain view does.
     await loadDetail(map.theme, detail).catch(() => {});
     if (!live || mine !== run) return;

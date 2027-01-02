@@ -195,3 +195,5 @@ export interface Place {
   edge: number;
   setting: () => Setting;
 }
+/** A place drawn in detail: the files it needs, and the colour of the dust (or snow, or mud) it leaves on a soldier. */
+export interface Fine { place: Place; files: Record<string, string>; dust: number }

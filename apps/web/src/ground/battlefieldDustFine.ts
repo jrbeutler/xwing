@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import type { GroundMap } from '@xw/ground';
 import { hot } from '../visuals';
 import { DUST } from './battlefieldDust';
-import { RISE, T, TOWARD, ladder, rnd, type Place } from './battlefieldKit';
-import { blotches, part, put, scan, surface, type Surface } from './battlefieldScans';
+import { T, ladder, rnd, type Fine, type Place } from './battlefieldKit';
+import { made, yard } from './battlefieldMade';
+import { ROCKS } from './battlefieldRocks';
+import { blotches, nearness, part, put, scan, surface, type Surface } from './battlefieldScans';
 
-export const SAND = 0x8a7260;
+const SAND = 0x8a7260;
 const HAZE = new THREE.Color(0xa98672).multiplyScalar(0.7), SUN = new THREE.Vector3(-30, 23, 15).normalize();
 /** Where the sun stands in the picture of the sky, as a share of the way round. */
 const SKY_SUN = 0.604;
@@ -34,14 +36,13 @@ function palette() {
 /** Made when a battle is set up, and used for everything in it. */
 let mats: ReturnType<typeof palette>;
 
-export const DUST_FINE: Place = {
+const place: Place = {
   ...DUST,
   seg: 260,
   ground: (m) => sandy(m),
   dress: (r) => {
     mats = palette();
     const k = mats(), pick = <X,>(a: X[]) => a[Math.floor(r() * a.length)];
-    const cells = (w: number, d: number, f: (x: number, z: number) => void) => { for (let i = 0; i < Math.round(w / T); i++) for (let j = 0; j < Math.round(d / T); j++) f((i + 0.5) * T - w / 2, (j + 0.5) * T - d / 2); };
     const rock = (o: THREE.Object3D, w: number, h: number, d: number, x = 0, z = 0) => {
       const name = pick(['boulder_a', 'boulder_b', 'boulder_c']), g = part(name)[0].geo;
       g.computeBoundingBox();
@@ -50,39 +51,14 @@ export const DUST_FINE: Place = {
     };
     return {
       ...DUST.dress(r),
-      wall: (o, w, d) => cells(w, d, (x, z) => put(o, pick(['wall_a', 'wall_a', 'wall_b', 'wall_c', 'wall_c']), k, { x, z, turn: Math.floor(r() * 4) * Math.PI / 2 })),
-      barrier: (o, w, d) => cells(w, d, (x, z) => put(o, 'barrier', k, { x, z, turn: (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.07, size: [0.93, 0.9, 1.5] })),
-      crates: (o, w, d) => cells(w, d, (x, z) => {
-        const n = r(), turn = Math.floor(r() * 4) * Math.PI / 2 + (r() - 0.5) * 0.1;
-        if (n < 0.74) put(o, pick(['crate_a', 'crate_b']), mats(pick([0, 0, 1, 2])), { x, z, turn });
-        else if (n < 0.91) for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) put(o, 'barrel', k, { x: x + i * 0.33 + (r() - 0.5) * 0.04, z: z + j * 0.33 + (r() - 0.5) * 0.04, turn: r() * 6 });
-        else put(o, 'generator', k, { x, z, turn: (r() < 0.5 ? 0 : Math.PI) + (r() - 0.5) * 0.1, size: [1.62, 1.62, 1.75] });
-      }),
-      stack: (o, w, d) => put(o, 'container', mats(pick([0, 1, 1, 2])), { turn: (w > d ? 0 : Math.PI / 2) + (r() < 0.5 ? 0 : Math.PI), size: [Math.max(w, d) / (2 * T), 1, Math.min(w, d) / T] }),
-      tank: (o, w, d) => { const s = Math.min(w, d) / (3 * T); put(o, 'tank', k, { size: [s, s, s] }); },
+      ...yard(r, mats),
       rock: (o, w, d) => { rock(o, w * 0.99, 1.1, d * 0.95); if (w > T) rock(o, w * 0.4, 0.7, d * 0.75, w * 0.27, 0.12); },
-      machine: (o, w, d) => put(o, 'machine', k, { turn: w > d ? Math.PI / 2 : 0, size: [Math.min(w, d) / T, 1, Math.max(w, d) / (2 * T)] }),
-      console: (o, w, d) => put(o, 'console', k, { size: [w / (2 * T), 1, Math.min(1, d / T)] }),
-      reactor: (o) => { put(o, 'reactor', k); const l = new THREE.PointLight(0x6fffd2, 16, 12, 1.8); l.position.y = 2; o.add(l); },
-      roof: (o, w, d, p, m) => {
-        cells(w, d, (x, z) => put(o, 'deck', k, { x, z }));
-        for (const x of [-1, 1]) for (const z of [-1, 1]) put(o, 'post', k, { x: x * (w / 2 - 0.08), z: z * (d / 2 - 0.08) });
-        // A wall for each tile round the edge; plain behind a ladder, and a shutter only where there is room to use it.
-        const X = Math.round(w / T), Z = Math.round(d / T), used = (x: number, y: number) => m.pieces.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
-        for (let i = 0; i < X; i++) for (let j = 0; j < Z; j++) TOWARD.forEach((v) => {
-          const a = i + v.x, b = j + v.z;
-          if (a >= 0 && a < X && b >= 0 && b < Z) return;
-          const by = used(p.x + a, p.y + p.h - 1 - b), n = r();
-          put(o, by || n < 0.45 ? 'edge_a' : n < 0.68 ? 'edge_b' : 'edge_c', k, { x: (i + 0.5) * T - w / 2, z: (j + 0.5) * T - d / 2, turn: Math.atan2(v.x, v.z) });
-        });
-      },
       ladder: (o, _w, _d, p) => ladder(o, p.up ?? 0, { rail: k('rail'), rung: k('rung') }),
     };
   },
   /** Poured slabs, two tiles across. */
   pave(into, w, d, x, z) {
-    const X = Math.ceil(w / (2 * T)), Z = Math.ceil(d / (2 * T)), a = w / X, b = d / Z;
-    for (let i = 0; i < X; i++) for (let j = 0; j < Z; j++) put(into, 'slab', mats(), { x: x - w / 2 + (i + 0.5) * a, z: z - d / 2 + (j + 0.5) * b, size: [a / (2 * T), 1, b / (2 * T)] });
+    made.slabs(into, mats(), w, d, x, z);
   },
   scenery(g, r, W, H) {
     const k = mats(), far = (s: number, d: number, sink: number) => {
@@ -117,18 +93,13 @@ export const DUST_FINE: Place = {
     return { sky, env, film: 1, fog: new THREE.Fog(HAZE, 26, 300), sun, fill: new THREE.HemisphereLight(0xaab4cc, 0x8a6a54, 1.4) };
   },
 };
+/** What it needs loaded, and the dust it leaves on a soldier. */
+export const FINE: Fine = { place, dust: SAND, files: { ...import.meta.glob<string>('../assets/battlefield/dust/*', { eager: true, query: '?url', import: 'default' }), ...ROCKS } };
 
 /** The ground: sand that turns to gravel in patches, with low ripples, and darker and stonier close to whatever stands on it. */
 function sandy(m: GroundMap) {
   const k = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
-  // How near each bit of ground is to something standing on it, drawn from above with soft edges. North is up.
-  const px = 12, pad = 2, c = document.createElement('canvas');
-  c.width = (m.w + pad * 2) * px; c.height = (m.h + pad * 2) * px;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-  for (const [blur, a] of [[9, 0.55], [3, 0.6]]) { g.filter = `blur(${blur}px)`; g.fillStyle = `rgba(255,255,255,${a})`; for (const p of m.pieces) if (!p.on && p.look !== 'ladder') g.fillRect((p.x + pad) * px, (m.h - p.y - p.h + pad) * px, p.w * px, p.h * px); }
-  const near = new THREE.CanvasTexture(c);
-  const own = { uNear: { value: near }, uSize: { value: new THREE.Vector2((m.w + pad * 2) * T, (m.h + pad * 2) * T) }, uNoise: { value: blotches() }, sandC: { value: scan('sand_color', 1, true) }, sandN: { value: scan('sand_normal') }, rockC: { value: scan('gravel_color', 1, true) }, rockN: { value: scan('gravel_normal') } };
+  const own = { ...nearness(m), uNoise: { value: blotches() }, sandC: { value: scan('sand_color', 1, true) }, sandN: { value: scan('sand_normal') }, rockC: { value: scan('gravel_color', 1, true) }, rockN: { value: scan('gravel_normal') } };
   k.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.)).xyz;');
@@ -160,7 +131,7 @@ function sandy(m: GroundMap) {
 
 /** The sky: a real evening one, turned so that its sun is where the light comes from, with the ringed planet pale behind the haze. */
 function dusk(seen: boolean) {
-  const sky = scan('sky');
+  const sky = scan('dust_sky');
   sky.wrapT = THREE.ClampToEdgeWrapping; sky.generateMipmaps = false; sky.minFilter = THREE.LinearFilter;
   const to = new THREE.Vector3(0.2, 0.3, -0.93).normalize();
   return new THREE.Mesh(new THREE.SphereGeometry(600, 48, 32), new THREE.ShaderMaterial({

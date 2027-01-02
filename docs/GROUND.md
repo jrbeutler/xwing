@@ -99,25 +99,32 @@ the hardest was won 3 times and none was hopeless.
   on `/soldier-viewer.html`.
 - In the view, `spot` and `floorAt` (`battlefield.ts`) give the height of a tile or a point. Use them for anything put on the field.
 
-### The dust moon in detail
-The dust moon can be drawn two ways. **Graphics** in the mission's menu chooses, and the choice is kept on the device:
-- **Simple**: the plain shapes every place has (`battlefieldDust.ts`).
+### The places in detail
+Every place can be drawn two ways. **Graphics** in the mission's menu chooses, and the choice is kept on the device:
+- **Simple**: plain shapes (`battlefieldDust.ts`, `battlefieldIce.ts`, `battlefieldJungle.ts`, `battlefieldStation.ts`).
 - **Detailed**: scanned surfaces and modelled pieces. Phones and tablets start here.
 - **Full**: soft shade where things meet and finer shadows too. Everything else starts here.
 
 A graphics card that can't keep up (under 24 frames a second) loses the soft shade, then sharpness, until it can.
 
-- `battlefieldDustFine.ts` is the place itself, a `Place` like any other. It is loaded only when it is wanted, with its 5 MB of assets: `loadDetail`
-  in `battlefield.ts`. If it can't be loaded, the plain one is drawn. The other places have no detailed version, so the choice isn't offered there.
-- `battlefieldScans.ts` loads the assets. `surface` is the material for nearly everything: a scan, a colour, and how worn, rusty and dusty it is. `put`
-  stands a modelled piece somewhere. Textures are laid as the models expect, with the top of the picture first.
+- `battlefield{Dust,Ice,Jungle,Station}Fine.ts` are the places themselves. Each exports `FINE`: a `Place` like any other, the files it needs, and the
+  colour of the dust that settles on soldiers there. `loadDetail` in `battlefield.ts` loads one only when it is wanted. If it can't be loaded, the
+  plain one is drawn.
+- What they share: `battlefieldMade.ts` has the man-made pieces (`yard`: walls, crates, machines, buildings), `battlefieldRocks.ts` the scanned rocks.
+- `battlefieldScans.ts` loads the assets and has the materials. `surface` is for nearly everything: a scan, a colour, how worn, rusty and dusty it is,
+  and what lies on top of it (snow, moss). `leafy` is for leaves, and `worldly` for ground laid by where it is in the world. `put` stands a modelled
+  piece somewhere. Textures are laid as the models expect, with the top of the picture first. Pieces that share a material must have the same
+  attributes, or they can't be merged.
 - `film.ts` has the soft shade (`ContactShade`) and the grading. A place asks for them, and for film-like exposure, with `film` in its `setting`; `env`
   is the sky its light comes from.
-- `tools/ground/fetch.py` downloads the scans, all from [Poly Haven](https://polyhaven.com) and CC0, and packs them. `tools/ground/kit.py` models the
-  walls, buildings, crates and machines in Blender, and cuts the scanned rocks down. Both write to `apps/web/src/assets/battlefield/`.
-- The soldiers there wear detailed finishes too (`soldierFine.ts`, a further 0.5 MB, loaded with the place): folded cloth, webbing, leather, and
+- Assets are in `apps/web/src/assets/battlefield/`: what all the places share at the top, and a folder for each. To download, the shared ones are 2.9 MB,
+  the rocks (dust moon, ice) 1.8, the dust moon 2.1, ice 2.1, the jungle 6.6 and the station 0.9.
+- `tools/ground/fetch.py` downloads the scans, all from [Poly Haven](https://polyhaven.com) and CC0, and packs them; name places to do only those.
+  `kit.py`, `kit_ice.py`, `kit_jungle.py` and `kit_station.py` model the pieces in Blender, with what they share in `shape.py`. `planet.py` paints the
+  world under the station.
+- The soldiers wear detailed finishes too (`soldierFine.ts`, a further 0.6 MB, loaded with the place): folded cloth, webbing, leather, and
   chipped paint with the dust of the place on it. `dressSoldiers` in `soldierAsset.ts` chooses what soldiers made from then on wear, and
-  `dressFor` in `battlefield.ts` calls it for each battle. Elsewhere, and on Simple, the same models have the plain finishes.
+  `dressFor` in `battlefield.ts` calls it for each battle. On Simple, the same models have the plain finishes.
   `/soldier-viewer.html?fine` shows them up close. `tools/characters/soldier` makes the folds and fetches the scans.
 
 ### Adding a place
