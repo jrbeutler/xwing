@@ -22,7 +22,8 @@ tools/characters/
     spec.py               seeded face/body/outfit choices (pure Python)
     render_preview.py     contact sheet of an exported GLB (front, 3/4, back, walk, talk, lie, face)
     fine.py               the same people in detail, for Graphics Detailed and Full: full face mesh, hair strands, sewn clothes, blink/open/smile shapes
-    build_fine.sh         -> apps/web/src/assets/crew/fine/ (who they are: `CAST` in fine.py; how lean the faces are: `cut`)
+    portrait.py           one of make_pilot.py's people in the 3D pilots' suit; portraits.sh -> the 64 in apps/web/src/assets/portraits/
+    build_fine.sh         -> apps/web/src/assets/crew/fine/ (who they are: `CAST` in fine.py; how lean the faces are, as in the portraits: portraits/lean.py)
     build_crew.sh         the game's starter set -> apps/web/src/assets/crew/*.glb + out/fullbody/<id>.png
   soldier/              the ground missions' soldiers: armoured body, class kits, guns and clips (see "Soldiers" below)
   out/                  all generated output (gitignored)
@@ -68,7 +69,7 @@ blender -b --python tools/characters/portraits/make_pilot.py -- --seed 7 --size 
 # seeds 1-8 at 512 px + contact sheet -> tools/characters/out/{pilot_N.png,sheet.png}
 tools/characters/portraits/render_all.sh [seeds...]
 
-# the game's portrait pool: seeds 1..64 at 192 px -> tools/characters/out/portraits/
+# the old portrait pool, in pressure suits (the game's own come from fullbody/portraits.sh): seeds 1..64 at 192 px -> tools/characters/out/portraits/
 #   pilot_<seed>.png + pilot_<seed>.webp (quality 82) + pool.json (traits per seed)
 python3 tools/characters/portraits/render_pool.py [--count 64] [--size 192] [--hidpi] [--jobs 2]
 ```

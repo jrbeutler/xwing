@@ -49,16 +49,17 @@ def normals(me):
     return a.reshape(-1, 3).astype(float)
 
 
-def settle(px, zones, plates, frames=30, excess=0.24, loose=0.006):
+def settle(px, zones, plates, frames=30, excess=0.24, loose=0.006, grain=(0.011, 0.0065), bend=0.2, weight=0.35, most=0.040, crisp=0.5):
     """px = the body, zones = a number for each of its faces, plates = what lies over it. Moves px's own vertices; returns the fine
-    cloth as another object."""
+    cloth as another object. `grain`: how finely it is cut; `bend`: how stiff; `weight`: how it hangs; `most`: how far it may stand off;
+    `crisp`: how much of each crease is kept."""
     me = px.data
     fine = bpy.data.objects.new("fine", me.copy())
     bpy.context.scene.collection.objects.link(fine)
     bm = bmesh.new()
     bm.from_mesh(fine.data)
     zl = bm.faces.layers.int["zone"]
-    for limit in (0.011, 0.0065):
+    for limit in grain:
         es = [x for x in bm.edges if x.calc_length() > limit and any(f[zl] == SUIT for f in x.link_faces)]
         bmesh.ops.subdivide_edges(bm, edges=es, cuts=1, use_grid_fill=True, smooth=0.4)
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
@@ -94,10 +95,10 @@ def settle(px, zones, plates, frames=30, excess=0.24, loose=0.006):
     s = c.settings
     s.quality, s.mass, s.air_damping = 6, 0.25, 2.0
     s.tension_stiffness = s.compression_stiffness = 25
-    s.shear_stiffness, s.bending_stiffness, s.bending_damping = 8, 0.2, 0.6
+    s.shear_stiffness, s.bending_stiffness, s.bending_damping = 8, bend, 0.6
     s.vertex_group_mass, s.pin_stiffness = "pin", 2.0
     s.shrink_min = s.shrink_max = -excess
-    s.effector_weights.gravity = 0.35
+    s.effector_weights.gravity = weight
     c.collision_settings.distance_min, c.collision_settings.collision_quality = 0.002, 3
     c.point_cache.frame_start, c.point_cache.frame_end = 1, frames
     sc = bpy.context.scene
@@ -112,14 +113,14 @@ def settle(px, zones, plates, frames=30, excess=0.24, loose=0.006):
     # Keep it between the body and the armour, and let it down gently where it is held.
     d = p - p0
     out = (d * nor).sum(1)
-    lim = np.minimum(room, 0.040)
+    lim = np.minimum(room, most)
     want = np.clip(out, -0.002, lim)
     side = d - nor * out[:, None]
     size = np.linalg.norm(side, axis=1)
     side *= np.minimum(1, 0.014 / np.maximum(size, 1e-6))[:, None]
     hold = np.clip(free * 1.5, 0, 1)
     p = p0 + (nor * want[:, None] + side) * hold[:, None]
-    p = p * 0.5 + spread(p, e, 1) * 0.5
+    p = p * crisp + spread(p, e, 1) * (1 - crisp)
     p[~suit] = p0[~suit]
     m.vertices.foreach_set("co", p.astype(np.float32).ravel()); m.update()
     # The soldier's own, coarser mesh takes the folds it can show.

@@ -28,7 +28,7 @@ What comes next is in `docs/WAR_PLAN.md`.
   (Detailed and Full), loaded only when wanted; until it is in, only space shows, and if it fails the plain one is used. Its pieces come from `tools/ground/kit_bridge.py`
   -> `assets/bridge/kit.glb`, in the battlefields' scanned paint. The General wears the detailed armour.
 - **The crew up close**: `war/people.ts` hands out the plain models (Simple, or if the others fail to load) or the detailed ones of `crewFine.ts` (Detailed and Full) to the bridge, Crew, Med bay and battle results.
-  Those are built by `tools/characters/fullbody/fine.py` -> `assets/crew/fine/`, one model and three pictures each; the lean faces are its `cut` targets. Eyes blink, mouths move with talk, and eyes are shut in bed.
+  Those are built by `tools/characters/fullbody/fine.py` -> `assets/crew/fine/`, one model and three pictures each; the lean faces, and the portraits', come from `tools/characters/portraits/lean.py`. Eyes blink, mouths move with talk, and eyes are shut in bed.
 - **The med bay** is `ward.ts` with its plain room, or `wardFine.ts` and `tools/ground/kit_med.py` -> `assets/med/kit.glb`. A view is made again when Graphics has changed since (`perDetail`).
   Full adds soft shade in corners (`ContactShade`). The setting (`graphics.ts`) is the one ground battles use; the war's menu has it too. `WarMap.rest` frees the graphics
   card when a battle starts.

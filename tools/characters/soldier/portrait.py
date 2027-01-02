@@ -37,6 +37,7 @@ B = script(os.path.join(HERE, "build.py"), ["--sex", a.sex, "--out", "/tmp/unuse
 import armour  # noqa: E402
 import base  # noqa: E402
 import preview  # noqa: E402
+from lean import lean  # noqa: E402
 
 # ---- the armour, in the rest pose
 b = base.build(a.sex)
@@ -102,6 +103,7 @@ P = script(os.path.join(HERE, "..", "portraits", "make_pilot.py"), ["--seed", st
 
 def tune(spec):
     assert spec["sex"] == a.sex, f"seed {a.seed} is {spec['sex']}"
+    spec["targets"] = lean(spec["targets"], a.sex, scale=0.6)
     f = base.PHENO[a.sex]
     spec["phenotype"].update({k: f[k] for k in ("muscle", "weight", "height", "proportions")})
 

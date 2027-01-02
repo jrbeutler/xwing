@@ -232,7 +232,7 @@ export class Bridge {
       // Past the blend into their first pose: with reduced motion nothing moves them on.
       for (const { man } of this.people.values()) for (let i = 0; i < 30; i++) man.update(0.05);
       this.tag(this.tags);
-    }, (e) => console.warn('the bridge crew failed to load', e));
+    }).catch((e) => { console.warn('the bridge crew failed to load', e); this.rise = 1; this.shine(); });
   }
 
   /** What floats over each head. */
@@ -330,7 +330,7 @@ export class Bridge {
 
   update(dt: number, t: number, camera: THREE.Vector3) {
     if (!this.group.visible) return;
-    if (this.fine && this.rise < 1 && this.people.size) { this.rise = Math.min(1, this.rise + dt / 0.9); this.shine(); }
+    if (this.rise < 1 && this.people.size) { this.rise = Math.min(1, this.rise + dt / 0.9); this.shine(); }
     this.glowing(t);
     this.lit += ((this.looking === 'medic' ? 1.15 : this.people.has(this.looking as Voice) ? 2.1 : 1) - this.lit) * (this.calm ? 1 : 1 - Math.exp(-dt * 4));
     this.key.intensity = this.keyed * this.level * this.rise * this.lit;

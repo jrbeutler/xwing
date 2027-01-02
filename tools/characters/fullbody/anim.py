@@ -87,8 +87,9 @@ def leg_ik(rig, rrel, Rw_pel, Hpos, side, A, Rw_foot, toe_rel, knee_hint):
     rrel[f"ball_{side}"] = toe_rel
 
 
-def arm_pose(rig, rrel, side, swing, abd, flex, inward=0.3, twist=0.0, hand_flex=8.0):
-    """Arm relative to the (unrotated) shoulder: swing>0 forward, abd outwards from vertical, flex = elbow."""
+def arm_pose(rig, rrel, side, swing, abd, flex, inward=0.3, twist=0.0, hand_flex=8.0, at_side=False):
+    """Arm relative to the (unrotated) shoulder: swing>0 forward, abd outwards from vertical, flex = elbow.
+    at_side: the palm faces the thigh, thumb forward; the turn is half in the forearm and half at the wrist."""
     s = 1 if side == "l" else -1
     u0 = rig.dir(f"upperarm_{side}")
     l0 = rig.dir(f"lowerarm_{side}")
@@ -103,10 +104,16 @@ def arm_pose(rig, rrel, side, swing, abd, flex, inward=0.3, twist=0.0, hand_flex
     if twist:
         n1 = qaxis(u1, s * twist) @ n1
     Rw_u = align(u0, n0, u1, n1)
-    Rw_l = align(l0, n0, l1, n1)
+    Rw_l, half = align(l0, n0, l1, n1), Quaternion()
+    if at_side:
+        # In the bind pose the palm faces down and in, across the forearm.
+        level = lambda v, d: (v - d * v.dot(d)).normalized()
+        palm, want = Rw_l @ level(Vector((-s, 0, -1)), l0), level(Vector((-s, 0.25, 0)), l1)
+        half = qaxis(l0, math.degrees(math.atan2(l1.dot(palm.cross(want)), palm.dot(want))) / 2)
+        Rw_l = Rw_l @ half
     rrel[f"upperarm_{side}"] = Rw_u
     rrel[f"lowerarm_{side}"] = Rw_u.inverted() @ Rw_l
-    rrel[f"hand_{side}"] = qaxis(n0, -hand_flex) if hand_flex else Quaternion()
+    rrel[f"hand_{side}"] = half @ (qaxis(n0, -hand_flex) if hand_flex else Quaternion())
 
 
 def foot_flat(body, side, pos_xy, yaw):
@@ -218,7 +225,7 @@ def pose_walk(body, t):
         a = -17.0 * sg * c(tau * (t - 0.04))
         arm_pose(rig, rrel, side, a, 8.0, 20 + 12 * (a / 17.0), inward=0.35)
     for side, sg in (("l", 1), ("r", -1)):
-        rrel[f"clavicle_{side}"] = rz(sg * 2.0 * c(tau * (t - 0.04))) @ ry(sg * 4.0)
+        rrel[f"clavicle_{side}"] = rz(sg * 2.0 * c(tau * (t - 0.04))) @ ry(sg * 7.0)
     return rrel, off
 
 
@@ -227,7 +234,7 @@ def stand(body, t, shift, look_yaw, look_pitch, breath, arms=True):
     rig = body.rig
     rrel = {}
     tau = 2 * math.pi
-    roll = -2.6 * shift
+    roll = -3.6 * shift
     Rw_pel = rz(1.5 * shift) @ ry(roll) @ rx(3.0)
     rrel["pelvis"] = Rw_pel
     off = Vector((0.024 * shift, 0.004, -0.014 - 0.006 * abs(shift)))
@@ -251,8 +258,9 @@ def stand(body, t, shift, look_yaw, look_pitch, breath, arms=True):
         leg_ik(rig, rrel, Rw["pelvis"], H, side, A, R, Quaternion(), rz(sg * 9.0) @ Vector((0, -1, 0)))
     if arms:
         for side, sg in (("l", 1), ("r", -1)):
-            arm_pose(rig, rrel, side, 3.0 + 1.2 * math.sin(tau * t + sg), 7.0 + 0.6 * breath, 14 + 2 * breath,
-                     inward=0.4)
+            # Hanging at the sides: upper arm back and clear of the body, forearm forward and in again, hand beside the thigh.
+            arm_pose(rig, rrel, side, (-12.0 if sg > 0 else -14.0) + 1.2 * math.sin(tau * t + sg), (17.0 if sg > 0 else 20.0) + 0.8 * breath, (27 if sg > 0 else 33) + 2 * breath,
+                     inward=0.8, hand_flex=3.0, at_side=True)
     return rrel, off
 
 
@@ -263,7 +271,8 @@ def pose_idle(body, t):
     breath = 0.5 - 0.5 * math.cos(tau * t * 1)
     look = 9.0 * math.sin(tau * t - 1.0) + 3.0 * math.sin(2 * tau * t)
     pitch = 1.5 * math.sin(2 * tau * t + 0.5)
-    return stand(body, t, shift, look, pitch, breath)
+    # Weight mostly on one leg: nobody stands quite even.
+    return stand(body, t, 0.35 + 0.65 * shift, look, pitch, breath)
 
 
 def pose_talk(body, t):
@@ -277,7 +286,7 @@ def pose_talk(body, t):
     rig = body.rig
     arm_pose(rig, rrel, "r", 20 + 9 * g, 14.0, 78 + 16 * math.sin(2 * tau * t + 0.9), inward=0.55, twist=-25 + 15 * g,
              hand_flex=-10 + 12 * math.sin(2 * tau * t + 1.6))
-    arm_pose(rig, rrel, "l", 8 + 3 * math.sin(tau * t), 9.0, 26 + 8 * math.sin(3 * tau * t), inward=0.5)
+    arm_pose(rig, rrel, "l", 8 + 3 * math.sin(tau * t), 9.0, 26 + 8 * math.sin(3 * tau * t), inward=0.25, at_side=True)
     rrel["spine_03"] = rrel["spine_03"] @ rz(-3.0 * math.sin(tau * t)) @ rx(1.0 * g)
     return rrel, off
 
