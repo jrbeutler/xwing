@@ -39,14 +39,14 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 - Health is set so that one ordinary hit takes about a third of a soldier's health and a critical one over half. Before, a revived soldier went down again at once 59% of the time.
 - A hit from overwatch stops whoever was moving (`dive`): their turn is over, and they throw themselves behind the best cover within `DIVE` steps, never nearer to
   the other side, or drop where they are. Anyone else watching keeps their shot for the next one. A miss doesn't stop them. It is the same for both sides.
-- Overwatch, suppression (−30 aim, and a shot if the target moves), grenades and rockets (never miss, destroy soft cover).
+- Overwatch (+10 aim, `WATCH`: they spent their turn on it; no criticals), suppression (−30 aim, and a shot if the target moves), grenades and rockets (never miss, destroy soft cover).
 - At 0 HP a soldier is down and must be revived before the end of your next turn, or dies. Anyone beside them can do it for one action: they
   get up with half their health and one action (`rally`: two), and until your next turn they are 15% harder to hit and rarely hit critically (`LOW`). They can be carried out instead. A blow 5 past 0 kills outright.
 - Stim packs (`heal`, +4) are in a class's `uses`: the medic has 3, the assault 1. Everyone has one grenade. `Recruit.uses` in
   `createGroundGame` replaces these for one soldier, which is where upgrades will add slots.
 - Special abilities that need no order are `perks`, described in `PERKS`; `spent` holds those used up until the side's next turn.
   - `momentum` (assault): a kill on their own turn gives back one action, once a turn. A kill the sharpshooter finishes is not theirs.
-  - `covering` (heavy): when an enemy in sight shoots at a teammate, hit or miss, they fire back once a round, at overwatch's −15.
+  - `covering` (heavy): when an enemy in sight shoots at a teammate, hit or miss, they fire back once a round, at −15: unlike overwatch, it costs them nothing.
   - `rally` (medic): anyone they revive gets two actions at once, not one.
   - `finisher` (sharpshooter): any enemy brought to a third of their health (`FINISH`) within range and sight is shot dead, whoever hurt them.
   - A new one needs a `PerkId`, a line in `PERKS` and its effect in `game.ts`.
