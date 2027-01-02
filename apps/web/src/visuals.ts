@@ -1,6 +1,7 @@
 // Procedural art: ship models, asteroids, the table surface and the sky. No rules, no game state.
 import * as THREE from 'three';
 import { BOARD_SIZE, RANGE_RULES, primaryMaxBand } from '@xw/engine';
+import { Planet } from './planet';
 import { EXHAUST, shipTemplate, type Skin } from './shipAsset';
 
 // ---------------- noise ----------------
@@ -435,18 +436,12 @@ export function buildSky(): THREE.Group {
   layer(80, 6, 2.5); // a few bright ones that catch the bloom
 
   // distant planet with an atmosphere rim and a thin ring
-  const planet = new THREE.Group();
-  const surf = new THREE.Mesh(new THREE.SphereGeometry(300, 48, 32), new THREE.MeshStandardMaterial({ color: 0x2c4a6e, roughness: 0.9 }));
-  const atmo = new THREE.Mesh(new THREE.SphereGeometry(316, 48, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    vertexShader: 'varying vec3 vN; varying vec3 vV; void main() { vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'varying vec3 vN; varying vec3 vV; void main() { float f = pow(clamp(1.0 - abs(dot(vN, vV)), 0.0, 1.0), 3.0); gl_FragColor = vec4(vec3(0.35, 0.6, 1.0) * f * 1.6, 1.0); }',
-  }));
+  const planet = new Planet(300, 'haven', { sun: new THREE.Vector3(0.5, 0.8, 0.45) }).group;
   const ring = new THREE.Mesh(new THREE.RingGeometry(400, 560, 96), new THREE.MeshBasicMaterial({
     color: 0x8aa2c4, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false,
   }));
   ring.rotation.x = -Math.PI / 2 + 0.35;
-  planet.add(surf, atmo, ring);
+  planet.add(ring);
   planet.position.set(-2100, 150, -2600);
   g.add(planet);
   return g;

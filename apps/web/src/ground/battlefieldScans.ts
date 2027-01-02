@@ -6,9 +6,6 @@ import type { GroundMap } from '@xw/ground';
 import { bytes } from '../shipAsset';
 import { T, rnd } from './battlefieldKit';
 
-/** What every place uses. Each place brings its own files as well. */
-const SHARED = import.meta.glob<string>('../assets/battlefield/*.*', { eager: true, query: '?url', import: 'default' });
-
 /** One surface of a modelled piece: which material it wants, and its shape. */
 export interface Part { slot: string; geo: THREE.BufferGeometry }
 const kit = new Map<string, Part[]>(), images = new Map<string, THREE.Texture>();
@@ -17,8 +14,8 @@ const out = new Set<THREE.Texture>();
 export const part = (name: string) => kit.get(name) ?? [];
 
 const loaded = new Map<string, Promise<void>>();
-/** Load a place's models and pictures, and those every place uses: each only once. */
-export const loadScans = (files: Record<string, string>) => Promise.all(Object.entries({ ...SHARED, ...files }).map(([path, url]) => {
+/** Load models and pictures: each only once. */
+export const loadScans = (files: Record<string, string>) => Promise.all(Object.entries(files).map(([path, url]) => {
   const had = loaded.get(path); if (had) return had;
   const p = path.endsWith('.glb') ? model(url) : image(path.slice(path.lastIndexOf('/') + 1, -5), url);
   loaded.set(path, p); p.catch(() => loaded.delete(path));
@@ -108,6 +105,8 @@ export interface Surface {
   grime?: number; rough?: number; metal?: number; bump?: number;
   /** Snow or moss lying thick on top, with an edge to it: how much, 0 to 1, and its colour. */
   lie?: number; lies?: number;
+  /** Where the ground is, and how many units there are to a metre, if not the world's own (the bridge is drawn at the star map's scale). */
+  unit?: THREE.Vector4;
 }
 export function surface(o: Surface) {
   const per = o.per ?? 1, arm = scan(`${o.scan}_arm`, per), k = new THREE.MeshStandardMaterial({
@@ -118,11 +117,11 @@ export function surface(o: Surface) {
   if (o.tint !== undefined) k.color.multiplyScalar(2);
   // Down the picture is up its bumps.
   k.normalScale.set(o.bump ?? 1, -(o.bump ?? 1));
-  const own = { uNoise: { value: blotches() }, uSand: { value: new THREE.Color(o.sand) }, uWear: { value: new THREE.Vector4(o.wear ?? 0, o.rust ?? 0, o.dust ?? 0.6, o.grime ?? 0.5) }, uLies: { value: new THREE.Color(o.lies ?? 0) }, uLie: { value: o.lie ?? 0 } };
+  const own = { uNoise: { value: blotches() }, uSand: { value: new THREE.Color(o.sand) }, uWear: { value: new THREE.Vector4(o.wear ?? 0, o.rust ?? 0, o.dust ?? 0.6, o.grime ?? 0.5) }, uLies: { value: new THREE.Color(o.lies ?? 0) }, uLie: { value: o.lie ?? 0 }, uUnit: { value: o.unit ?? new THREE.Vector4(0, 0, 0, 1) } };
   k.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, own);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 worn; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = worn; vAt = (modelMatrix * vec4(position, 1.)).xyz; vUp = normalize(mat3(modelMatrix) * normal).y;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 worn; uniform vec4 uUnit; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = worn; vAt = ((modelMatrix * vec4(position, 1.)).xyz - uUnit.xyz) / uUnit.w; vUp = normalize(mat3(modelMatrix) * normal).y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; uniform vec3 uSand; uniform vec4 uWear; uniform vec3 uLies; uniform float uLie; float lain; varying vec2 vWorn; varying vec3 vAt; varying float vUp;')
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
       {

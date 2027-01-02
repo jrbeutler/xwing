@@ -227,6 +227,10 @@ describe('ground mission', () => {
     const s = watched(true, [], (x) => put(x, 'e2', 6, 11)), a = unitOf(s, 'e1'), b = unitOf(s, 'e2');
     expect(a.x === b.x && a.y === b.y).toBe(false); expect(a.ap).toBe(0);
   });
+  it('overwatch aims better than a shot of their own would', () => {
+    const s = field(), a = unitOf(s, 'a1'), b = unitOf(s, 'e1');
+    expect(shotAt(s, a, b, { how: 'overwatch' })!.chance).toBe(Math.min(100, shotAt(s, a, b)!.chance + 10));
+  });
   it('overwatch needs one action whatever the gun, and ends the turn', () => {
     for (const ap of [1, 3]) for (const id of ['a3', 'a4']) {
       const s = field(); unitOf(s, id).ap = ap;

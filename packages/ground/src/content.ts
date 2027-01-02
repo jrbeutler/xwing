@@ -37,6 +37,8 @@ export const HIGH_GROUND = 15;
 /** Someone just revived keeps low until their next turn: this much harder to hit, and rarely hit critically. */
 export const LOW = -15;
 /** Going down this often without treatment is death. */
+/** What waiting for them does for the aim of someone on overwatch: they gave up the rest of their turn for it. */
+export const WATCH = 10;
 /** Steps someone hit by overwatch can go to get to cover. */
 export const DIVE = 3;
 export const MAX_DOWNS = 3;

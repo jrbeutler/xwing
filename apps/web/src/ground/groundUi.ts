@@ -5,7 +5,8 @@ import { HIGH_GROUND, lift, applyGround, BLAST, blocked, canStop, canThrow, CLAS
 import { loadSoldiers } from './trooper';
 import { ask } from '../dialog';
 import { GroundScene } from './groundScene';
-import { loadDetail, type Detail } from './battlefield';
+import { GRAPHICS, graphics, setGraphics, type Detail } from '../graphics';
+import { loadDetail } from './battlefield';
 import { OUT, Radial, ringCentre } from './radial';
 import { icon } from './radialIcons';
 import { AIMED, FRIENDLY, ITEMS, ringItems, THROWN, type Aimed, type Thrown } from './radialItems';
@@ -13,12 +14,6 @@ import './ground.css';
 
 /** idle: nothing chosen yet (the ring may be open). walk: choosing where to go. */
 type Mode = { kind: 'idle' } | { kind: 'walk'; to: Tile | null } | { kind: 'target'; what: Aimed; id: string } | { kind: 'throw'; what: Thrown; at: Tile | null };
-const GRAPHICS = ['Simple', 'Detailed', 'Full'];
-/** What this device was last set to; to begin with, everything, or a step less on a phone or tablet. */
-function graphics(): Detail {
-  let was: string | null = null; try { was = localStorage.getItem('xw-ground-graphics'); } catch { /* storage unavailable */ }
-  return was === '0' || was === '1' || was === '2' ? (Number(was) as Detail) : matchMedia('(pointer: fine)').matches ? 2 : 1;
-}
 /** The colour of each kind of ground on the sketch of a place. */
 const THEMES: Record<string, string> = { dust: '#8a7361', ice: '#7c98b4', jungle: '#4d714c', station: '#3b4656' };
 function sketch(m: GroundMap) {
@@ -375,7 +370,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
     <li><b>Take the high ground.</b> Ladders lead up to some roofs (gold on the small maps), and climbing one takes as long as two steps. From up there you see over walls, hit anyone below ${HIGH_GROUND}% more often, and the roof's edge is half cover against them. Nobody can jump down: the ladders are the only way.</li>
     <li><b>Up close,</b> the long rifle and the repeater are clumsy and often miss. Right beside an enemy, anyone can strike hand to hand: one action, and cover is no help against it.</li>
-    <li><b>Overwatch</b> fires at the first enemy who moves. A hit ends their turn and sends them diving for cover, and anyone else on overwatch waits for the next one. The same goes for you.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
+    <li><b>Overwatch</b> fires at the first enemy who moves, with +10 aim. A hit ends their turn and sends them diving for cover, and anyone else on overwatch waits for the next one. The same goes for you.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
     <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health and one action, enough to reach cover. Until your next turn they are ${-LOW}% harder to hit. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>
     <li><b>Air strikes</b> need a comms specialist, and fighters who hold the skies. They mark a 3 by 3 area, and it is hit when your turn ends. Nobody is hit inside a station.</li>
     <li><b>Stim packs</b> give health back. The medic carries three, the assault one. Everyone has one grenade.</li>
@@ -448,7 +443,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
   /** Draw the battle with more or less detail. Nothing else about it changes. */
   async function redraw(d: Detail) {
     const mine = run;
-    detail = d; try { localStorage.setItem('xw-ground-graphics', String(d)); } catch { /* storage unavailable */ }
+    detail = d; setGraphics(d);
     menu.querySelector('[data-m=graphics]')!.innerHTML = `Graphics: <b>${GRAPHICS[d]}</b>`;
     busy = true;
     await loadDetail(s.map.theme, d).catch(() => banner('COULD NOT LOAD', 'hull'));

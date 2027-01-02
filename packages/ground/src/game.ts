@@ -1,5 +1,5 @@
 import { nextInt } from '@xw/core';
-import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, DIVE, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HIGH_GROUND, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
+import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, DIVE, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HIGH_GROUND, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, WATCH, TEAM, THROW, TRAINED } from './content';
 import { above, level, canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
 import type { GearId, AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Goal, Side, Tile, Unit, PerkId } from './types';
 
@@ -68,7 +68,7 @@ export function shotAt(s: GroundState, a: Unit, b: Unit, o: { how?: 'shot' | 'si
   else if (w.kind === 'pistol') add('Range', d <= 5 ? (5.5 - d) * 4 : (5 - d) * 4);
   else add('Range', d <= 5 ? (5.5 - d) * 5 : d > 10 ? (10 - d) * 3 : 0);
   if (a.suppressedBy && !a.perks.includes('elusive')) add('Suppressed', -30);
-  if (how === 'overwatch' || how === 'cover') { add('Reaction shot', -15); if (b.perks.includes('elusive')) add('Hard to pin', TRAINED.elusive); }
+  if (how === 'overwatch' || how === 'cover') { if (how === 'overwatch') add('On overwatch', WATCH); else add('Reaction shot', -15); if (b.perks.includes('elusive')) add('Hard to pin', TRAINED.elusive); }
   if (how === 'shot' && a.perks.includes('steady') && a.ap === ACTIONS) add('Steady aim', TRAINED.steady);
   if (up(s, a.side).some((x) => x.id !== a.id && x.perks.includes('spotter') && sees(s, x, to))) add('Spotter', TRAINED.spotter);
   if (up(s, b.side).some((x) => x.perks.includes('jammer') && range(x, from) <= TRAINED.jamRange)) add('Jammed', TRAINED.jammer);

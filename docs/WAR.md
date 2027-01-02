@@ -24,6 +24,13 @@ What comes next is in `docs/WAR_PLAN.md`.
   in it: Admiral (fleets), Ace (fighters, pilots), General (soldiers), Engineer (ships) and Medic. A tag over each head counts what they have for you. Tap one and the camera
   goes to them: what they say, a button that opens it, and the rest of their list; a flick brings the next. The first thing to do is always on a button under the room.
   The table opens the map, the window shows your fleets, and the log is on a console. The lights pulse red while raiders are attacking.
+- **How the bridge is drawn**: `bridge.ts` is the people, the cameras and what is outside. The room is either its own plain boxes (Simple) or `bridgeFine.ts`
+  (Detailed and Full), loaded only when wanted; until it is in, only space shows, and if it fails the plain one is used. Its pieces come from `tools/ground/kit_bridge.py`
+  -> `assets/bridge/kit.glb`, in the battlefields' scanned paint. `crewFine.ts` lays cloth and skin over the crew models, and the General wears the detailed armour.
+  Full adds soft shade in corners (`ContactShade`). The setting (`graphics.ts`) is the one ground battles use; the war's menu has it too. `WarMap.rest` frees the graphics
+  card when a battle starts.
+- **Worlds**: every planet in the game is a `Planet` (`planet.ts`), at every setting: one map of land and one of cloud (`tools/ground/worlds.py` -> `assets/space`),
+  coloured by `WORLDS`, one for each system of the war. Only the station battlefield's world has its own picture.
 - `war/attention.ts`: what needs the player, which place deals with it and who reports it. The bar counts it. `briefing.ts` joins it to `advice.ts`, by person.
 - **Map**: the hologram fills the screen, upright on a tall one (home at the bottom, the front at the top). `WarMap.clear` tells it what the controls cover,
   and it centres on the rest. Three levels, each one tap in and × (or empty space) out: every world, with a button for each leader's best order; one world

@@ -5,6 +5,7 @@ import { attachment, loadAttachments } from '../attachments';
 import { SHIP_TYPES, type SlotType } from '@xw/engine';
 import { shipModelsReady } from '../shipAsset';
 import { buildShip } from '../visuals';
+import { Planet } from '../planet';
 import { Stage3D, wrap } from './stage3d';
 
 /** A slot, and which of its kind: an Anvil has two for devices. */
@@ -56,6 +57,7 @@ class Flightline extends Stage3D {
   }
 
   /** The launch bay: a lit pad, ribs down both sides, and a wide mouth with the stars beyond. */
+  private world = new Planet(70, 'relay', { sun: new THREE.Vector3(-0.7, 0.45, 0.55) });
   private bay() {
     const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, shade = true) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.receiveShadow = shade; this.scene.add(o); return o; };
     const floor = new THREE.MeshStandardMaterial({ color: 0x141a23, roughness: 0.62, metalness: 0.35 }), wall = new THREE.MeshStandardMaterial({ color: 0x1b232e, roughness: 0.6, metalness: 0.6 }), rib = new THREE.MeshStandardMaterial({ color: 0x3b4653, roughness: 0.5, metalness: 0.75 });
@@ -81,11 +83,8 @@ class Flightline extends Stage3D {
     for (let i = 0; i < n; i++) p.set([(Math.random() - 0.5) * 760, (Math.random() - 0.4) * 420, -300 - Math.random() * 120], i * 3);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     this.scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 1.1 })));
-    const world = add(new THREE.SphereGeometry(70, 64, 40), new THREE.ShaderMaterial({
-      vertexShader: 'varying vec3 n; varying vec3 v; varying vec3 o; void main(){ n = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); v = normalize(cameraPosition - w.xyz); o = position/70.; gl_Position = projectionMatrix*viewMatrix*w; }',
-      fragmentShader: 'varying vec3 n; varying vec3 v; varying vec3 o; void main(){ float l = clamp(dot(n, normalize(vec3(-.7,.45,.55)))*1.2, 0., 1.), rim = pow(1.-clamp(dot(n,v),0.,1.), 3.), b = .5 + .5*sin(o.y*19. + sin(o.x*6. + o.y*9.)*1.3); vec3 c = mix(vec3(.05,.13,.24), vec3(.28,.38,.46), b*.55); gl_FragColor = vec4(c*(l*.9+.02) + vec3(.2,.5,1.)*rim*(l*.9+.04), 1.); }',
-    }), 52, 20, -250, false);
-    world.rotation.z = 0.3;
+    this.world.group.position.set(52, 20, -250);
+    this.scene.add(this.world.group);
     const key = new THREE.SpotLight(0xfff0dc, 420, 34, 0.5, 0.7);
     key.position.set(6, 11, 8); key.target.position.set(0, 0, 0); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005; key.shadow.normalBias = 0.03;
@@ -196,6 +195,7 @@ class Flightline extends Stage3D {
   }
 
   protected frame(t: number, dt: number, first: boolean) {
+    if (!this.calm) this.world.update(dt);
     const ease = 1 - Math.exp(-dt * (this.calm ? 50 : 4)), on = this.actors.find((a) => a.to === 0);
     const at = this.slot && on?.places.get(this.slot);
     if (at && !this.held) this.yaw += wrap(at.turn - this.yaw) * ease;

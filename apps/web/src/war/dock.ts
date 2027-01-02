@@ -5,7 +5,10 @@ import { attachment, loadAttachments } from '../attachments';
 import { FLEET_SHIPS, type FleetUpgradeSlot } from '@xw/fleet';
 import { loadFleetModels } from '../fleet/fleetScene';
 import { buildShip } from '../visuals';
+import { Planet } from '../planet';
 import { Stage3D, wrap } from './stage3d';
+
+const SUN = new THREE.Vector3(0.7, 0.55, 0.5).normalize();
 
 export type Mount = FleetUpgradeSlot | 'commander';
 /** `built`: 0 to 1 while on the slip. `gear`: what is fitted, by slot. */
@@ -70,6 +73,7 @@ class Dock extends Stage3D {
     });
   }
 
+  private world = new Planet(300, 'haven', { sun: SUN, tilt: 1.15, turn: 0.71, gain: 0.8 });
   private sky() {
     const n = 2200, p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -79,24 +83,11 @@ class Dock extends Stage3D {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     this.scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 1.6 })));
-    const sun = new THREE.Vector3(0.7, 0.55, 0.5).normalize();
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(300, 96, 64), new THREE.ShaderMaterial({
-      uniforms: { sun: { value: sun } },
-      vertexShader: 'varying vec3 vN; varying vec3 vP; varying vec3 vV; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vV = normalize(cameraPosition - w.xyz); vP = position/300.; gl_Position = projectionMatrix*viewMatrix*w; }',
-      fragmentShader: `uniform vec3 sun; varying vec3 vN; varying vec3 vP; varying vec3 vV;
-        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
-        float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-          return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y), mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){ float a = n(vP*5.)*.6 + n(vP*13.)*.28 + n(vP*40.)*.12, c = n(vP*vec3(7.,18.,7.) + n(vP*9.)*2.);
-          vec3 col = mix(vec3(.03,.10,.20), vec3(.16,.20,.15), smoothstep(.5,.58,a)); col = mix(col, vec3(.6,.68,.75), smoothstep(.55,.85,c)*.75);
-          float l = clamp(dot(vN,sun)*1.2, 0., 1.), rim = pow(1. - clamp(dot(vN,vV),0.,1.), 3.);
-          gl_FragColor = vec4(col*(l*.9+.03) + vec3(.2,.5,1.)*rim*(l*.8+.05), 1.); }`,
-    }));
-    planet.position.set(-60, -330, -260);
-    this.scene.add(planet);
+    this.world.group.position.set(-60, -330, -260);
+    this.scene.add(this.world.group);
     this.scene.add(new THREE.HemisphereLight(0xa9c4ff, 0x101722, 0.7));
     const key = new THREE.DirectionalLight(0xfff0dc, 2.4);
-    key.position.copy(sun).multiplyScalar(200);
+    key.position.copy(SUN).multiplyScalar(200);
     const fill = new THREE.DirectionalLight(0x6fa8ff, 0.8);
     fill.position.set(-120, 20, 60);
     this.scene.add(key, fill);
@@ -317,6 +308,7 @@ class Dock extends Stage3D {
 
   protected frame(t: number, dt: number) {
     this.move(t, dt);
+    if (!this.calm) this.world.update(dt);
     this.aim(1 - Math.exp(-dt * (this.calm ? 50 : 3.5)));
   }
 }

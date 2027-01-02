@@ -3,12 +3,15 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { loadCrew, spawnCrew, type CrewId, type CrewMember } from '../crewAsset';
+import type { Detail } from '../graphics';
 import { loadSoldiers, Trooper } from '../ground/trooper';
 import type { Voice } from './attention';
 import { neatPilot, wholeMedic } from './crewTrim';
+import { isWorld, Planet } from '../planet';
 import { buildShip } from '../visuals';
 
-const M = 330;
+export const METRE = 330;
+const M = METRE;
 /** The table's top, just under the hologram, and the deck a metre below it. */
 const TOP = -60, DECK = TOP - M * 0.95;
 const BACK = -M * 8, HALF = M * 8.5, CEIL = DECK + M * 4.6;
@@ -23,8 +26,6 @@ const NARROW: Posts = { engineer: [-2.3, -2.4, 0.4], ace: [-1.25, 3.25, 0.15], a
 /** A tag over someone's head. */
 export interface Tag { who: Voice; html: string; label: string; cls: string }
 interface Person { g: THREE.Group; man: CrewMember | Trooper; face: number; tag: CSS2DObject; el: HTMLButtonElement }
-/** The planet outside, by system: day side, and the glow round its rim. */
-const SKIES: Record<string, [number, number]> = { haven: [0x3f7fb0, 0x5fb0ff], relay: [0x7d8aa0, 0xa9c4ff], depot: [0x9a7350, 0xffc488], gate: [0x6a5aa0, 0xb09aff], blackreef: [0x7a3a30, 0xff7a5a] };
 
 /** A console's screen: a dark ground with a trace or a scope, and columns of readouts. */
 function display(kind: number) {
@@ -53,13 +54,21 @@ export class Bridge {
   private spread = 1;
   /** The warm light from behind the camera, turned up on a face. */
   private key = new THREE.DirectionalLight(0xffe2c0, 1.9);
+  private keyed = 1.9;
   private lit = 1;
+  /** The detailed room's ways with things, once it is in (bridgeFine.ts, crewFine.ts). */
+  private fine: { smart<X>(make: () => X): X; undress(): void; dressCrew(man: CrewMember): void } | null = null;
+  private furnished: Promise<void>;
+  /** How far the lights have come up since the room was ready. */
+  private rise = 0;
+  private gone = false;
+  private air: THREE.WebGLRenderTarget | null = null;
   /** Raiders are attacking: the lights turn red. */
   private red = false;
   /** Someone's tag was pressed. */
   onPerson: (who: Voice) => void = () => {};
   private outside = new THREE.Group();
-  private planet: THREE.ShaderMaterial;
+  private planet = new Planet(3600, 'haven', { sun: new THREE.Vector3(0.8, 0.5, 0.25), gain: 0.72 });
   private lights: { l: THREE.Light; full: number }[] = [];
   /** Unlit strips and screens, which have to be dimmed by hand. */
   private glows: { m: THREE.MeshBasicMaterial; full: THREE.Color; /** A light, not a screen. */ lamp: boolean }[] = [];
@@ -67,7 +76,35 @@ export class Bridge {
   private seen = '';
   private level = -1;
 
-  constructor(private calm: boolean) {
+  constructor(private calm: boolean, readonly detail: Detail, private renderer: THREE.WebGLRenderer, private world: THREE.Scene) {
+    this.sky();
+    renderer.shadowMap.enabled = detail > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Until the detailed room is in, only what is outside shows; then the lights come up. Without it there is always the plain one.
+    this.furnished = (detail ? Promise.all([import('./bridgeFine'), import('./crewFine')]).then(async ([f, c]) => {
+      await f.load(); if (this.gone) return;
+      const room = f.room(new THREE.Vector4(0, DECK, 0, M), (color, k, map) => this.glow(color, k, map));
+      room.scale.setScalar(M); room.position.y = DECK; this.group.add(room);
+      this.air = f.around(renderer); world.environment = this.air.texture;
+      this.fine = { smart: f.smart, undress: f.undress, dressCrew: c.dressCrew }; this.brighten();
+    }).catch((e) => { console.warn('the detailed bridge failed to load', e); if (!this.gone) this.plain(); }) : Promise.resolve(this.plain())).then(() => { if (detail && !calm) return; this.rise = 1; this.shine(); });
+    this.dim(0);
+  }
+  /** The detailed room's lights: lamps overhead, the hologram from below, the world outside, and warm strips down the sides. */
+  private brighten() {
+    const k = this.key, c = k.shadow.camera, n = this.detail > 1 ? 2048 : 1024;
+    k.color.set(0xffe6cc); k.intensity = this.keyed = 2.3; k.castShadow = true; k.shadow.mapSize.set(n, n); k.shadow.radius = 5; k.shadow.bias = -0.0008; k.shadow.normalBias = M * 0.02;
+    Object.assign(c, { left: -M * 6.5, right: M * 6.5, top: M * 6.5, bottom: -M * 6.5, near: M, far: M * 22 }); c.updateProjectionMatrix();
+    this.lamp(new THREE.HemisphereLight(0xbcd4ea, 0x2c323a, 0.75));
+    this.lamp(new THREE.PointLight(0x6fcaff, 520, M * 9, 1), 0, 1.7, 0);
+    this.lamp(new THREE.PointLight(0xe6f0ff, 620, M * 12, 1), 0, 4.1, -0.6);
+    this.lamp(new THREE.DirectionalLight(0xa9ccf2, 1.1), 3, 4.5, -9);
+    for (const s of [-1, 1]) this.lamp(new THREE.PointLight(0xffa75a, 420, M * 7, 1), s * 7.1, 3.3, -0.5);
+    this.lamp(k, -3.6, 5.4, 8.5);
+  }
+  private lamp(l: THREE.Light, x = 0, y = 0, z = 0) { l.position.set(x * M, DECK + y * M, z * M); this.group.add(l); this.lights.push({ l, full: l.intensity }); }
+
+  /** The simple room: bare boxes in flat colours. */
+  private plain() {
     const dark = new THREE.MeshStandardMaterial({ color: 0x141a22, roughness: 0.55, metalness: 0.6 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x38424f, roughness: 0.5, metalness: 0.6 });
     const deck = new THREE.MeshStandardMaterial({ color: 0x10151c, roughness: 0.35, metalness: 0.5 });
@@ -119,40 +156,26 @@ export class Bridge {
     top.rotation.x = Math.PI / 2; top.position.y = CEIL; g.add(top);
 
     // Light: the hologram from below, a cool wash from the window, a little warmth behind.
-    const lamp = (l: THREE.Light, x = 0, y = 0, z = 0) => { l.position.set(x * M, DECK + y * M, z * M); g.add(l); this.lights.push({ l, full: l.intensity }); };
-    lamp(new THREE.HemisphereLight(0x9cc4ea, 0x1a2634, 2.2));
-    lamp(new THREE.PointLight(0x6fcaff, 900, M * 11, 1), 0, 1.9, 0);
-    lamp(new THREE.DirectionalLight(0x9cc8ff, 0.9), 2, 6, -9);
-    lamp(this.key, -4, 5, 9);
+    this.lamp(new THREE.HemisphereLight(0x9cc4ea, 0x1a2634, 2.2));
+    this.lamp(new THREE.PointLight(0x6fcaff, 900, M * 11, 1), 0, 1.9, 0);
+    this.lamp(new THREE.DirectionalLight(0x9cc8ff, 0.9), 2, 6, -9);
+    this.lamp(this.key, -4, 5, 9);
+  }
 
+  private sky() {
     // Outside: stars, the planet of the system the fleet is at, and the fleet's own ships.
     const n = 900, p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) p.set([(Math.random() - 0.5) * 24000, (Math.random() - 0.35) * 11000, -9500 - Math.random() * 800], i * 3);
     const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), new THREE.PointsMaterial({ color: 0x9fb4d8, size: 17 }));
-    this.planet = new THREE.ShaderMaterial({
-      uniforms: { day: { value: new THREE.Color() }, air: { value: new THREE.Color() } },
-      vertexShader: 'varying vec3 vN; varying vec3 vP; varying vec3 vV; void main(){ vN = normalize(mat3(modelMatrix)*normal); vec4 w = modelMatrix*vec4(position,1.); vV = normalize(cameraPosition - w.xyz); vP = normalize(position); gl_Position = projectionMatrix*viewMatrix*w; }',
-      fragmentShader: `uniform vec3 day; uniform vec3 air; varying vec3 vN; varying vec3 vP; varying vec3 vV;
-        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
-        float n(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-          return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y), mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){ float a = n(vP*4.)*.6 + n(vP*11.)*.28 + n(vP*34.)*.12, c = n(vP*vec3(6.,16.,6.) + n(vP*8.)*2.);
-          vec3 col = mix(day*.35, day, smoothstep(.42,.62,a)); col = mix(col, vec3(.8), smoothstep(.58,.9,c)*.5);
-          float l = clamp(dot(vN, normalize(vec3(.75,.5,.45))), 0., 1.), rim = pow(1. - clamp(dot(vN,vV),0.,1.), 3.);
-          gl_FragColor = vec4(col*l*.5 + air*rim*(l*.5+.03), 1.); }`,
-    });
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(3600, 80, 56), this.planet);
-    planet.position.set(-2900, -2300, -8600);
-    this.outside.add(stars, planet);
-    g.add(this.outside);
-    this.ships.position.set(0, 0, 0);
+    this.planet.group.position.set(-2900, -2300, -8600);
+    this.outside.add(stars, this.planet.group);
+    this.group.add(this.outside);
     this.outside.add(this.ships);
-    this.dim(0);
   }
   private ships = new THREE.Group();
 
-  private glow(color: number, k: number, map: THREE.Texture | null = null) {
-    const full = new THREE.Color(color).multiplyScalar(k), m = new THREE.MeshBasicMaterial({ color: full.clone(), map });
+  private glow(color: number, k: number, map?: THREE.Texture) {
+    const full = new THREE.Color(color).multiplyScalar(k), m = new THREE.MeshBasicMaterial({ color: full.clone(), map: map ?? null });
     this.glows.push({ m, full, lamp: !map });
     return m;
   }
@@ -162,8 +185,7 @@ export class Bridge {
     const key = `${at}/${types.join()}/${ready}`;
     if (key === this.seen) return;
     this.seen = key;
-    const [day, air] = SKIES[at] ?? SKIES.haven;
-    this.planet.uniforms.day.value.set(day); this.planet.uniforms.air.value.set(air);
+    if (isWorld(at)) this.planet.become(at);
     this.ships.clear();
     if (!ready) return;
     const spots = [[1500, 760, -5600, 2500], [3500, 260, -7600, 2100], [-600, 1150, -8200, 1700]];
@@ -180,15 +202,18 @@ export class Bridge {
   private board() {
     if (this.wanted) return;
     this.wanted = true;
-    void Promise.allSettled([loadCrew(), loadSoldiers()]).then(() => {
+    void Promise.all([this.furnished, Promise.allSettled([loadCrew(), loadSoldiers()])]).then(() => {
+      if (this.gone) return;
+      const fine = this.fine, armed = () => Trooper.make('assault', 'p1');
       const bodies: Record<Voice, CrewMember | Trooper | null> = {
-        admiral: spawnCrew('pilot_m', { tint: 0x26364f }), ace: spawnCrew('pilot_f', { tint: 0xb5552a }), general: Trooper.make('assault', 'p1'),
+        admiral: spawnCrew('pilot_m', { tint: 0x26364f }), ace: spawnCrew('pilot_f', { tint: 0xb5552a }), general: fine ? fine.smart(armed) : armed(),
         engineer: spawnCrew('deck_a', { tint: 0x8a6a2c }), medic: spawnCrew('medic', { tint: 0x8d959d }),
       };
       for (const who of Object.keys(WIDE) as Voice[]) {
         const man = bodies[who], [x, z, face] = this.posts[who];
         if (!man) continue;
         if (who === 'medic') wholeMedic(man as CrewMember, 0x8d959d); else if (who === 'admiral' || who === 'ace') neatPilot(man as CrewMember);
+        if (fine) { if (who !== 'general') fine.dressCrew(man as CrewMember); man.traverse((o) => { o.castShadow = o.receiveShadow = true; }); }
         const g = new THREE.Group(), el = document.createElement('button'), tag = new CSS2DObject(el);
         el.onclick = () => this.onPerson(who);
         g.scale.setScalar(M); g.position.set(x * M, DECK + 0.12 * M, z * M); g.rotation.y = face;
@@ -200,6 +225,7 @@ export class Bridge {
       for (const [id, x] of [['deck_b', 3.4], ['deck_b', -6]] as [CrewId, number][]) {
         const c = spawnCrew(id, { tint: 0x3b4656 });
         if (!c) continue;
+        if (fine) { fine.dressCrew(c); c.traverse((o) => { o.castShadow = o.receiveShadow = true; }); }
         c.scale.setScalar(M); c.position.set(x * M, DECK, -5.1 * M); c.rotation.y = Math.PI;
         this.extras.push(c); this.group.add(c);
       }
@@ -267,22 +293,48 @@ export class Bridge {
     this.level = k;
     this.group.visible = k > 0.01;
     if (k > 0.01) this.board();
-    for (const { l, full } of this.lights) l.intensity = full * k;
-    this.glowing(0);
     this.outside.visible = k > 0.35;
+    this.shine();
+  }
+  private shine() {
+    const k = this.level * this.rise;
+    for (const { l, full } of this.lights) l.intensity = full * k;
+    if (this.air) this.world.environmentIntensity = 0.85 * k;
+    this.glowing(0);
+  }
+  /** Soft shade in corners is only worth having in the detailed room, with its lights on. */
+  get shaded() { return this.fine && this.detail > 1 ? this.level * this.rise : 0; }
+  get lively() { return this.fine ? this.level : 0; }
+  /** Let the graphics card forget it all while nobody is here. It comes back by itself when it is next drawn. */
+  rest() {
+    this.fine?.undress();
+    this.group.traverse((o) => {
+      const m = o as THREE.SkinnedMesh; if (!m.isMesh && !(o as THREE.Points).isPoints) return;
+      m.geometry.dispose(); m.skeleton?.dispose();
+      for (const k of [m.material].flat()) { for (const v of Object.values(k)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose(); k.dispose(); }
+    });
+  }
+  /** Gone for good: another takes its place. */
+  dispose() {
+    this.gone = true; this.rest(); this.key.shadow.dispose();
+    for (const { tag } of this.people.values()) tag.element.remove();
+    for (const c of [...this.extras, ...[...this.people.values()].map((p) => p.man)]) c.dispose();
+    if (this.air) { this.world.environment = null; this.air.dispose(); }
+    this.group.removeFromParent();
   }
   private static RED = new THREE.Color(1.1, 0.12, 0.1);
   /** The strips and screens. In an alert the strips pulse red. */
   private glowing(t: number) {
     const beat = this.calm ? 0.8 : 0.55 + 0.45 * Math.sin(t * 3.2);
-    for (const { m, full, lamp } of this.glows) { if (this.red && lamp) m.color.copy(Bridge.RED).multiplyScalar(this.level * beat); else m.color.copy(full).multiplyScalar(this.level); }
+    for (const { m, full, lamp } of this.glows) { if (this.red && lamp) m.color.copy(Bridge.RED).multiplyScalar(this.level * this.rise * beat); else m.color.copy(full).multiplyScalar(this.level * this.rise); }
   }
 
   update(dt: number, t: number, camera: THREE.Vector3) {
     if (!this.group.visible) return;
+    if (this.fine && this.rise < 1 && this.people.size) { this.rise = Math.min(1, this.rise + dt / 0.9); this.shine(); }
     this.glowing(t);
     this.lit += ((this.looking === 'medic' ? 1.15 : this.people.has(this.looking as Voice) ? 2.1 : 1) - this.lit) * (this.calm ? 1 : 1 - Math.exp(-dt * 4));
-    this.key.intensity = 1.9 * this.level * this.lit;
+    this.key.intensity = this.keyed * this.level * this.rise * this.lit;
     for (const [who, p] of this.people) {
       // Whoever is looked at faces the camera.
       const to = who === this.looking ? Math.atan2(camera.x - p.g.position.x, camera.z - p.g.position.z) : p.face;
@@ -290,6 +342,7 @@ export class Bridge {
       if (!this.calm) p.man.update(dt);
     }
     if (this.calm) return;
+    this.planet.update(dt);
     for (const c of this.extras) c.update(dt);
     this.ships.children.forEach((s, i) => { s.position.y += Math.sin(t * 0.4 + i * 2) * 0.12; });
   }
