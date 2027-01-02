@@ -1,5 +1,5 @@
 import { nextInt } from '@xw/core';
-import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HIGH_GROUND, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
+import { ACTIONS, BLADE, BLAST, CLASSES, CLUMSY, COVER, DIVE, EVERY, FINISH, FUSE, GROUND_GEAR, HEAL, HIGH_GROUND, HEAL_RANGE, HOLD, HOLD_REACH, LANDINGS, LOW, MAX_DOWNS, PISTOL, REACTOR, STRIKE, TEAM, THROW, TRAINED } from './content';
 import { above, level, canStop, clear, coverFrom, faces, isFree, key, line, range, route, same, sees, stride, up, walk } from './grid';
 import type { GearId, AbilityId, ClassId, GroundCommand, GroundEvent, GroundMap, GroundState, Goal, Side, Tile, Unit, PerkId } from './types';
 
@@ -91,7 +91,7 @@ function hurt(s: GroundState, u: Unit, damage: number, by?: Unit, fromAbove = fa
   u.hp = 0; u.status = dead ? 'dead' : 'down'; 
   // Your team has until the end of its next turn; one who falls in your own turn gets the rest of it as well.
   u.bleed = dead ? 0 : s.turn === 'p1' ? 2 : 1;
-  u.overwatch = u.hunkered = u.low = false; u.ap = 0; u.suppressedBy = null;
+  u.overwatch = u.hunkered = u.low = u.stopped = false; u.ap = 0; u.suppressedBy = null;
   for (const x of s.units) if (x.suppressedBy === u.id) x.suppressedBy = null;
   if (by && by.side !== u.side) by.kills++;
   if (u.carrying) { const c = unitOf(s, u.carrying); u.carrying = null; c.status = 'down'; Object.assign(c, near(s, u)); }
@@ -108,9 +108,9 @@ function finish(s: GroundState, u: Unit): void {
     return hurt(s, u, u.hp, a);
   }
 }
-function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'melee' | 'overwatch' | 'suppress' | 'cover') {
+function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'melee' | 'overwatch' | 'suppress' | 'cover'): boolean {
   const o = shotAt(s, a, b, { how });
-  if (!o) return;
+  if (!o) return false;
   const hit = pct(s) < o.chance, crit = hit && pct(s) < o.crit, damage = hit ? o.min + nextInt(s, o.max - o.min + 1) + (crit ? 2 + nextInt(s, 2) : 0) : 0;
   const way = line(s, a, b)!;
   tell(s, { type: 'shot', id: a.id, target: b.id, how, chance: o.chance, hit, crit, damage, from: way.from, to: way.to });
@@ -118,6 +118,7 @@ function fire(s: GroundState, a: Unit, b: Unit, how: 'shot' | 'sidearm' | 'melee
   if (b.side === 'p2') wake(s, b.pod, a);
   // A teammate covering the one shot at answers, but nobody answers that.
   if (how !== 'cover') for (const c of up(s, b.side)) if (c !== b && a.status === 'up' && !c.carrying && ready(c, 'covering') && shotAt(s, c, a, { how: 'cover' })) { c.spent.push('covering'); fire(s, c, a, 'cover'); }
+  return hit;
 }
 /** Free those this unit was pinning (it moved, or did something else). */
 const letUp = (s: GroundState, u: Unit) => { for (const x of s.units) if (x.suppressedBy === u.id) x.suppressedBy = null; };
@@ -269,6 +270,22 @@ export function applyGround(state: GroundState, c: GroundCommand): GroundState {
   return s;
 }
 
+/** Hit on the move by `by`: that is the end of their turn, and they throw themselves behind the nearest cover from the shooter. */
+function dive(s: GroundState, u: Unit, by: Unit, path: Tile[]) {
+  u.ap = 0; u.stopped = true;
+  tell(s, { type: 'stopped', id: u.id });
+  const foes = up(s, other(u.side)).filter((f) => f.awake), nearest = (t: Tile) => Math.min(...foes.map((f) => range(f, t)));
+  const safe = (t: Tile, f: Tile) => (sees(s, f, t) ? coverFrom(s, t, f) : 2);
+  const rate = (t: Tile, cost: number) => safe(t, by) * 3 + foes.reduce((n, f) => n + safe(t, f), 0) * 0.5 - cost * 0.6;
+  // They may have been hit while passing a comrade, and can't stay there: then it is back along the way they came, if need be.
+  const stay = isFree(s, u, u), ways = walk(s, u, DIVE), from = nearest(u);
+  let best: Tile | null = stay ? { x: u.x, y: u.y } : null, top = stay ? rate(u, 0) : -Infinity;
+  // Never any nearer to the other side than they had got.
+  for (const w of ways.values()) if (canStop(w) && level(s, w.t, u) && nearest(w.t) >= from - 0.01) { const v = rate(w.t, w.cost); if (v > top) { top = v; best = w.t; } }
+  let way = best && !same(best, u) ? route(ways, best) : null;
+  if (!best) { const at = path.findIndex((t) => same(t, u)), back = path.slice(0, at + 1).reverse(), k = back.findIndex((t) => isFree(s, t, u)); way = back.slice(0, k + 1); best = way.at(-1)!; }
+  if (way) { u.x = best.x; u.y = best.y; tell(s, { type: 'move', id: u.id, path: way, scamper: true }); }
+}
 /** Walk a path tile by tile: anyone watching may fire, and groups may be found on the way. */
 function march(s: GroundState, u: Unit, path: Tile[]) {
   let done: Tile[] = [path[0]];
@@ -278,7 +295,16 @@ function march(s: GroundState, u: Unit, path: Tile[]) {
     if (u.status !== 'up') return;
     u.x = t.x; u.y = t.y; done.push(t);
     const watch = up(s, other(u.side)).filter((w) => w.overwatch && u.awake && shotAt(s, w, u, { how: 'overwatch' }));
-    if (watch.length) { flush(); for (const w of watch) if (u.status === 'up') { if (ready(w, 'guardian')) w.spent.push('guardian'); else w.overwatch = false; fire(s, w, u, 'overwatch'); } }
+    if (watch.length) {
+      flush();
+      for (const w of watch) {
+        if (ready(w, 'guardian')) w.spent.push('guardian'); else w.overwatch = false;
+        if (!fire(s, w, u, 'overwatch')) continue;
+        // A hit stops them. Whoever else is watching saves their shot for the next one.
+        if (u.status === 'up') { dive(s, u, w, path); look(s); }
+        return;
+      }
+    }
     if (up(s, 'p2').some((e) => !e.awake && up(s, 'p1').some((a) => (a === u || e === u) && sees(s, a, e)))) { flush(); look(s); if (u.side === 'p2') return; }
   }
   flush();
@@ -343,7 +369,7 @@ function endTurn(s: GroundState) {
   }
   s.turn = next;
   for (const x of s.units) if (x.side === next) x.spent = [];
-  for (const x of up(s, next)) { x.ap = ACTIONS; x.overwatch = x.hunkered = x.low = false; if (x.cooldown) x.cooldown--; letUp(s, x); }
+  for (const x of up(s, next)) { x.ap = ACTIONS; x.overwatch = x.hunkered = x.low = x.stopped = false; if (x.cooldown) x.cooldown--; letUp(s, x); }
   tell(s, { type: 'turn', side: next, round: s.round });
   // Taking the command center brings a counterattack at once.
   if (next === 'p2' && (landing(s) === 0 || (s.goal === 'capital' && s.fuse === HOLD))) {

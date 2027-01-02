@@ -86,8 +86,8 @@ export function openGround(back: () => void, war?: GroundBattle) {
     shown = new Set(units.filter((u) => u.side === 'p2' && mine.some((m) => sees(now, m, u))).map((u) => u.id));
     scene!.sync(units, (u) => {
       const cover = Math.max(...faces(now, u)), on = u.side === 'p1' || shown.has(u.id) || (u.status === 'dead' && fallen.has(u.id));
-      const marks = `${u.overwatch ? '<em>◉</em>' : ''}${u.hunkered || u.low ? '<em>⛊</em>' : ''}${u.suppressedBy ? '<em class="bad">≋</em>' : ''}${u.side === 'p2' && !u.awake ? '<em>?</em>' : ''}`;
-      return { shown: on, cover: faces(now, u), pose: u.hunkered || u.low || u.suppressedBy || cover === 1 ? 'kneel' : 'ready', cls: `${u.id === sel ? 'sel' : ''} ${u.status}`,
+      const marks = `${u.overwatch ? '<em>◉</em>' : ''}${u.hunkered || u.low ? '<em>⛊</em>' : ''}${u.suppressedBy ? '<em class="bad">≋</em>' : ''}${u.stopped ? '<em class="bad">⤓</em>' : ''}${u.side === 'p2' && !u.awake ? '<em>?</em>' : ''}`;
+      return { shown: on, cover: faces(now, u), pose: u.hunkered || u.low || u.stopped || u.suppressedBy || cover === 1 ? 'kneel' : 'ready', cls: `${u.id === sel ? 'sel' : ''} ${u.status}`,
         html: u.status === 'down' ? `<b>${last(u)}</b><em class="bad">${u.bleed > 1 ? 'down' : 'down: last turn'}</em>` : `<b>${u.side === 'p1' ? last(u) : u.name}</b>${pips(u)}${marks}` };
     });
     scene!.setFog(vision(now, 'p1'));
@@ -149,6 +149,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
         await v.tween(400);
         break;
       }
+      case 'stopped': { draw(e.units); const x = u(e.id); v.float(e.id, 'STOPPED', x.side === 'p2' ? 'good' : 'hit'); log(`<b>${who(x)} is stopped, and dives for cover.</b>`); await v.tween(250); break; }
       case 'healed': { const x = u(e.target); await v.heal(e.id, e.target); draw(e.units); v.float(e.target, e.revived ? 'REVIVED' : `${x.hp} HP`, 'good'); log(`${who(u(e.id))} ${e.revived ? 'revives' : 'treats'} ${who(x)}.`); await v.tween(120); break; }
       case 'did': {
         // Only what can be seen takes time, or shows at all.
@@ -374,7 +375,7 @@ export function openGround(back: () => void, war?: GroundBattle) {
     <li><b>Cover is life.</b> Low cover makes you 25% harder to hit, high cover 45%, but only from the side it faces. From any other side, or in the open, you are <b>flanked</b>: easier to hit, and critical hits are likely.</li>
     <li><b>Take the high ground.</b> Ladders lead up to some roofs (gold on the small maps), and climbing one takes as long as two steps. From up there you see over walls, hit anyone below ${HIGH_GROUND}% more often, and the roof's edge is half cover against them. Nobody can jump down: the ladders are the only way.</li>
     <li><b>Up close,</b> the long rifle and the repeater are clumsy and often miss. Right beside an enemy, anyone can strike hand to hand: one action, and cover is no help against it.</li>
-    <li><b>Overwatch</b> fires at the first enemy who moves. Use it before you walk into the unknown.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
+    <li><b>Overwatch</b> fires at the first enemy who moves. A hit ends their turn and sends them diving for cover, and anyone else on overwatch waits for the next one. The same goes for you.</li><li><b>Explosives never miss,</b> and destroy soft cover.</li>
     <li><b>A downed soldier</b> must be revived before your next turn ends. Anyone beside them can do it, and they get up with half their health and one action, enough to reach cover. Until your next turn they are ${-LOW}% harder to hit. ${MAX_DOWNS} times down without a stay in the hospital is death.</li>
     <li><b>Air strikes</b> need a comms specialist, and fighters who hold the skies. They mark a 3 by 3 area, and it is hit when your turn ends. Nobody is hit inside a station.</li>
     <li><b>Stim packs</b> give health back. The medic carries three, the assault one. Everyone has one grenade.</li>

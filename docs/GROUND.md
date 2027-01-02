@@ -37,6 +37,8 @@ Soldiers hidden by scenery show through it as a flat tint (`ghost` in `trooper.t
 - Melee (`BLADE`): any of your soldiers, one action, against an enemy right beside them (not through a wall). Aim +20, 5-7 damage, never critical. Cover, range and
   suppression don't count. `melee` is offered on the ring only when there is someone to strike, and isn't in a class's `abilities`. Enemies don't have it.
 - Health is set so that one ordinary hit takes about a third of a soldier's health and a critical one over half. Before, a revived soldier went down again at once 59% of the time.
+- A hit from overwatch stops whoever was moving (`dive`): their turn is over, and they throw themselves behind the best cover within `DIVE` steps, never nearer to
+  the other side, or drop where they are. Anyone else watching keeps their shot for the next one. A miss doesn't stop them. It is the same for both sides.
 - Overwatch, suppression (−30 aim, and a shot if the target moves), grenades and rockets (never miss, destroy soft cover).
 - At 0 HP a soldier is down and must be revived before the end of your next turn, or dies. Anyone beside them can do it for one action: they
   get up with half their health and one action (`rally`: two), and until your next turn they are 15% harder to hit and rarely hit critically (`LOW`). They can be carried out instead. A blow 5 past 0 kills outright.
