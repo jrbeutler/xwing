@@ -13,12 +13,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FULL = os.path.join(HERE, "..", "fullbody")
 
 
-def load_make_body(sex):
+def load_make_body(sex, outfit="undersuit", seed=3):
     path = os.path.join(FULL, "make_body.py")
     src = open(path, encoding="utf-8").read().rstrip()
     assert src.endswith("\nmain()"), "make_body.py no longer ends in main()"
     keep = sys.argv
-    sys.argv = ["blender", "--", "--seed", "3", "--outfit", "undersuit", "--sex", sex, "--out", "/tmp/unused.glb"]
+    sys.argv = ["blender", "--", "--seed", str(seed), "--outfit", outfit, "--sex", sex, "--out", "/tmp/unused.glb"]
     mb = {"__name__": "make_body", "__file__": path}
     try:
         exec(compile(src[: -len("main()")], path, "exec"), mb)

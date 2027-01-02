@@ -42,6 +42,9 @@ export function dressSoldiers(w: Wardrobe | null) {
   wardrobe?.release(); wardrobe = w;
 }
 
+/** Make or change soldiers in a set of finishes of their own, whatever the others wear. Its name must not begin like another's. */
+export function wearing<X>(w: Wardrobe, make: () => X): X { const was = wardrobe; wardrobe = w; try { return make(); } finally { wardrobe = was; } }
+
 /** Fine detail for close views, drawn here: woven cloth, and the scuffs of used paint. */
 function canvas(n: number, draw: (x: number, y: number) => [number, number, number]) {
   const c = document.createElement('canvas'), g = (c.width = c.height = n, c.getContext('2d')!), d = g.createImageData(n, n);

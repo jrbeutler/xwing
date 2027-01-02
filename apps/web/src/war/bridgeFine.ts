@@ -5,24 +5,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import kit from '../assets/bridge/kit.glb?url';
 import { rnd } from '../ground/battlefieldKit';
 import { loadScans, part, surface, type Surface } from '../ground/battlefieldScans';
-import { loadFine, makeFine } from '../ground/soldierFine';
-import { dressSoldiers, type Wardrobe } from '../ground/soldierAsset';
 
 /** Only these of what the battlefields share. */
 const SCANS = import.meta.glob<string>(['../assets/battlefield/paint_*.webp', '../assets/battlefield/tread_*.webp'], { eager: true, query: '?url', import: 'default' });
-export const load = () => Promise.all([loadScans({ ...SCANS, '../assets/bridge/kit.glb': kit }), loadFine()]);
-/** What is put on while `make` is run, for the General: the same armour as in a detailed battle, cleaned up. */
-let worn: Wardrobe | null = null;
-export function smart<X>(make: () => X): X { dressSoldiers(worn = makeFine(0x33363b)); try { return make(); } finally { dressSoldiers(null); } }
-
-/** Let the graphics card forget what the General wears: its pictures are out of sight of the materials. */
-export const undress = () => worn?.release();
-
+export const load = () => loadScans({ ...SCANS, '../assets/bridge/kit.glb': kit });
 /** A light or screen: `k` how bright, with a picture if it is a screen. Bridge dims them, and turns the lights red. */
 export type Glow = (color: number, k: number, map?: THREE.Texture) => THREE.Material;
 const WALL = 8.35, BACK = -8, Q = Math.PI / 2;
 
-function palette(unit: THREE.Vector4, glow: Glow) {
+export function palette(unit: THREE.Vector4, glow: Glow) {
   const s = (o: Omit<Surface, 'sand'>) => surface({ sand: 0x3c4046, dust: 0.06, rust: 0, grime: 0.2, wear: 0.2, unit, ...o }), paint = (tint: number, o: Partial<Surface> = {}) => s({ scan: 'paint', per: 0.5, tint, rough: 1.05, ...o });
   return {
     deck: paint(0x2f353c, { per: 0.55, wear: 0.1, grime: 0.4, rough: 0.72, metal: 1.4 }), wall: paint(0x6d757d, { wear: 0.16 }), navy: paint(0x24405e, { wear: 0.26 }), trim: paint(0xb3761c, { wear: 0.4 }),
@@ -36,8 +27,8 @@ function palette(unit: THREE.Vector4, glow: Glow) {
 
 // ---- pictures on the screens
 type Ink = CanvasRenderingContext2D;
-const C = '#7fd4ff', DIM = '#2f6c8c', AMBER = '#ffb454', GREEN = '#6fe3b0', RED = '#ff6a55';
-function sheet(w: number, h: number, draw: (g: Ink, r: () => number) => void, seed: number) {
+export const C = '#7fd4ff', DIM = '#2f6c8c', AMBER = '#ffb454', GREEN = '#6fe3b0', RED = '#ff6a55';
+export function sheet(w: number, h: number, draw: (g: Ink, r: () => number) => void, seed: number) {
   const c = document.createElement('canvas'), k = 1.5; c.width = w * k; c.height = h * k;
   const g = c.getContext('2d')!; g.scale(k, k);
   const back = g.createLinearGradient(0, 0, 0, h); back.addColorStop(0, '#08131c'); back.addColorStop(1, '#050b12'); g.fillStyle = back; g.fillRect(0, 0, w, h);
@@ -46,9 +37,9 @@ function sheet(w: number, h: number, draw: (g: Ink, r: () => number) => void, se
   g.globalAlpha = 0.14; g.fillStyle = '#000'; for (let y = 0; y < h; y += 3) g.fillRect(0, y, w, 1); g.globalAlpha = 1;
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-const say = (g: Ink, t: string, x: number, y: number, c = C, size = 13, bold = false) => { g.fillStyle = c; g.font = `${bold ? 700 : 500} ${size}px "Barlow", "Segoe UI", sans-serif`; g.fillText(t, x, y); };
-const frame = (g: Ink, x: number, y: number, w: number, h: number, title = '') => { g.strokeStyle = DIM; g.globalAlpha = 0.8; g.strokeRect(x, y, w, h); g.globalAlpha = 1; if (title) { g.fillStyle = '#123246'; g.fillRect(x, y, w, 20); say(g, title, x + 8, y + 14.5, C, 12, true); } };
-const bars = (g: Ink, r: () => number, x: number, y: number, n: number, w: number, names: string[] = []) => { for (let i = 0; i < n; i++) { const v = 0.3 + r() * 0.7, c = v < 0.42 ? AMBER : C; if (names[i]) say(g, names[i], x, y + i * 20 + 9, '#9fc3d6', 11); g.fillStyle = '#12303f'; g.fillRect(x + 74, y + i * 20, w - 74, 9); g.fillStyle = c; g.fillRect(x + 74, y + i * 20, (w - 74) * v, 9); } };
+export const say = (g: Ink, t: string, x: number, y: number, c = C, size = 13, bold = false) => { g.fillStyle = c; g.font = `${bold ? 700 : 500} ${size}px "Barlow", "Segoe UI", sans-serif`; g.fillText(t, x, y); };
+export const frame = (g: Ink, x: number, y: number, w: number, h: number, title = '') => { g.strokeStyle = DIM; g.globalAlpha = 0.8; g.strokeRect(x, y, w, h); g.globalAlpha = 1; if (title) { g.fillStyle = '#123246'; g.fillRect(x, y, w, 20); say(g, title, x + 8, y + 14.5, C, 12, true); } };
+export const bars = (g: Ink, r: () => number, x: number, y: number, n: number, w: number, names: string[] = []) => { for (let i = 0; i < n; i++) { const v = 0.3 + r() * 0.7, c = v < 0.42 ? AMBER : C; if (names[i]) say(g, names[i], x, y + i * 20 + 9, '#9fc3d6', 11); g.fillStyle = '#12303f'; g.fillRect(x + 74, y + i * 20, w - 74, 9); g.fillStyle = c; g.fillRect(x + 74, y + i * 20, (w - 74) * v, 9); } };
 
 /** The space round the fleet, with what is known to be in it. */
 const tactical = (seed: number) => sheet(960, 543, (g, r) => {

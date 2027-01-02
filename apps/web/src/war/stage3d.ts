@@ -8,6 +8,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { cleanPass } from '../cleanPass';
+import { graphics } from '../graphics';
+import { restPeople } from './people';
 
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -61,7 +63,9 @@ export abstract class Stage3D {
 
   get ui() { return this.root.querySelector<HTMLElement>('.sy-ui')!; }
   open() { if (!this.root.isConnected) document.body.append(this.root); cancelAnimationFrame(this.raf); this.last = performance.now(); this.raf = requestAnimationFrame(this.draw); }
-  close() { cancelAnimationFrame(this.raf); this.root.remove(); this.onFlick = () => {}; }
+  close() { cancelAnimationFrame(this.raf); this.root.remove(); this.onFlick = () => {}; restPeople(); }
+  /** Gone for good, and its place on the graphics card with it. */
+  dispose() { this.close(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   /** The models are in. */
   protected loaded() { this.root.querySelector('.ix-hint')?.remove(); }
 
@@ -131,4 +135,10 @@ export abstract class Stage3D {
     this.wires(w, h);
     this.composer.render(dt);
   };
+}
+
+/** One view, kept; another is made when Graphics has been changed since. */
+export function perDetail<V extends Stage3D>(make: () => V) {
+  let made: V | null = null, at = -1;
+  return () => { const now = graphics(); if (made && at !== now && !made.root.isConnected) { made.dispose(); made = null; } at = made ? at : now; return (made ??= make()); };
 }

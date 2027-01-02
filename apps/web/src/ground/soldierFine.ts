@@ -24,10 +24,10 @@ const SIDES: Wardrobe['sides'] = {
   p2: { suit: 0x4a3f38, glove: 0x2c2522, armour: 0x5a4f49, accent: 0xc0621f, trim: 0xa85525, dark: 0x1e1b1a, web: 0x4d4334, gun: 0x35302e, steel: 0x7d7670, visor: 0x3a2413, cross: 0xb01c1c, lamp: 0xff8a30 },
 };
 /** `per`: how often its picture is laid to a metre. `lean`: how deep the pattern is. `grain`: how much its light and dark show. */
-interface Stuff { pic: string; per: number; lean: number; grain: number; rough: number; metal: number; chip?: number; dust: number; folds?: string; env?: number }
+export interface Stuff { pic: string; per: number; lean: number; grain: number; rough: number; metal: number; chip?: number; dust: number; folds?: string | THREE.Texture; env?: number }
 
-/** The same for every soldier in a battle, with the dust of the place on them. */
-export function makeFine(sand: number): Wardrobe {
+/** Makes the stuffs clothes are made of, with the dust of a place on them: for the soldiers here, and the ship's crew (war/crewFine.ts). */
+export function tailor(sand: number) {
   const held = new Set<THREE.Texture>(), noise = blotches();
   const picture = (name: string, channel = 0) => {
     const t = new THREE.Texture(images.get(name)!);
@@ -38,7 +38,7 @@ export function makeFine(sand: number): Wardrobe {
   const pics = new Map<string, THREE.Texture>(), pattern = (n: string) => { if (!pics.has(n)) pics.set(n, picture(n)); return pics.get(n)!; };
   const make = (o: Stuff) => {
     const k = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: o.rough, metalness: o.metal, envMapIntensity: o.env ?? 1 });
-    if (o.folds) { k.normalMap = picture(o.folds, 1); k.normalScale.set(1.15, -1.15); }
+    if (o.folds) { k.normalMap = typeof o.folds === 'string' ? picture(o.folds, 1) : o.folds; k.normalScale.set(1.15, -1.15); }
     const own = { uPic: { value: pattern(o.pic) }, uNoise: { value: noise }, uSand: { value: new THREE.Color(sand) }, uLay: { value: new THREE.Vector4(o.per, o.lean, o.grain, o.chip ?? 0) }, uDust: { value: o.dust } };
     k.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, own);
@@ -104,6 +104,12 @@ export function makeFine(sand: number): Wardrobe {
     k.customProgramCacheKey = () => 'soldier-fine';
     return k;
   };
+  return { make, release: () => { for (const t of held) t.dispose(); } };
+}
+
+/** The same for every soldier in a battle. */
+export function makeFine(sand: number): Wardrobe {
+  const { make, release } = tailor(sand);
   const cloth = (folds: string) => make({ pic: 'linen', per: 4.2, lean: 1.1, grain: 0.85, rough: 0.94, metal: 0, dust: 0.75, folds });
   const finish: Record<string, THREE.Material> = {
     cloth_m: cloth('folds_m'), cloth_f: cloth('folds_f'),
@@ -115,5 +121,5 @@ export function makeFine(sand: number): Wardrobe {
     glass: make({ pic: 'coat', per: 1, lean: 0, grain: 0.05, rough: 0.14, metal: 1, dust: 0.2, env: 1.2 }),
     lamp: new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.2, 2.2, 2.2) }),
   };
-  return { name: 'fine', finish, of: FINISH, sides: SIDES, release: () => { for (const t of held) t.dispose(); for (const m of Object.values(finish)) m.dispose(); } };
+  return { name: 'fine', finish, of: FINISH, sides: SIDES, release: () => { release(); for (const m of Object.values(finish)) m.dispose(); } };
 }
